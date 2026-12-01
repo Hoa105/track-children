@@ -17,12 +17,21 @@ import 'assessment_test.dart' show FakeAssessmentRepository;
 
 void main() {
   setUpAll(() async {
-    final file=File('.dart_tool/package_config.json').absolute;
-    final config=jsonDecode(await file.readAsString()) as Map;
-    final flutter=(config['packages'] as List).cast<Map>().firstWhere((x)=>x['name']=='flutter');
-    final sdk=file.uri.resolve("${flutter['rootUri']}/");
-    final icon=File.fromUri(sdk.resolve('../../bin/cache/artifacts/material_fonts/materialicons-regular.otf'));
-    await(FontLoader('MaterialIcons')..addFont(Future.value(ByteData.sublistView(await icon.readAsBytes())))).load();
+    final file = File('.dart_tool/package_config.json').absolute;
+    final config = jsonDecode(await file.readAsString()) as Map;
+    final flutter = (config['packages'] as List).cast<Map>().firstWhere(
+      (x) => x['name'] == 'flutter',
+    );
+    final sdk = file.uri.resolve("${flutter['rootUri']}/");
+    final icon = File.fromUri(
+      sdk.resolve(
+        '../../bin/cache/artifacts/material_fonts/materialicons-regular.otf',
+      ),
+    );
+    await (FontLoader('MaterialIcons')..addFont(
+          Future.value(ByteData.sublistView(await icon.readAsBytes())),
+        ))
+        .load();
 
     await (FontLoader('Nunito')
           ..addFont(rootBundle.load('assets/fonts/nunito/Nunito-Variable.ttf')))
@@ -35,8 +44,14 @@ void main() {
     DemoStore.resetInstanceForTesting();
     await DemoStore.instance.login(DemoStore.demoEmail, DemoStore.password);
     await DemoStore.instance.selectChild('child_an');
-    final now=DateTime.now();
-    await DemoStore.instance.saveChild('child_an',{'date_of_birth':DateTime(now.year-1,now.month,now.day).toIso8601String()});
+    final now = DateTime.now();
+    await DemoStore.instance.saveChild('child_an', {
+      'date_of_birth': DateTime(
+        now.year - 1,
+        now.month,
+        now.day,
+      ).toIso8601String(),
+    });
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.reset);
@@ -106,7 +121,7 @@ void main() {
       ),
     );
     await capture('result');
-    await tester.scrollUntilVisible(find.text('Hướng dẫn tiếp theo'), 400);
+    await tester.scrollUntilVisible(find.text('Khuyến cáo'), 400);
     await capture('guidance');
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(

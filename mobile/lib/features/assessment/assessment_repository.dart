@@ -29,10 +29,7 @@ abstract class AssessmentRepository {
     String? regression,
     String? concern,
   );
-  Future<AssessmentAttempt> complete(
-    String childId,
-    AssessmentAttempt attempt,
-  );
+  Future<AssessmentAttempt> complete(String childId, AssessmentAttempt attempt);
 }
 
 AssessmentRepository assessmentRepository() =>
@@ -136,16 +133,15 @@ class DemoAssessmentRepository implements AssessmentRepository {
   Future<List<Map<String, dynamic>>> rows(String c) async {
     final p = await SharedPreferences.getInstance();
     var raw = p.getString(key(c));
-    final legacyKey = key(c).replaceFirst('assessment_demo_v1/', 'development_demo_v1/');
+    final legacyKey = key(c)
+        .replaceFirst('assessment_demo_v1/', 'development_demo_v1/');
     if (raw == null) {
       raw = p.getString(legacyKey);
       if (raw != null && await p.setString(key(c), raw)) {
         await p.remove(legacyKey);
       }
     }
-    return (jsonDecode(raw ?? '[]') as List)
-        .map(assessmentMap)
-        .toList();
+    return (jsonDecode(raw ?? '[]') as List).map(assessmentMap).toList();
   }
 
   Future<void> write(String c, List<Map<String, dynamic>> data) async {
@@ -163,9 +159,7 @@ class DemoAssessmentRepository implements AssessmentRepository {
   int? age(String c) => assessmentAge(birth(c), _clock());
   Future<List<Map<String, dynamic>>> bank() async =>
       (jsonDecode(
-                await rootBundle.loadString(
-                  'assets/assessment/demo-bank.json',
-                ),
+                await rootBundle.loadString('assets/assessment/demo-bank.json'),
               )['rows']
               as List)
           .map(assessmentMap)
@@ -404,7 +398,7 @@ class DemoAssessmentRepository implements AssessmentRepository {
         'text': n > 0
             ? 'Kết quả bài đánh giá ghi nhận bé còn kỹ năng chưa làm được về $domains.'
             : o > 0
-            ? 'Các kỹ năng chưa quan sát còn thiếu thông tin để nhận xét đầy đủ khả năng của bé.'
+            ? 'Ba mẹ đã chọn Chưa chắc chắn ở $o kỹ năng. Cần quan sát thêm để biết bé đã làm được những kỹ năng nào.'
             : 'Kết quả bài đánh giá ghi nhận bé đã làm được tất cả kỹ năng được hỏi ở mốc ${a.age} tháng.',
       },
       if (a.regression == 'yes')
@@ -434,7 +428,7 @@ class DemoAssessmentRepository implements AssessmentRepository {
               if (contact)
                 {
                   'id': 'contact',
-                  'body': 'Trao đổi với bác sĩ hoặc nhân viên y tế có chuyên môn về các kỹ năng cần chú ý và những điều gia đình băn khoăn.',
+                  'body': 'Ba mẹ có thể trao đổi với bác sĩ hoặc nhân viên y tế có chuyên môn về những điều đã ghi nhận trong bài đánh giá.',
                   'items': [],
                 },
               if (contact)
@@ -442,8 +436,12 @@ class DemoAssessmentRepository implements AssessmentRepository {
                   'id': 'prepare',
                   'body': '',
                   'items': [
-                    'Các kỹ năng bé chưa làm được và thời điểm quan sát.',
-                    'Những thay đổi về kỹ năng hoặc điều gia đình lo ngại.',
+                    if (n > 0)
+                      'Các kỹ năng bé chưa làm được và thời điểm quan sát.',
+                    if (a.regression == 'yes' || a.regression == 'unsure')
+                      'Những thay đổi về kỹ năng mà gia đình ghi nhận.',
+                    if (a.concern == 'yes')
+                      'Những điều gia đình lo ngại về sự phát triển của bé.',
                     'Kết quả bài đánh giá này.',
                   ],
                 },

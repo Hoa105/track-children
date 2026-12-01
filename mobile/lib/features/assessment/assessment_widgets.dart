@@ -356,43 +356,58 @@ class AssessmentProgress extends StatelessWidget {
   );
 }
 
-AppBar assessmentAppBar(String title, {VoidCallback? back, List<Widget>? actions}) =>
-    AppBar(
-      backgroundColor: AppColors.background,
-      scrolledUnderElevation: 0,
-      toolbarHeight: 64,
-      leading: Builder(
-        builder: (context) => IconButton(
-          tooltip: 'Quay lại',
-          icon: const Icon(Icons.chevron_left_rounded),
-          onPressed: back ?? () => Navigator.pop(context),
-        ),
-      ),
-      title: Text(
-        title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          fontSize: 19,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -.4,
-        ),
-      ),
-      actions: actions,
-    );
+AppBar assessmentAppBar(
+  String title, {
+  VoidCallback? back,
+  List<Widget>? actions,
+}) => AppBar(
+  backgroundColor: AppColors.background,
+  scrolledUnderElevation: 0,
+  toolbarHeight: 64,
+  leading: Builder(
+    builder: (context) => IconButton(
+      tooltip: 'Quay lại',
+      icon: const Icon(Icons.chevron_left_rounded),
+      onPressed: back ?? () => Navigator.pop(context),
+    ),
+  ),
+  title: Text(
+    title,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: const TextStyle(
+      fontSize: 19,
+      fontWeight: FontWeight.w800,
+      letterSpacing: -.4,
+    ),
+  ),
+  actions: actions,
+);
 
 class AssessmentChildHeader extends StatelessWidget {
-  const AssessmentChildHeader({super.key, required this.childId});
+  const AssessmentChildHeader({
+    super.key,
+    required this.childId,
+    this.subtitle,
+  });
   final String childId;
+  final String? subtitle;
   @override
   Widget build(BuildContext context) {
     final child = DemoStore.instance.childById(childId),
         name = child?['full_name'] as String? ?? 'Bé';
+    final avatar = subtitle == null ? null : child?['avatar_url'] as String?;
     return Row(
       children: [
         CircleAvatar(
           radius: 25,
           backgroundColor: AppColors.primarySoft,
+          foregroundImage: avatar == null || avatar.isEmpty
+              ? null
+              : NetworkImage(avatar),
+          onForegroundImageError: avatar == null || avatar.isEmpty
+              ? null
+              : (_, _) {},
           child: Text(
             name.isEmpty ? 'B' : name.substring(0, 1),
             style: const TextStyle(
@@ -414,8 +429,13 @@ class AssessmentChildHeader extends StatelessWidget {
                   color: AppColors.textPrimary,
                 ),
               ),
-              if (child != null)
-                Text(DemoStore.instance.ageLabel(child), style: assessmentMuted),
+              if (subtitle != null)
+                Text(subtitle!, style: assessmentMuted)
+              else if (child != null)
+                Text(
+                  DemoStore.instance.ageLabel(child),
+                  style: assessmentMuted,
+                ),
             ],
           ),
         ),
@@ -536,10 +556,12 @@ class AssessmentChoice extends StatelessWidget {
   const AssessmentChoice({
     super.key,
     required this.label,
+    this.answerCode,
     required this.selected,
     required this.onTap,
   });
   final String label;
+  final String? answerCode;
   final bool selected;
   final VoidCallback? onTap;
   @override
@@ -578,18 +600,18 @@ class AssessmentChoice extends StatelessWidget {
                     Icon(
                       selected
                           ? Icons.check_circle_rounded
-                          : switch (label) {
-                              'Đã làm được' => Icons.task_alt_rounded,
-                              'Chưa làm được' => Icons.more_time_rounded,
-                              'Chưa quan sát' => Icons.visibility_outlined,
+                          : switch (answerCode) {
+                              'achieved' => Icons.task_alt_rounded,
+                              'not_yet' => Icons.more_time_rounded,
+                              'not_observed' => Icons.visibility_outlined,
                               _ => Icons.circle_outlined,
                             },
                       color: selected
                           ? AppColors.primary
-                          : switch (label) {
-                              'Đã làm được' => AppColors.primary,
-                              'Chưa làm được' => const Color(0xFF91621F),
-                              'Chưa quan sát' => const Color(0xFF326D9B),
+                          : switch (answerCode) {
+                              'achieved' => AppColors.primary,
+                              'not_yet' => const Color(0xFF91621F),
+                              'not_observed' => const Color(0xFF326D9B),
                               _ => AppColors.textSecondary,
                             },
                     ),
@@ -731,7 +753,7 @@ class AssessmentError extends StatelessWidget {
     this.extra,
   });
   final String message;
-  final VoidCallback retry;
+  final VoidCallback? retry;
   final Widget? extra;
   @override
   Widget build(BuildContext context) => AssessmentCard(
@@ -743,7 +765,8 @@ class AssessmentError extends StatelessWidget {
         Wrap(
           spacing: 12,
           children: [
-            TextButton(onPressed: retry, child: const Text('Thử lại')),
+            if (retry != null)
+              TextButton(onPressed: retry, child: const Text('Thử lại')),
             ?extra,
           ],
         ),

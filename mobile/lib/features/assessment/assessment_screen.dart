@@ -88,8 +88,23 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
     }
   }
 
-  Future<void> _open(String id) async {
+  Future<void> _open(String id, {bool completed = false}) async {
     try {
+      if (completed) {
+        await Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => AssessmentResultScreen.load(
+              childId: widget.childId,
+              attemptId: id,
+              isDemo: repo.isDemo,
+              repository: repo,
+            ),
+          ),
+        );
+        if (mounted) await _load();
+        return;
+      }
       final a = await repo.load(widget.childId, id);
       if (!mounted) return;
       await Navigator.push(
@@ -100,6 +115,7 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
                   childId: widget.childId,
                   attempt: a,
                   isDemo: repo.isDemo,
+                  repository: repo,
                 )
               : a.editable && state?['can_edit'] == true
               ? AssessmentQuestionScreen(
@@ -162,7 +178,7 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Chưa quan sát nghĩa là chưa có đủ thông tin để biết bé đã làm được hay chưa.',
+              'Chưa chắc chắn nghĩa là chưa có đủ thông tin để biết bé đã làm được hay chưa.',
               style: assessmentMuted,
             ),
             const SizedBox(height: 20),
@@ -300,7 +316,10 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
                           : 'Chưa làm',
                     ),
                     if (!unavailable)
-                      AssessmentPill('${data['set']['count']} câu hỏi', neutral: true),
+                      AssessmentPill(
+                        '${data['set']['count']} câu hỏi',
+                        neutral: true,
+                      ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -330,7 +349,7 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
                   )
                 else if (isDone)
                   FilledButton(
-                    onPressed: () => _open(id as String),
+                    onPressed: () => _open(id as String, completed: true),
                     child: const Text('Xem kết quả'),
                   )
                 else if (edit && !unavailable)
@@ -392,10 +411,7 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
           ],
         ),
         const SizedBox(height: 6),
-        const Text(
-          'Chọn mốc để xem thông tin.',
-          style: assessmentMuted,
-        ),
+        const Text('Chọn mốc để xem thông tin.', style: assessmentMuted),
         const SizedBox(height: 12),
         AssessmentMilestones(
           milestones: (data['milestones'] as List).map(assessmentMap).toList(),
@@ -489,7 +505,7 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
                   AssessmentCounts(summary: assessmentMap(r['summary'])),
                   const SizedBox(height: 12),
                   OutlinedButton(
-                    onPressed: () => _open(r['id'] as String),
+                    onPressed: () => _open(r['id'] as String, completed: true),
                     child: const Text('Xem kết quả'),
                   ),
                 ],

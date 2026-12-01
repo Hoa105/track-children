@@ -11,7 +11,12 @@ const assessmentDomains = {
 const assessmentAnswers = {
   'achieved': 'Đã làm được',
   'not_yet': 'Chưa làm được',
-  'not_observed': 'Chưa quan sát',
+  'not_observed': 'Chưa chắc chắn',
+};
+const assessmentRegressionAnswers = {
+  'no': 'Không',
+  'yes': 'Có',
+  'unsure': 'Chưa chắc chắn',
 };
 DateTime monthAnniversary(DateTime birth, int months) {
   final m = DateTime(birth.year, birth.month + months, 1);
@@ -30,8 +35,8 @@ int? assessmentAge(DateTime birth, DateTime now) {
 }
 
 String assessmentDate(dynamic raw, {bool time = false}) {
-  if (raw == null) return '—';
-  final d = DateTime.parse(raw.toString()).toLocal();
+  final d = DateTime.tryParse(raw?.toString() ?? '')?.toLocal();
+  if (d == null) return '—';
   return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}${time ? ' · ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}' : ''}';
 }
 

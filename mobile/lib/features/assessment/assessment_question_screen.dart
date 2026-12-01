@@ -105,8 +105,10 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
   }
 
   Future<void> _cache() async {
+    final revision = epoch;
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (revision != epoch || !dirty) return;
       final ok = await prefs.setString(
         cacheKey,
         jsonEncode({
@@ -116,9 +118,13 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
           'caregiver_concern': concern,
         }),
       );
-      if (mounted) setState(() => localSaved = ok);
+      if (mounted && revision == epoch && dirty) {
+        setState(() => localSaved = ok);
+      }
     } catch (_) {
-      if (mounted) setState(() => localSaved = false);
+      if (mounted && revision == epoch && dirty) {
+        setState(() => localSaved = false);
+      }
     }
   }
 
@@ -137,9 +143,9 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
 
   Future<void> _save() {
     if (activeSave != null) return activeSave!;
-    final operation = _flush();
+    final operation = _flush().whenComplete(() => activeSave = null);
     activeSave = operation;
-    return operation.whenComplete(() => activeSave = null);
+    return operation;
   }
 
   Future<void> _flush() async {
@@ -157,9 +163,13 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
         );
         attempt = saved;
         if (revision == epoch) {
-          dirty = false;
           final prefs = await SharedPreferences.getInstance();
-          await prefs.remove(cacheKey);
+          if (revision == epoch) {
+            dirty = false;
+            await prefs.remove(cacheKey);
+          } else {
+            await _cache();
+          }
         } else {
           await _cache();
         }
@@ -279,6 +289,7 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
   }
 
   Future<void> _complete() async {
+    if (submitting) return;
     setState(() => submitting = true);
     timer?.cancel();
     await _save();
@@ -302,6 +313,7 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
                 childId: widget.childId,
                 attempt: completed,
                 isDemo: widget.repository.isDemo,
+                repository: widget.repository,
               ),
             ),
           );
@@ -354,6 +366,7 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
                         childId: widget.childId,
                         attempt: fresh,
                         isDemo: widget.repository.isDemo,
+                        repository: widget.repository,
                       )
                     : AssessmentAnswersScreen(
                         attempt: fresh,
@@ -487,8 +500,8 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
                               ],
                               if (!follow)
                                 AssessmentReveal(
-                                  key: ValueKey('question-$index'),
-                                  child: _question(q!, payload!),
+                                  key: ValueKey(q!['id'] ?? q['code']),
+                                  child: _question(q, payload!),
                                 )
                               else
                                 ..._followUp(missing),
@@ -536,6 +549,7 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
         ...assessmentAnswers.entries.map(
           (v) => AssessmentChoice(
             label: v.value,
+            answerCode: v.key,
             selected: answers[q['code']] == v.key,
             onTap: submitting
                 ? null
@@ -543,7 +557,7 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
           ),
         ),
         const Text(
-          'Chưa quan sát: chưa đủ thông tin để biết bé đã làm được hay chưa.',
+          'Chưa chắc chắn: chưa đủ thông tin để biết bé đã làm được hay chưa.',
           style: assessmentMuted,
         ),
       ],
@@ -570,7 +584,7 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
             style: assessmentMuted,
           ),
           const SizedBox(height: 12),
-          ...{'no': 'Không', 'yes': 'Có', 'unsure': 'Chưa chắc'}.entries.map(
+          ...assessmentRegressionAnswers.entries.map(
             (v) => AssessmentChoice(
               label: v.value,
               selected: regression == v.key,
@@ -581,7 +595,7 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
           ),
           const SizedBox(height: 16),
           const Text(
-            'Bạn có lo ngại về sự phát triển của bé không?',
+            'Ba mẹ có lo ngại nào khác về sự phát triển của bé không?',
             style: TextStyle(
               fontSize: 17,
               height: 1.45,
@@ -624,11 +638,18 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
               ),
               child: Text('Còn ${missing.length} câu chưa trả lời'),
             ),
-          if (regression == null || concern == null)
-            const Text(
+          // Removing the line shrinks the scroll extent and moves the answers
+          // when the parent selects the last required response near the end.
+          Visibility(
+            visible: regression == null || concern == null,
+            maintainState: true,
+            maintainAnimation: true,
+            maintainSize: true,
+            child: const Text(
               'Chọn đủ hai câu hỏi bổ sung phía trên.',
               style: assessmentMuted,
             ),
+          ),
           const SizedBox(height: 8),
           const Text(
             'Sau khi hoàn thành, bài được lưu trong Lịch sử và chỉ có thể xem lại.',

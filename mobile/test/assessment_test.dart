@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:track_children/features/assessment/assessment_repository.dart';
 import 'package:track_children/features/assessment/assessment_screen.dart';
 import 'package:track_children/features/assessment/assessment_question_screen.dart';
 import 'package:track_children/features/assessment/assessment_result_screen.dart';
+import 'package:track_children/features/assessment/assessment_video.dart';
 import 'package:track_children/features/assessment/assessment_widgets.dart';
 
 Map<String, dynamic> clone(Map<String, dynamic> m) =>
@@ -104,10 +106,13 @@ class FakeAssessmentRepository implements AssessmentRepository {
   }
 
   @override
-  Future<AssessmentAttempt> load(String c, String id) async =>
-      AssessmentAttempt(
-        clone(completed.where((r) => r['id'] == id).firstOrNull ?? row!),
-      );
+  Future<AssessmentAttempt> load(String c, String id) async {
+    if (failLoad) throw const AssessmentProblem('Chưa tải được dữ liệu');
+    return AssessmentAttempt(
+      clone(completed.where((r) => r['id'] == id).firstOrNull ?? row!),
+    );
+  }
+
   @override
   Future<AssessmentAttempt> save(
     String c,
@@ -138,7 +143,12 @@ class FakeAssessmentRepository implements AssessmentRepository {
       'completed_at': '2026-11-06T09:30:00+07:00',
       'result': {
         'sections': {
-          'overview': {'achieved': 2 - n - o, 'not_yet': n, 'not_observed': o},
+          'overview': {
+            'total': 2,
+            'achieved': 2 - n - o,
+            'not_yet': n,
+            'not_observed': o,
+          },
           'skills_to_note': {
             'all': [
               for (final q in questions)
@@ -185,6 +195,24 @@ class FakeAssessmentRepository implements AssessmentRepository {
   }
 }
 
+class DelayedAssessmentRepository extends FakeAssessmentRepository {
+  final firstSave = Completer<void>();
+  final sent = <Map<String, String>>[];
+
+  @override
+  Future<AssessmentAttempt> save(
+    String c,
+    AssessmentAttempt a,
+    Map<String, String> answers,
+    String? regression,
+    String? concern,
+  ) async {
+    sent.add(Map.of(answers));
+    if (sent.length == 1) await firstSave.future;
+    return super.save(c, a, answers, regression, concern);
+  }
+}
+
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -192,18 +220,29 @@ void main() {
     await DemoStore.instance.login(DemoStore.demoEmail, DemoStore.password);
     await DemoStore.instance.selectChild('child_an');
   });
-  test('demo history migrates the previous storage key without losing answers', () async {
-    final prefs = await SharedPreferences.getInstance();
-    final repo = DemoAssessmentRepository();
-    final currentKey = repo.key('child_an');
-    final oldKey = currentKey.replaceFirst('assessment_demo_v1/', 'development_demo_v1/');
-    final stored = [{'id': 'saved-attempt', 'answers': {'q1': 'achieved'}}];
-    await prefs.setString(oldKey, jsonEncode(stored));
-    expect(await repo.rows('child_an'), stored);
-    expect(prefs.getString(currentKey), jsonEncode(stored));
-    expect(prefs.containsKey(oldKey), isFalse);
-    expect(await repo.rows('child_other'), isEmpty);
-  });
+  test(
+    'demo history migrates the previous storage key without losing answers',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      final repo = DemoAssessmentRepository();
+      final currentKey = repo.key('child_an');
+      final oldKey = currentKey.replaceFirst(
+        'assessment_demo_v1/',
+        'development_demo_v1/',
+      );
+      final stored = [
+        {
+          'id': 'saved-attempt',
+          'answers': {'q1': 'achieved'},
+        },
+      ];
+      await prefs.setString(oldKey, jsonEncode(stored));
+      expect(await repo.rows('child_an'), stored);
+      expect(prefs.getString(currentKey), jsonEncode(stored));
+      expect(prefs.containsKey(oldKey), isFalse);
+      expect(await repo.rows('child_other'), isEmpty);
+    },
+  );
   test('calendar windows skip missed ages and include full 60th month', () {
     final b = DateTime(2021, 1, 31);
     expect(monthAnniversary(b, 1), DateTime(2021, 2, 28));
@@ -211,6 +250,207 @@ void main() {
     expect(assessmentAge(b, DateTime(2026, 2, 20)), 60);
     expect(assessmentAge(b, DateTime(2026, 2, 28)), isNull);
   });
+  testWidgets('changing answers keeps the question and its layout in place', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 570));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final repo = FakeAssessmentRepository();
+    final payload = repo.questions.first['payload'] as Map<String, dynamic>;
+    payload['question_vi'] = List.filled(
+      8,
+      'Bé có thực hiện kỹ năng này không?',
+    ).join(' ');
+    final attempt = await repo.start('child_an', 'long-question');
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(1.5)),
+          child: child!,
+        ),
+        home: AssessmentQuestionScreen(
+          childId: 'child_an',
+          attempt: attempt,
+          repository: repo,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scroll = tester.widget<ListView>(find.byType(ListView)).controller!;
+    final screen = find.byType(AssessmentQuestionScreen);
+    final route = ModalRoute.of(tester.element(screen));
+    final choices = find.byType(AssessmentChoice);
+    final shifts = <double>[];
+    final scrollShifts = <double>[];
+    for (final i in [0, 1, 2, 0]) {
+      final choice = choices.at(i);
+      await tester.ensureVisible(choice);
+      await tester.pumpAndSettle();
+      final offset = scroll.offset;
+      final y = tester.getTopLeft(choice).dy;
+      await tester.tap(choice);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      shifts.add((tester.getTopLeft(choice).dy - y).abs());
+      scrollShifts.add((scroll.offset - offset).abs());
+      expect(tester.widget<AssessmentChoice>(choice).selected, isTrue);
+      expect(choices, findsNWidgets(3));
+      expect(ModalRoute.of(tester.element(screen)), same(route));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      shifts.add((tester.getTopLeft(choice).dy - y).abs());
+      scrollShifts.add((scroll.offset - offset).abs());
+    }
+    debugPrint('Answer card shifts: $shifts. Scroll shifts: $scrollShifts.');
+    expect(scrollShifts, everyElement(lessThanOrEqualTo(1)));
+    expect(shifts, everyElement(lessThanOrEqualTo(1)));
+  });
+  testWidgets('answering the last supplementary question keeps scroll offset', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final repo = FakeAssessmentRepository();
+    final attempt = await repo.start('child_an', 'supplementary');
+    final draft = await repo.save(
+      'child_an',
+      attempt,
+      {'q0': 'achieved', 'q1': 'achieved'},
+      'no',
+      null,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AssessmentQuestionScreen(
+          childId: 'child_an',
+          attempt: draft,
+          repository: repo,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scroll = tester.widget<ListView>(find.byType(ListView)).controller!;
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final offset = scroll.offset;
+    final choice = find.byType(AssessmentChoice).last;
+    final y = tester.getTopLeft(choice).dy;
+    await tester.tap(choice);
+    await tester.pumpAndSettle();
+    debugPrint(
+      'Supplementary offset: $offset -> ${scroll.offset}. Choice y: $y -> ${tester.getTopLeft(choice).dy}.',
+    );
+    expect(tester.widget<AssessmentChoice>(choice).selected, isTrue);
+    expect(scroll.offset, closeTo(offset, 1));
+    expect(tester.getTopLeft(choice).dy, closeTo(y, 1));
+  });
+  testWidgets(
+    'changing a media answer while saving preserves the latest choice',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 760));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final repo = DelayedAssessmentRepository();
+      repo.questions.first['payload']['media'] = [
+        {'type': 'youtube', 'youtube_id': 'abcdefghijk'},
+      ];
+      final draft = await repo.start('child_an', 'media-question');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AssessmentQuestionScreen(
+            childId: 'child_an',
+            attempt: draft,
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final video = find.byType(AssessmentVideoFrame);
+      final state = tester.state(video);
+      final screen = find.byType(AssessmentQuestionScreen);
+      final route = ModalRoute.of(tester.element(screen));
+      final scroll = tester.widget<ListView>(find.byType(ListView)).controller!;
+      final choices = find.byType(AssessmentChoice);
+      await tester.ensureVisible(choices.last);
+      await tester.pumpAndSettle();
+      final offset = scroll.offset;
+      await tester.tap(choices.first);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(repo.sent, [
+        {'q0': 'achieved'},
+      ]);
+      await tester.tap(choices.at(1));
+      await tester.pump();
+      await tester.tap(choices.last);
+      await tester.pump();
+      expect(tester.widget<AssessmentChoice>(choices.last).selected, isTrue);
+      repo.firstSave.complete();
+      await tester.pumpAndSettle();
+      expect(repo.sent, [
+        {'q0': 'achieved'},
+        {'q0': 'not_observed'},
+      ]);
+      expect(repo.row?['answers'], {'q0': 'not_observed'});
+      expect(tester.widget<AssessmentChoice>(choices.last).selected, isTrue);
+      expect(tester.state(video), same(state));
+      expect(ModalRoute.of(tester.element(screen)), same(route));
+      expect(scroll.offset, closeTo(offset, 1));
+    },
+  );
+  for (final regression in assessmentRegressionAnswers.keys) {
+    for (final concern in ['no', 'yes']) {
+      testWidgets(
+        'supplementary answers remain independent: $regression / $concern',
+        (tester) async {
+          final repo = FakeAssessmentRepository();
+          final attempt = await repo.start('child_an', 'independent');
+          final draft = await repo.save(
+            'child_an',
+            attempt,
+            {'q0': 'achieved', 'q1': 'achieved'},
+            null,
+            null,
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              home: AssessmentQuestionScreen(
+                childId: 'child_an',
+                attempt: draft,
+                repository: repo,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final choices = find.byType(AssessmentChoice);
+          final regressionChoice = choices.at(
+            assessmentRegressionAnswers.keys.toList().indexOf(regression),
+          );
+          final concernChoice = choices.at(concern == 'no' ? 3 : 4);
+          final submit = find.widgetWithText(FilledButton, 'Xem kết quả');
+          expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+          await tester.ensureVisible(concernChoice);
+          await tester.pumpAndSettle();
+          await tester.tap(concernChoice);
+          await tester.pump();
+          expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+          await tester.ensureVisible(regressionChoice);
+          await tester.pumpAndSettle();
+          await tester.tap(regressionChoice);
+          await tester.pump();
+          expect(
+            tester.widget<AssessmentChoice>(concernChoice).selected,
+            isTrue,
+          );
+          await tester.tap(submit);
+          await tester.pumpAndSettle();
+          expect(repo.completed.single['regression'], regression);
+          expect(repo.completed.single['caregiver_concern'], concern);
+        },
+      );
+    }
+  }
   testWidgets(
     'complete skill assessment, open result and immutable answers from history',
     (tester) async {
@@ -238,9 +478,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(find.text('Câu tiếp theo'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Chưa quan sát').first);
+      await tester.ensureVisible(find.text('Chưa chắc chắn').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Chưa quan sát').first);
+      await tester.tap(find.text('Chưa chắc chắn').first);
       await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(find.text('Câu tiếp theo'));
       await tester.pumpAndSettle();
@@ -261,17 +501,25 @@ void main() {
       await tester.tap(find.text('Xem kết quả'));
       await tester.pumpAndSettle();
       expect(find.text('Kết quả đánh giá'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Hướng dẫn tiếp theo'), 400);
-      expect(find.text('Hướng dẫn tiếp theo'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Xem lại đáp án'), 300);
+      await tester.scrollUntilVisible(find.text('Khuyến cáo'), 400);
+      expect(find.text('Khuyến cáo'), findsOneWidget);
+      await tester.dragUntilVisible(
+        find.text('Xem lại đáp án').hitTestable(),
+        find.byType(ListView),
+        const Offset(0, -250),
+      );
       await tester.tap(find.text('Xem lại đáp án'));
       await tester.pumpAndSettle();
       expect(find.byType(AssessmentAnswersScreen), findsOneWidget);
       expect(find.byType(AssessmentChoice), findsNothing);
       await tester.tap(find.byTooltip('Quay lại'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Về đánh giá'), 300);
-      await tester.tap(find.text('Về đánh giá'));
+      await tester.dragUntilVisible(
+        find.text('Hoàn tất').hitTestable(),
+        find.byType(ListView),
+        const Offset(0, -250),
+      );
+      await tester.tap(find.text('Hoàn tất'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Lịch sử'));
       await tester.pumpAndSettle();
@@ -344,7 +592,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Chưa quan sát').first, 200);
+      await tester.scrollUntilVisible(find.text('Chưa chắc chắn').first, 200);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       final saved = await repo.save(
@@ -365,7 +613,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Hướng dẫn tiếp theo'), 300);
+      await tester.scrollUntilVisible(find.text('Khuyến cáo'), 300);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(
@@ -454,10 +702,7 @@ void main() {
       store,
       now: d,
     ).where((n) => n.kind == 'assessment').toList();
-    expect(
-      reminders(DateTime(2026, 11, 1)).single.id,
-      '$c:assessment:12:open',
-    );
+    expect(reminders(DateTime(2026, 11, 1)).single.id, '$c:assessment:12:open');
     expect(
       reminders(DateTime(2026, 11, 8)).single.id,
       '$c:assessment:12:repeat',
