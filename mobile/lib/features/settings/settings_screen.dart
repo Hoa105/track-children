@@ -1,5 +1,8 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import '../../services/demo_store.dart';
-import '../../services/auth_service.dart';
+import '../notifications/notification_settings_screen.dart';
 
 import 'package:flutter/material.dart';
 
@@ -9,12 +12,13 @@ import '../auth/parent_role.dart';
 import '../child/add_child_profile_screen.dart';
 import '../child/child_profile_screen.dart';
 import '../navigation/app_bottom_navigation_bar.dart';
-import '../sharing/child_sharing_screen.dart';
+import '../sharing/shared_with_me_screen.dart';
 import 'delete_account_screen.dart';
 import '../growth/growth_screen.dart';
 import '../explore/explore_screen.dart';
+import '../journal/journal_screen.dart';
 import 'demo_data_screen.dart';
-import 'live_change_password_dialog.dart';
+import 'security_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({this.onLogout, this.childName = 'Bé An', super.key});
@@ -27,9 +31,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
-  bool _notificationsEnabled = true;
-  bool _biometricEnabled = false;
-
   void _toast(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -38,75 +39,281 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
       );
   }
 
-  Future<void> _changePassword() async {
-    if (AuthService.instance.signedIn) {
-      final changed = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => const LiveChangePasswordDialog(),
-      );
-      if (!mounted || changed != true) return;
-      _toast('Đã đổi mật khẩu. Vui lòng đăng nhập lại.');
-      widget.onLogout?.call();
-      return;
-    }
-    final changed = await showDialog<String>(
-      context: context,
-      builder: (_) => const _ChangePasswordDialog(),
-    );
-    if (!mounted || changed == null) return;
-    if (DemoStore.instance.signedIn) {
-      try {
-        await DemoStore.instance.saveParent({'password': changed});
-        if (mounted) _toast('Đã đổi mật khẩu tài khoản test.');
-      } catch (_) {
-        if (mounted) _toast('Chưa lưu được mật khẩu.');
-      }
-    } else {
-      _toast('Đổi mật khẩu chưa được kết nối dịch vụ tài khoản.');
-    }
-  }
-
   Future<void> _selectLanguage() async {
-    await showDialog<void>(
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Ngôn ngữ'),
-        content: const Material(
-          color: Colors.transparent,
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.check_circle_rounded, color: AppColors.primary),
-            title: Text('Tiếng Việt'),
-            subtitle: Text('Ngôn ngữ đang sử dụng'),
+      backgroundColor: SettingsColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: SettingsColors.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Lựa chọn ngôn ngữ',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: SettingsColors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 18,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                decoration: BoxDecoration(
+                  color: SettingsColors.background,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: SettingsColors.border),
+                ),
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: const BoxDecoration(
+                          color: SettingsColors.iconBackground,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Center(
+                          child: Text('🇻🇳', style: TextStyle(fontSize: 18)),
+                        ),
+                      ),
+                      title: const Text(
+                        'Tiếng Việt',
+                        style: TextStyle(
+                          color: SettingsColors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Ngôn ngữ mặc định của ứng dụng',
+                        style: TextStyle(
+                          color: SettingsColors.textSecondary,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      trailing: const Icon(
+                        Icons.check_circle_rounded,
+                        color: SettingsColors.primary,
+                        size: 22,
+                      ),
+                      onTap: () => Navigator.of(context).pop(),
+                    ),
+                    const Divider(height: 1, color: SettingsColors.border),
+                    ListTile(
+                      leading: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: SettingsColors.border.withValues(alpha: 0.5),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Center(
+                          child: Text('🇬🇧', style: TextStyle(fontSize: 18)),
+                        ),
+                      ),
+                      title: const Text(
+                        'English',
+                        style: TextStyle(
+                          color: SettingsColors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Tiếng Anh',
+                        style: TextStyle(
+                          color: SettingsColors.textSecondary,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      trailing: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: SettingsColors.border,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Text(
+                          'Sắp ra mắt',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: SettingsColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        _toast('Ngôn ngữ Tiếng Anh sẽ được hỗ trợ trong phiên bản kế tiếp.');
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Đóng'),
-          ),
-        ],
       ),
     );
   }
 
-  Future<void> _showPrivacyPolicy() => showDialog<void>(
+  Future<void> _showPrivacyPolicy() => showModalBottomSheet<void>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Chính sách quyền riêng tư'),
-      content: const SingleChildScrollView(
-        child: Text(
-          'Bé Lớn Khôn hỗ trợ phụ huynh ghi lại thông tin chăm sóc và phát triển của trẻ. '
-          'Thông tin hồ sơ chỉ nên được chia sẻ với người chăm sóc mà phụ huynh tin cậy. '
-          'Bản xem trước này chưa kết nối hệ thống lưu trữ hoặc xử lý dữ liệu tài khoản.',
-          style: TextStyle(height: 1.5),
+    backgroundColor: SettingsColors.surface,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (context) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: SettingsColors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.shield_rounded, color: SettingsColors.primary, size: 24),
+                SizedBox(width: 8),
+                Text(
+                  'Chính sách quyền riêng tư',
+                  style: TextStyle(
+                    color: SettingsColors.textPrimary,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 18,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    _privacyItem(
+                      icon: Icons.child_care_rounded,
+                      title: 'Bảo vệ dữ liệu của bé',
+                      content:
+                          'Mọi thông tin về sự phát triển của bé (chỉ số chiều cao, cân nặng theo chuẩn WHO, lịch tiêm chủng, mọc răng) chỉ phục vụ cho việc theo dõi sức khỏe và chăm sóc của gia đình bạn.',
+                    ),
+                    const SizedBox(height: 12),
+                    _privacyItem(
+                      icon: Icons.people_alt_outlined,
+                      title: 'Quyền kiểm soát của phụ huynh',
+                      content:
+                          'Chỉ cha mẹ hoặc người thân được bạn chủ động gửi lời mời mới có quyền xem hoặc ghi nhận thông tin của bé. Bạn có toàn quyền thu hồi quyền chia sẻ bất cứ lúc nào.',
+                    ),
+                    const SizedBox(height: 12),
+                    _privacyItem(
+                      icon: Icons.lock_outline_rounded,
+                      title: 'Bảo mật & Lưu trữ an toàn',
+                      content:
+                          'Dữ liệu được lưu trữ an toàn trên thiết bị và được mã hóa đường truyền khi đồng bộ hóa với hệ thống đám mây, đảm bảo sự riêng tư tuyệt đối cho gia đình bạn.',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: FilledButton.styleFrom(
+                backgroundColor: SettingsColors.primary,
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(48),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              child: const Text(
+                'Đã hiểu',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Đóng'),
+    ),
+  );
+
+  static Widget _privacyItem({
+    required IconData icon,
+    required String title,
+    required String content,
+  }) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: SettingsColors.background,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: SettingsColors.border),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: SettingsColors.iconBackground,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, color: SettingsColors.textPrimary, size: 20),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  color: SettingsColors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14.5,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                content,
+                style: const TextStyle(
+                  color: SettingsColors.textPrimary,
+                  fontSize: 13,
+                  height: 1.45,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     ),
@@ -116,15 +323,32 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Đăng xuất?'),
-        content: const Text('Bạn có muốn đăng xuất khỏi tài khoản này không?'),
+        backgroundColor: SettingsColors.surface,
+        title: const Text(
+          'Đăng xuất?',
+          style: TextStyle(
+            color: SettingsColors.textPrimary,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: const Text(
+          'Bạn có muốn đăng xuất khỏi tài khoản này không?',
+          style: TextStyle(color: SettingsColors.textPrimary),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
+            style: TextButton.styleFrom(
+              foregroundColor: SettingsColors.textSecondary,
+            ),
             child: const Text('Ở lại'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: SettingsColors.primary,
+              foregroundColor: Colors.white,
+            ),
             child: const Text('Đăng xuất'),
           ),
         ],
@@ -181,6 +405,8 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
           builder: (_) => ExploreScreen(onLogout: widget.onLogout),
         ),
       );
+    } else if (destination == 'Tạo ghi chép' || destination == 'Thêm nhật ký') {
+      openAddJournal(context);
     } else if (destination != 'Cá nhân') {
       _toast('$destination sẽ được làm ở bước sau.');
     }
@@ -188,11 +414,19 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppColors.background,
+    backgroundColor: SettingsColors.background,
     appBar: AppBar(
-      backgroundColor: AppColors.background,
+      backgroundColor: SettingsColors.background,
       surfaceTintColor: Colors.transparent,
-      title: const Text('Cài đặt & Quyền riêng tư'),
+      iconTheme: const IconThemeData(color: SettingsColors.textPrimary),
+      title: const Text(
+        'Cài đặt & Quyền riêng tư',
+        style: TextStyle(
+          color: SettingsColors.textPrimary,
+          fontWeight: FontWeight.w800,
+          fontSize: 20,
+        ),
+      ),
       centerTitle: true,
     ),
     body: SafeArea(
@@ -236,12 +470,6 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
                       _SettingsGroup(
                         children: [
                           _SettingsActionTile(
-                            icon: Icons.lock_outline_rounded,
-                            title: 'Đổi mật khẩu',
-                            onTap: _changePassword,
-                          ),
-                          const _SettingsDivider(),
-                          _SettingsActionTile(
                             icon: Icons.language_rounded,
                             title: 'Ngôn ngữ: Tiếng Việt',
                             onTap: _selectLanguage,
@@ -275,7 +503,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
                             title: 'Hồ sơ được chia sẻ với tôi',
                             onTap: () => Navigator.of(context).push<void>(
                               MaterialPageRoute(
-                                builder: (_) => const ChildSharingScreen(),
+                                builder: (_) => const SharedWithMeScreen(),
                               ),
                             ),
                           ),
@@ -287,30 +515,48 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
                         children: [
                           Material(
                             color: Colors.transparent,
-                            child: SwitchListTile.adaptive(
-                              value: DemoStore.instance.signedIn
-                                  ? DemoStore.instance.parent['notifications']
-                                        as bool
-                                  : _notificationsEnabled,
-                              onChanged: (value) => DemoStore.instance.signedIn
-                                  ? DemoStore.instance.saveParent({
-                                      'notifications': value,
-                                    })
-                                  : setState(
-                                      () => _notificationsEnabled = value,
-                                    ),
-                              activeThumbColor: AppColors.primary,
-                              secondary: const Icon(
-                                Icons.notifications_outlined,
-                                color: AppColors.primary,
+                            child: ListTile(
+                              leading: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: SettingsColors.iconBackground,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Icon(
+                                  Icons.notifications_outlined,
+                                  color: SettingsColors.textPrimary,
+                                  size: 20,
+                                ),
                               ),
-                              title: const Text('Thông báo & nhắc nhở'),
+                              title: const Text(
+                                'Thông báo & nhắc nhở',
+                                style: TextStyle(
+                                  color: SettingsColors.textPrimary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                               subtitle: const Text(
-                                'Mốc đánh giá, tăng trưởng và tiêm chủng',
+                                'Giờ nhắc hằng ngày và chu kỳ cập nhật số đo',
+                                style: TextStyle(
+                                  color: SettingsColors.textSecondary,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              trailing: const Icon(
+                                Icons.chevron_right_rounded,
+                                color: SettingsColors.textSecondary,
                               ),
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 16,
-                                vertical: 4,
+                                vertical: 6,
+                              ),
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      const NotificationSettingsScreen(),
+                                ),
                               ),
                             ),
                           ),
@@ -320,39 +566,29 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
                       const _SectionHeading('QUYỀN RIÊNG TƯ & BẢO MẬT'),
                       _SettingsGroup(
                         children: [
-                          Material(
-                            color: Colors.transparent,
-                            child: SwitchListTile.adaptive(
-                              value: DemoStore.instance.signedIn
-                                  ? DemoStore.instance.parent['biometric']
-                                        as bool
-                                  : _biometricEnabled,
-                              onChanged: (value) => DemoStore.instance.signedIn
-                                  ? DemoStore.instance.saveParent({
-                                      'biometric': value,
-                                    })
-                                  : setState(() => _biometricEnabled = value),
-                              activeThumbColor: AppColors.primary,
-                              secondary: const Icon(
-                                Icons.fingerprint_rounded,
-                                color: AppColors.primary,
-                              ),
-                              title: const Text('Khóa ứng dụng bằng sinh trắc'),
-                              subtitle: const Text('Vân tay hoặc Face ID'),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 4,
+                          _SettingsActionTile(
+                            icon: Icons.shield_outlined,
+                            title: 'Bảo mật tài khoản',
+                            subtitle:
+                                'Mật khẩu, xác minh, sinh trắc học và phiên đăng nhập',
+                            onTap: () => Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    SecurityScreen(onDeleted: widget.onLogout),
                               ),
                             ),
                           ),
-                          const _SettingsDivider(),
                           _SettingsActionTile(
                             icon: Icons.delete_outline_rounded,
                             title: 'Xóa tài khoản và dữ liệu',
+                            subtitle:
+                                'Xóa vĩnh viễn tài khoản và các hồ sơ trẻ sở hữu',
                             destructive: true,
                             onTap: () => Navigator.of(context).push<void>(
                               MaterialPageRoute(
-                                builder: (_) => const DeleteAccountScreen(),
+                                builder: (_) => DeleteAccountScreen(
+                                  onDeleted: widget.onLogout,
+                                ),
                               ),
                             ),
                           ),
@@ -364,11 +600,14 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
                         child: OutlinedButton.icon(
                           onPressed: _logout,
                           icon: const Icon(Icons.logout_rounded),
-                          label: const Text('Đăng xuất'),
+                          label: const Text(
+                            'Đăng xuất',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: const Color(0xFFB44545),
                             side: const BorderSide(color: Color(0xFFD57C7C)),
-                            backgroundColor: AppColors.surface,
+                            backgroundColor: SettingsColors.surface,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
                             ),
@@ -383,6 +622,9 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
                                 DemoDataScreen(onReset: widget.onLogout),
                           ),
                         ),
+                        style: TextButton.styleFrom(
+                          foregroundColor: SettingsColors.primary,
+                        ),
                         icon: const Icon(Icons.science_outlined),
                         label: const Text(
                           'Dữ liệu kiểm thử · chỉ lưu trên thiết bị',
@@ -391,8 +633,9 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
                       Text(
                         'Bé Lớn Khôn · phiên bản 1.0.0',
                         textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: AppColors.textSecondary),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: SettingsColors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -416,58 +659,90 @@ class _ParentSummaryCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: AppColors.surface,
-    borderRadius: BorderRadius.circular(22),
-    child: InkWell(
-      onTap: onTap,
+  Widget build(BuildContext context) {
+    final fullName = DemoStore.instance.parent['fullName'] as String;
+    final initial = fullName.isEmpty ? '?' : fullName.substring(0, 1);
+    final avatarBase64 = DemoStore.instance.parent['avatar_base64'] as String?;
+    Uint8List? avatarBytes;
+    if (avatarBase64 != null && avatarBase64.isNotEmpty) {
+      try {
+        avatarBytes = base64Decode(avatarBase64);
+      } catch (_) {}
+    }
+    return Material(
+      color: SettingsColors.surface,
       borderRadius: BorderRadius.circular(22),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          border: Border.all(color: AppColors.border),
-          borderRadius: BorderRadius.circular(22),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0A23332E),
-              blurRadius: 14,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            EmptyAvatar(
-              initial: (DemoStore.instance.parent['fullName'] as String)
-                  .substring(0, 1),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    DemoStore.instance.parent['fullName'] as String,
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16,
-                    ),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    DemoStore.instance.parent['email'] as String,
-                    style: TextStyle(color: AppColors.textSecondary),
-                  ),
-                ],
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            border: Border.all(color: SettingsColors.border),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: SettingsColors.iconBackground,
+                  border: Border.all(color: SettingsColors.surface, width: 2),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: avatarBytes != null
+                    ? Image.memory(
+                        avatarBytes,
+                        fit: BoxFit.cover,
+                        width: 64,
+                        height: 64,
+                      )
+                    : Text(
+                        initial,
+                        style: const TextStyle(
+                          color: SettingsColors.textPrimary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 24,
+                        ),
+                      ),
               ),
-            ),
-            const Icon(Icons.chevron_right_rounded, color: AppColors.primary),
-          ],
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      fullName,
+                      style: const TextStyle(
+                        color: SettingsColors.textPrimary,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      DemoStore.instance.parent['email'] as String,
+                      style: const TextStyle(
+                        color: SettingsColors.textSecondary,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: SettingsColors.primary,
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _SectionHeading extends StatelessWidget {
@@ -481,8 +756,8 @@ class _SectionHeading extends StatelessWidget {
     child: Text(
       title,
       style: Theme.of(context).textTheme.labelMedium?.copyWith(
-        color: AppColors.textSecondary,
-        fontWeight: FontWeight.w700,
+        color: SettingsColors.textSecondary,
+        fontWeight: FontWeight.w800,
         letterSpacing: .7,
       ),
     ),
@@ -496,9 +771,9 @@ class _SettingsGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: AppColors.surface,
+    color: SettingsColors.surface,
     shape: RoundedRectangleBorder(
-      side: const BorderSide(color: AppColors.border),
+      side: const BorderSide(color: SettingsColors.border),
       borderRadius: BorderRadius.circular(20),
     ),
     clipBehavior: Clip.antiAlias,
@@ -512,9 +787,9 @@ class _SettingsDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const Divider(
     height: 1,
-    indent: 56,
+    indent: 66,
     endIndent: 16,
-    color: AppColors.border,
+    color: SettingsColors.border,
   );
 }
 
@@ -523,11 +798,13 @@ class _SettingsActionTile extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.onTap,
+    this.subtitle,
     this.destructive = false,
   });
 
   final IconData icon;
   final String title;
+  final String? subtitle;
   final VoidCallback onTap;
   final bool destructive;
 
@@ -535,19 +812,44 @@ class _SettingsActionTile extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     color: Colors.transparent,
     child: ListTile(
-      leading: Icon(
-        icon,
-        color: destructive ? const Color(0xFFB44545) : AppColors.primary,
+      leading: Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          color: destructive
+              ? const Color(0xFFFDE8E8)
+              : SettingsColors.iconBackground,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(
+          icon,
+          size: 20,
+          color: destructive
+              ? const Color(0xFFB44545)
+              : SettingsColors.textPrimary,
+        ),
       ),
       title: Text(
         title,
         style: TextStyle(
-          color: destructive ? const Color(0xFFB44545) : AppColors.textPrimary,
+          color: destructive
+              ? const Color(0xFFB44545)
+              : SettingsColors.textPrimary,
+          fontWeight: FontWeight.w700,
         ),
       ),
+      subtitle: subtitle != null
+          ? Text(
+              subtitle!,
+              style: const TextStyle(
+                color: SettingsColors.textSecondary,
+                fontSize: 12.5,
+              ),
+            )
+          : null,
       trailing: const Icon(
         Icons.chevron_right_rounded,
-        color: AppColors.textSecondary,
+        color: SettingsColors.textSecondary,
       ),
       onTap: onTap,
       minVerticalPadding: 12,
@@ -555,133 +857,7 @@ class _SettingsActionTile extends StatelessWidget {
   );
 }
 
-class _ChangePasswordDialog extends StatefulWidget {
-  const _ChangePasswordDialog();
 
-  @override
-  State<_ChangePasswordDialog> createState() => _ChangePasswordDialogState();
-}
-
-class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
-  final _formKey = GlobalKey<FormState>();
-  final _currentController = TextEditingController();
-  final _newController = TextEditingController();
-  final _confirmController = TextEditingController();
-
-  @override
-  void dispose() {
-    _currentController.dispose();
-    _newController.dispose();
-    _confirmController.dispose();
-    super.dispose();
-  }
-
-  String? _required(String? value) =>
-      (value?.isNotEmpty ?? false) ? null : 'Vui lòng nhập mật khẩu.';
-
-  String? _validateNew(String? value) {
-    if (value == null || value.isEmpty) return 'Vui lòng nhập mật khẩu mới.';
-    if (value.length < 6) return 'Mật khẩu cần có ít nhất 6 ký tự.';
-    if (value == _currentController.text) {
-      return 'Mật khẩu mới cần khác mật khẩu hiện tại.';
-    }
-    return null;
-  }
-
-  String? _validateConfirm(String? value) {
-    if (value == null || value.isEmpty) return 'Vui lòng xác nhận mật khẩu.';
-    if (value != _newController.text) return 'Mật khẩu chưa trùng khớp.';
-    return null;
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Đổi mật khẩu'),
-    content: Form(
-      key: _formKey,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _PasswordField(
-              label: 'Mật khẩu hiện tại',
-              controller: _currentController,
-              validator: (value) =>
-                  _required(value) ??
-                  (DemoStore.instance.signedIn &&
-                          value != DemoStore.instance.parent['password']
-                      ? 'Mật khẩu hiện tại chưa đúng.'
-                      : null),
-            ),
-            const SizedBox(height: 14),
-            _PasswordField(
-              label: 'Mật khẩu mới',
-              controller: _newController,
-              validator: _validateNew,
-            ),
-            const SizedBox(height: 14),
-            _PasswordField(
-              label: 'Xác nhận mật khẩu mới',
-              controller: _confirmController,
-              validator: _validateConfirm,
-            ),
-          ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Hủy'),
-      ),
-      FilledButton(
-        onPressed: () {
-          if (_formKey.currentState!.validate()) {
-            Navigator.of(context).pop(_newController.text);
-          }
-        },
-        child: const Text('Xác nhận'),
-      ),
-    ],
-  );
-}
-
-class _PasswordField extends StatefulWidget {
-  const _PasswordField({
-    required this.label,
-    required this.controller,
-    required this.validator,
-  });
-
-  final String label;
-  final TextEditingController controller;
-  final String? Function(String?) validator;
-
-  @override
-  State<_PasswordField> createState() => _PasswordFieldState();
-}
-
-class _PasswordFieldState extends State<_PasswordField> {
-  bool _obscure = true;
-
-  @override
-  Widget build(BuildContext context) => TextFormField(
-    controller: widget.controller,
-    obscureText: _obscure,
-    validator: widget.validator,
-    decoration: InputDecoration(
-      labelText: widget.label,
-      suffixIcon: IconButton(
-        tooltip: _obscure ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
-        onPressed: () => setState(() => _obscure = !_obscure),
-        icon: Icon(
-          _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-        ),
-      ),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-    ),
-  );
-}
 
 class _ChildProfilesSettingsScreen extends StatelessWidget {
   const _ChildProfilesSettingsScreen({required this.onAddChild});
@@ -693,85 +869,260 @@ class _ChildProfilesSettingsScreen extends StatelessWidget {
     listenable: DemoStore.instance,
     builder: (context, _) => _content(context),
   );
-  Widget _content(BuildContext context) => Scaffold(
-    backgroundColor: AppColors.background,
-    appBar: AppBar(
-      backgroundColor: AppColors.background,
-      title: const Text('Quản lý hồ sơ trẻ'),
-    ),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (!DemoStore.instance.signedIn)
-          const _ChildProfileSettingsTile(name: 'Bé An', age: '24 tháng'),
-        for (final child in DemoStore.instance.children)
-          ListTile(
-            leading: const Icon(Icons.child_care_rounded),
-            title: Text(child['full_name'] as String),
-            subtitle: Text(DemoStore.instance.ageLabel(child)),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ChildProfileScreen(
-                  initialFields: child,
-                  onSave: (fields, avatar) => DemoStore.instance
-                      .saveChild(child['id'] as String, fields)
-                      .then((_) {}),
-                ),
+
+  Widget _content(BuildContext context) {
+    final children = DemoStore.instance.children;
+    return Scaffold(
+      backgroundColor: SettingsColors.background,
+      appBar: AppBar(
+        backgroundColor: SettingsColors.background,
+        surfaceTintColor: Colors.transparent,
+        iconTheme: const IconThemeData(color: SettingsColors.textPrimary),
+        title: const Text(
+          'Quản lý hồ sơ trẻ',
+          style: TextStyle(
+            color: SettingsColors.textPrimary,
+            fontWeight: FontWeight.w800,
+            fontSize: 20,
+          ),
+        ),
+        centerTitle: true,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        children: [
+          if (!DemoStore.instance.signedIn && children.isEmpty)
+            const _ChildProfileSettingsTile(
+              name: 'Bé An',
+              age: '24 tháng',
+              gender: 'female',
+            ),
+          if (children.isEmpty && DemoStore.instance.signedIn)
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: SettingsColors.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: SettingsColors.border),
+              ),
+              child: const Column(
+                children: [
+                  Icon(
+                    Icons.child_care_rounded,
+                    size: 40,
+                    color: SettingsColors.textSecondary,
+                  ),
+                  SizedBox(height: 10),
+                  Text(
+                    'Chưa có hồ sơ bé nào.',
+                    style: TextStyle(
+                      color: SettingsColors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                  ),
+                  SizedBox(height: 4),
+                  Text(
+                    'Hãy thêm thông tin bé để bắt đầu theo dõi sức khỏe và phát triển.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: SettingsColors.textSecondary,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          for (final child in children) ...[
+            Builder(
+              builder: (context) {
+                Uint8List? avatarBytes;
+                final base64Str = child['avatar_base64'] as String?;
+                if (base64Str != null && base64Str.isNotEmpty) {
+                  try {
+                    avatarBytes = base64Decode(base64Str);
+                  } catch (_) {}
+                }
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                    color: SettingsColors.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: SettingsColors.border),
+                  ),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 6,
+                    ),
+                    leading: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: const BoxDecoration(
+                        color: SettingsColors.iconBackground,
+                        shape: BoxShape.circle,
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: avatarBytes != null
+                          ? Image.memory(
+                              avatarBytes,
+                              fit: BoxFit.cover,
+                              width: 44,
+                              height: 44,
+                            )
+                          : const Icon(
+                              Icons.child_care_rounded,
+                              color: SettingsColors.textPrimary,
+                              size: 24,
+                            ),
+                    ),
+                    title: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            child['full_name'] as String,
+                            style: const TextStyle(
+                              color: SettingsColors.textPrimary,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: SettingsColors.primarySoft,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            child['gender'] == 'male' ? 'Bé trai' : 'Bé gái',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: SettingsColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        DemoStore.instance.ageLabel(child),
+                        style: const TextStyle(
+                          color: SettingsColors.textSecondary,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    trailing: const Icon(
+                      Icons.chevron_right_rounded,
+                      color: SettingsColors.textSecondary,
+                    ),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ChildProfileScreen(
+                          initialFields: child,
+                          onSave: (fields, avatar) => DemoStore.instance
+                              .saveChild(child['id'] as String, fields)
+                              .then((_) {}),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: onAddChild,
+            icon: const Icon(Icons.add_rounded),
+            label: const Text(
+              'Thêm bé mới',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+            ),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+              backgroundColor: SettingsColors.primary,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
               ),
             ),
           ),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          onPressed: onAddChild,
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Thêm bé mới'),
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(52),
-            foregroundColor: AppColors.primary,
-            side: const BorderSide(color: AppColors.border),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class _ChildProfileSettingsTile extends StatelessWidget {
-  const _ChildProfileSettingsTile({required this.name, required this.age});
+  const _ChildProfileSettingsTile({
+    required this.name,
+    required this.age,
+    this.gender = 'female',
+  });
 
   final String name;
   final String age;
+  final String gender;
 
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(16),
+    margin: const EdgeInsets.only(bottom: 10),
     decoration: BoxDecoration(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: AppColors.border),
+      color: SettingsColors.surface,
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: SettingsColors.border),
     ),
     child: Row(
       children: [
-        const CircleAvatar(
-          backgroundColor: AppColors.primarySoft,
-          child: Icon(Icons.child_care_rounded, color: AppColors.primary),
+        Container(
+          width: 44,
+          height: 44,
+          decoration: const BoxDecoration(
+            color: SettingsColors.iconBackground,
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            Icons.child_care_rounded,
+            color: SettingsColors.textPrimary,
+            size: 24,
+          ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 14),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text(
+                name,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: SettingsColors.textPrimary,
+                  fontSize: 16,
+                ),
+              ),
               const SizedBox(height: 3),
-              Text(age, style: const TextStyle(color: AppColors.textSecondary)),
+              Text(
+                age,
+                style: const TextStyle(
+                  color: SettingsColors.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
             ],
           ),
         ),
-        const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
+        const Icon(
+          Icons.chevron_right_rounded,
+          color: SettingsColors.textSecondary,
+        ),
       ],
     ),
   );

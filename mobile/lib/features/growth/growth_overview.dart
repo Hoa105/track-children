@@ -1,11 +1,15 @@
-import 'dart:math' as math;
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
+import '../../services/demo_store.dart';
 import 'growth_repository.dart';
 export 'growth_repository.dart';
 import 'growth_tracking_flow.dart';
+import 'growth_assessment_card.dart';
+import 'growth_measurement_chart.dart';
+import '../journal/journal_screen.dart';
 import '../navigation/app_bottom_navigation_bar.dart';
 
 class GrowthOverview extends StatefulWidget {
@@ -14,10 +18,12 @@ class GrowthOverview extends StatefulWidget {
     this.repository,
     this.onNavigation,
     this.openEditorOnStart = false,
+    this.initialMetric = 0,
   });
   final GrowthRepository? repository;
   final ValueChanged<String>? onNavigation;
   final bool openEditorOnStart;
+  final int initialMetric;
   @override
   State<GrowthOverview> createState() => _GrowthOverviewState();
 }
@@ -26,20 +32,29 @@ class _GrowthOverviewState extends State<GrowthOverview> {
   late final GrowthRepository _repository =
       widget.repository ?? MockGrowthRepository();
   late Future<List<List<GrowthMeasurementDraft>>> _data;
-  GrowthMetric _metric = GrowthMetric.weight;
+  late Map<String, Future<Map<String, dynamic>>> _assessments;
+  late GrowthMetric _selectedMetric =
+      GrowthMetric.values[widget.initialMetric.clamp(
+        0,
+        GrowthMetric.values.length - 1,
+      )];
+  bool _chartPinching = false;
   bool _didOpenEditor = false;
-  static const _teal = AppColors.primary;
-  static const _ink = AppColors.textPrimary;
-  static const _paper = AppColors.background;
+  static const _ink = GrowthColors.textPrimary;
+  static const _paper = GrowthColors.background;
   @override
   void initState() {
     super.initState();
     _reload();
   }
 
-  void _reload() {
+  void _reload({bool force = false}) {
+    _assessments = {
+      for (final kind in ['bmi', 'head'])
+        kind: _repository.parentAssessment(kind, force: force)..ignore(),
+    };
     _data = () async {
-      await _repository.refreshMeasurements();
+      await _repository.refreshMeasurements(force: force);
       return Future.wait(GrowthMetric.values.map(_repository.measurements));
     }();
     _data.then((_) {
@@ -57,18 +72,19 @@ class _GrowthOverviewState extends State<GrowthOverview> {
   Future<void> _open(Widget page) async {
     await Navigator.of(context)
         .push<void>(MaterialPageRoute(builder: (_) => page));
-    if (mounted) setState(_reload);
+    if (mounted) setState(() => _reload());
   }
 
-  Future<void> _add() async {
+  Future<void> _add([GrowthMetric? metric]) async {
     if (!_repository.canEdit) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Bạn chỉ có quyền xem số đo.')),
       );
       return;
     }
-    if (await openTrackingEditor(context, _repository) && mounted) {
-      setState(_reload);
+    if (await openTrackingEditor(context, _repository, metric: metric) &&
+        mounted) {
+      setState(() => _reload(force: true));
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Đã lưu số đo')));
     }
@@ -77,6 +93,43 @@ class _GrowthOverviewState extends State<GrowthOverview> {
   String _date(DateTime day) => trackingDate(day);
   List<GrowthMeasurementDraft> _sorted(List<GrowthMeasurementDraft> rows) =>
       [...rows]..sort((a, b) => a.measuredAt.compareTo(b.measuredAt));
+
+  String? _genderLabel() => switch (_repository.childGender
+      ?.trim()
+      .toLowerCase()) {
+    'male' || 'm' || 'boy' || 'bé trai' || 'nam' => 'Bé trai',
+    'female' || 'f' || 'girl' || 'bé gái' || 'nữ' => 'Bé gái',
+    _ => null,
+  };
+
+  IconData _genderIcon(String? genderLabel) => switch (genderLabel) {
+    'Bé trai' => Icons.male_rounded,
+    'Bé gái' => Icons.female_rounded,
+    _ => Icons.child_care_rounded,
+  };
+
+  Widget _infoPill(IconData icon, String label) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: GrowthColors.primarySoft,
+      borderRadius: BorderRadius.circular(99),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: GrowthColors.primary),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: const TextStyle(
+            color: GrowthColors.textSecondary,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    ),
+  );
 
   Widget _profile() {
     final birth = _repository.dateOfBirth;
@@ -88,67 +141,130 @@ class _GrowthOverviewState extends State<GrowthOverview> {
         : months < 12
         ? '$months tháng tuổi'
         : '${months ~/ 12} tuổi${months % 12 == 0 ? '' : ' ${months % 12} tháng'}';
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      elevation: 0,
-      color: AppColors.primarySoft,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Bé ${_repository.childLabel ?? 'của bạn'}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  if (age != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        age,
-                        style: const TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                ],
+    final gender = _genderLabel();
+    final rawName = (_repository.childLabel ?? 'của bạn').trim();
+    final displayName =
+        rawName.toLowerCase().startsWith('bé ') ? rawName : 'Bé $rawName';
+    final child = _repository.childId != null
+        ? (DemoStore.instance.childById(_repository.childId!) ??
+            DemoStore.instance.child)
+        : DemoStore.instance.child;
+    final avatarBase64 = child?['avatar_base64'] as String?;
+    final avatarUrl = child?['avatar_url'] as String?;
+
+    Widget avatarWidget;
+    if (avatarBase64 != null && avatarBase64.isNotEmpty) {
+      try {
+        final bytes = base64Decode(avatarBase64);
+        avatarWidget = ClipOval(
+          child: Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            width: 52,
+            height: 52,
+            errorBuilder: (_, _, _) => const Icon(
+              Icons.child_care_rounded,
+              color: GrowthColors.primary,
+              size: 28,
+            ),
+          ),
+        );
+      } catch (_) {
+        avatarWidget = const Icon(
+          Icons.child_care_rounded,
+          color: GrowthColors.primary,
+          size: 28,
+        );
+      }
+    } else if (avatarUrl != null && avatarUrl.isNotEmpty) {
+      avatarWidget = ClipOval(
+        child: Image.network(
+          avatarUrl,
+          fit: BoxFit.cover,
+          width: 52,
+          height: 52,
+          errorBuilder: (_, _, _) => const Icon(
+            Icons.child_care_rounded,
+            color: GrowthColors.primary,
+            size: 28,
+          ),
+        ),
+      );
+    } else {
+      avatarWidget = const Icon(
+        Icons.child_care_rounded,
+        color: GrowthColors.primary,
+        size: 28,
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: GrowthColors.surface,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: GrowthColors.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: GrowthColors.iconBackground,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: GrowthColors.border,
+                width: 1.5,
               ),
             ),
-          ],
-        ),
+            clipBehavior: Clip.antiAlias,
+            child: Center(child: avatarWidget),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  displayName,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: GrowthColors.textPrimary,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                if (gender != null || age != null) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      if (gender != null)
+                        _infoPill(_genderIcon(gender), gender),
+                      if (age != null)
+                        _infoPill(Icons.cake_outlined, age),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _tile(GrowthMetric metric, List<GrowthMeasurementDraft> rows) {
     final latest = rows.lastOrNull;
-    final (icon, tint, color) = switch (metric) {
-      GrowthMetric.weight => (
-        Icons.monitor_weight_outlined,
-        const Color(0xFFFFEFE5),
-        const Color(0xFFAD714F),
-      ),
-      GrowthMetric.lengthHeight => (
-        Icons.height,
-        const Color(0xFFE8F2EA),
-        const Color(0xFF4E8269),
-      ),
-      GrowthMetric.headCircumference => (
-        Icons.face_retouching_natural_outlined,
-        const Color(0xFFF0ECF8),
-        const Color(0xFF85709E),
-      ),
+    final selected = _selectedMetric == metric;
+    final icon = switch (metric) {
+      GrowthMetric.weight => Icons.monitor_weight_outlined,
+      GrowthMetric.lengthHeight => Icons.height,
+      GrowthMetric.headCircumference => Icons.face_retouching_natural_outlined,
     };
     final title = metric == GrowthMetric.lengthHeight
         ? latest?.method == GrowthMeasurementMethod.recumbent
@@ -158,43 +274,60 @@ class _GrowthOverviewState extends State<GrowthOverview> {
               : 'Dài/cao'
         : metric.title;
     return Material(
-      color: tint,
-      borderRadius: BorderRadius.circular(22),
+      color: selected ? GrowthColors.accent : GrowthColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: selected
+            ? BorderSide.none
+            : const BorderSide(color: GrowthColors.border),
+      ),
       elevation: 0,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => _open(
-          TrackingHistoryScreen(repository: _repository, metric: metric),
-        ),
+        splashFactory: NoSplash.splashFactory,
+        splashColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        hoverColor: Colors.transparent,
+        onTap: () {
+          if (_selectedMetric != metric) {
+            setState(() => _selectedMetric = metric);
+          } else {
+            _open(
+              TrackingHistoryScreen(repository: _repository, metric: metric),
+            );
+          }
+        },
         child: Padding(
-          padding: const EdgeInsets.all(15),
+          padding: const EdgeInsets.all(13),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
                   Container(
-                    width: 36,
-                    height: 36,
+                    width: 34,
+                    height: 34,
                     decoration: BoxDecoration(
-                      color: Colors.white.withAlpha(180),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(icon, size: 20, color: color),
-                  ),
-                  const Spacer(),
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withAlpha(150),
-                      shape: BoxShape.circle,
+                      color: selected
+                          ? GrowthColors.surface
+                          : trackingMetricSoftColor(metric),
+                      borderRadius: BorderRadius.circular(11),
                     ),
                     child: Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 17,
-                      color: color,
+                      icon,
+                      size: 19,
+                      color: trackingMetricColor(metric),
                     ),
+                  ),
+                  const Spacer(),
+                  Icon(
+                    selected
+                        ? Icons.query_stats_rounded
+                        : Icons.touch_app_outlined,
+                    size: 17,
+                    color: selected
+                        ? GrowthColors.primaryDark
+                        : GrowthColors.textSecondary,
                   ),
                 ],
               ),
@@ -202,16 +335,20 @@ class _GrowthOverviewState extends State<GrowthOverview> {
               Text(
                 title,
                 style: const TextStyle(
-                  color: AppColors.textPrimary,
+                  color: GrowthColors.textPrimary,
                   fontSize: 13,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               if (latest == null)
                 const Text(
                   'Chưa có',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    color: GrowthColors.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
                 )
               else
                 FittedBox(
@@ -223,16 +360,18 @@ class _GrowthOverviewState extends State<GrowthOverview> {
                         TextSpan(
                           text: formatGrowthValue(latest.value),
                           style: const TextStyle(
-                            color: AppColors.textPrimary,
-                            fontSize: 24,
+                            color: GrowthColors.textPrimary,
+                            fontSize: 22,
                             fontWeight: FontWeight.w900,
                           ),
                         ),
                         TextSpan(
                           text: ' ${metric.unit}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.textPrimary,
+                            color: selected
+                                ? GrowthColors.primaryDark
+                                : GrowthColors.textSecondary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -240,12 +379,15 @@ class _GrowthOverviewState extends State<GrowthOverview> {
                     ),
                   ),
                 ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Text(
                 latest == null ? 'Chưa có số đo' : _date(latest.measuredAt),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
-                  color: AppColors.textSecondary,
+                  color: selected
+                      ? GrowthColors.primaryDark
+                      : GrowthColors.textSecondary,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
@@ -287,271 +429,230 @@ class _GrowthOverviewState extends State<GrowthOverview> {
     },
   );
 
-  Widget _assessment() => Material(
-    color: Colors.white,
-    shape: RoundedRectangleBorder(
-      side: const BorderSide(color: AppColors.border),
-      borderRadius: BorderRadius.circular(24),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      splashFactory: InkSparkle.splashFactory,
-      splashColor: AppColors.primarySoft,
-      highlightColor: AppColors.primarySoft.withAlpha(110),
-      onTap: () =>
-          _open(TrackingAssessmentScreen(repository: _repository, kind: 'bmi')),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: AppColors.primarySoft,
-                borderRadius: BorderRadius.circular(13),
-              ),
-              child: const Icon(
-                Icons.fact_check_outlined,
-                color: _teal,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Tình trạng cân nặng',
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  if (_repository.pairingInfo?['ready'] == false)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 3),
-                      child: Text(
-                        'Cần thêm số đo',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF617B71),
-                        ),
+  Widget _interactiveChartHub(List<List<GrowthMeasurementDraft>> allRows) {
+    final metric = _selectedMetric;
+    final metricRows = allRows[metric.index];
+    return Container(
+      padding: const EdgeInsets.fromLTRB(6, 14, 6, 10),
+      decoration: BoxDecoration(
+        color: GrowthColors.surface,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: GrowthColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final titleWidget = Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: trackingMetricSoftColor(metric),
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Icon(
+                        trackingMetricIcon(metric),
+                        size: 18,
+                        color: trackingMetricColor(metric),
                       ),
                     ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              width: 34,
-              height: 34,
-              decoration: const BoxDecoration(
-                color: AppColors.primarySoft,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.arrow_forward_rounded,
-                color: _teal,
-                size: 19,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Biểu đồ ${metric.title.toLowerCase()}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: GrowthColors.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            '${metricRows.length} lần ghi nhận',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: GrowthColors.textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
 
-  Widget _headAssessment() => Material(
-    color: Colors.white,
-    shape: RoundedRectangleBorder(
-      side: const BorderSide(color: AppColors.border),
-      borderRadius: BorderRadius.circular(24),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      splashFactory: InkSparkle.splashFactory,
-      splashColor: AppColors.purpleSurfaceLight,
-      highlightColor: AppColors.purpleSurfaceLight.withAlpha(150),
-      onTap: () => _open(
-        TrackingAssessmentScreen(repository: _repository, kind: 'head'),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Row(
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: AppColors.purpleSurfaceLight,
-                borderRadius: BorderRadius.all(Radius.circular(13)),
-              ),
-              child: SizedBox(
-                width: 40,
-                height: 40,
-                child: Icon(
-                  Icons.face_retouching_natural_outlined,
-                  color: AppColors.purpleText,
-                  size: 22,
-                ),
-              ),
-            ),
-            SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Tình trạng vòng đầu',
-                style: TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-            SizedBox(width: 8),
-            Container(
-              width: 34,
-              height: 34,
-              decoration: const BoxDecoration(
-                color: AppColors.purpleSurfaceLight,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.arrow_forward_rounded,
-                color: _teal,
-                size: 19,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
+                final historyButton = Material(
+                  color: GrowthColors.primarySoft,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _open(
+                      TrackingHistoryScreen(
+                        repository: _repository,
+                        metric: metric,
+                      ),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.history_rounded,
+                            size: 16,
+                            color: GrowthColors.primary,
+                          ),
+                          SizedBox(width: 5),
+                          Text(
+                            'Lịch sử',
+                            style: TextStyle(
+                              color: GrowthColors.primaryDark,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
 
-  void _expand(List<GrowthMeasurementDraft> rows) =>
-      Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => Scaffold(
-            appBar: AppBar(title: Text(_metric.title)),
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: _MeasurementChart(
-                rows: rows,
-                birth: _repository.dateOfBirth,
-                metric: _metric,
-                zoom: true,
-              ),
+                final addMeasureButton = Material(
+                  color: GrowthColors.primary,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _add(metric),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.add_rounded,
+                            size: 17,
+                            color: GrowthColors.surface,
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            'Ghi đo',
+                            style: TextStyle(
+                              color: GrowthColors.surface,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    titleWidget,
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        historyButton,
+                        if (_repository.canEdit) addMeasureButton,
+                      ],
+                    ),
+                  ],
+                );
+              },
             ),
           ),
-        ),
-      );
+          const SizedBox(height: 12),
+          GrowthMeasurementChart(
+            key: ValueKey(metric),
+            rows: metricRows,
+            birth: _repository.dateOfBirth,
+            metric: metric,
+            onPinchingChanged: (active) {
+              if (mounted && _chartPinching != active) {
+                setState(() => _chartPinching = active);
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
 
-  Widget _chart(List<GrowthMeasurementDraft> rows) => Container(
-    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+  Widget _assessmentsHub() => Container(
+    padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(28),
-      border: Border.all(color: AppColors.border),
+      color: GrowthColors.primarySoft,
+      borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: GrowthColors.border),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            const SizedBox(width: 4),
-            const Expanded(
-              child: Text(
-                'Biểu đồ số đo',
-                style: TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Phóng to',
-              onPressed: () => _expand(rows),
-              style: IconButton.styleFrom(
-                backgroundColor: AppColors.primarySoft,
-                foregroundColor: _teal,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              icon: const Icon(Icons.open_in_full, size: 17, color: _teal),
-            ),
-          ],
-        ),
-        Container(
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: AppColors.background,
-            borderRadius: BorderRadius.circular(16),
-          ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 2, 4, 10),
           child: Row(
             children: [
-              for (final metric in GrowthMetric.values)
-                Expanded(
-                  child: ChoiceChip(
-                    showCheckmark: false,
-                    selected: _metric == metric,
-                    selectedColor: _teal,
-                    backgroundColor: AppColors.background,
-                    side: BorderSide.none,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    padding: EdgeInsets.zero,
-                    labelPadding: const EdgeInsets.symmetric(horizontal: 2),
-                    onSelected: (_) => setState(() => _metric = metric),
-                    label: SizedBox(
-                      width: double.infinity,
-                      child: Text(
-                        metric == GrowthMetric.lengthHeight
-                            ? 'Dài/cao'
-                            : metric.title,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: _metric == metric
-                              ? Colors.white
-                              : const Color(0xFF71817E),
-                        ),
-                      ),
-                    ),
+              Icon(
+                Icons.verified_outlined,
+                size: 18,
+                color: GrowthColors.primary,
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Nhận xét theo chuẩn WHO',
+                  style: TextStyle(
+                    color: GrowthColors.textPrimary,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
+              ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        _MeasurementChart(
-          key: ValueKey(_metric),
-          rows: rows,
-          birth: _repository.dateOfBirth,
-          metric: _metric,
-        ),
+        _assessmentCard('bmi'),
+        const SizedBox(height: 8),
+        _assessmentCard('head'),
       ],
     ),
   );
 
+  Widget _assessmentCard(String kind) => GrowthAssessmentCard(
+    kind: kind,
+    assessment: _assessments[kind]!,
+    onTap: () =>
+        _open(TrackingAssessmentScreen(repository: _repository, kind: kind)),
+  );
+
   @override
-  Widget build(BuildContext context) => Theme(
-    data: Theme.of(context).copyWith(
-      scaffoldBackgroundColor: _paper,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: _teal,
-        surface: Colors.white,
-      ),
-      textTheme: Theme.of(context).textTheme
-          .apply(fontFamily: 'Nunito', bodyColor: _ink, displayColor: _ink),
-    ),
+  Widget build(BuildContext context) => GrowthTheme(
     child: Scaffold(
       appBar: AppBar(
         backgroundColor: _paper,
         surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         title: const Text(
           'Tăng trưởng',
           style: TextStyle(
@@ -565,8 +666,8 @@ class _GrowthOverviewState extends State<GrowthOverview> {
         selected: 'Theo dõi',
         onTap: (destination) {
           if (destination == 'Theo dõi') return;
-          if (destination == 'Tạo ghi chép') {
-            _add();
+          if (destination == 'Tạo ghi chép' || destination == 'Thêm nhật ký') {
+            openAddJournal(context);
             return;
           }
           if (widget.onNavigation != null) {
@@ -596,7 +697,7 @@ class _GrowthOverviewState extends State<GrowthOverview> {
                   children: [
                     const Text('Chưa tải được số đo.'),
                     TextButton(
-                      onPressed: () => setState(_reload),
+                      onPressed: () => setState(() => _reload(force: true)),
                       child: const Text('Thử lại'),
                     ),
                   ],
@@ -612,21 +713,23 @@ class _GrowthOverviewState extends State<GrowthOverview> {
                     .map(_sorted)
                     .toList();
             return RefreshIndicator(
+              color: GrowthColors.primary,
               onRefresh: () async {
-                setState(_reload);
+                setState(() => _reload(force: true));
                 await _data;
               },
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                physics: _chartPinching
+                    ? const NeverScrollableScrollPhysics()
+                    : const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                 children: [
                   _profile(),
                   _summary(rows),
-                  const SizedBox(height: 12),
-                  _assessment(),
-                  const SizedBox(height: 10),
-                  _headAssessment(),
-                  const SizedBox(height: 20),
-                  _chart(rows[_metric.index]),
+                  const SizedBox(height: 14),
+                  _interactiveChartHub(rows),
+                  const SizedBox(height: 14),
+                  _assessmentsHub(),
                 ],
               ),
             );
@@ -637,348 +740,3 @@ class _GrowthOverviewState extends State<GrowthOverview> {
   );
 }
 
-class _MeasurementChart extends StatefulWidget {
-  const _MeasurementChart({
-    super.key,
-    required this.rows,
-    required this.birth,
-    required this.metric,
-    this.zoom = false,
-  });
-  final List<GrowthMeasurementDraft> rows;
-  final DateTime? birth;
-  final GrowthMetric metric;
-  final bool zoom;
-  @override
-  State<_MeasurementChart> createState() => _MeasurementChartState();
-}
-
-class _MeasurementChartState extends State<_MeasurementChart> {
-  static const _maxVisiblePoints = 60;
-  GrowthMeasurementDraft? _selected;
-  @override
-  Widget build(BuildContext context) {
-    final birth = widget.birth;
-    if (birth == null) {
-      return const Padding(
-        padding: EdgeInsets.all(32),
-        child: Text(
-          'Cần ngày sinh của bé để hiển thị biểu đồ.',
-          textAlign: TextAlign.center,
-        ),
-      );
-    }
-    final end = DateTime(
-      birth.year + 5,
-      birth.month,
-      birth.day.clamp(1, DateUtils.getDaysInMonth(birth.year + 5, birth.month)),
-    );
-    final validRows = widget.rows
-        .where(
-          (r) =>
-              r.value.isFinite &&
-              r.value > 0 &&
-              !r.measuredAt.isBefore(birth) &&
-              !r.measuredAt.isAfter(end),
-        )
-        .toList();
-    validRows.sort((a, b) => a.measuredAt.compareTo(b.measuredAt));
-    if (validRows.isEmpty) {
-      return const AspectRatio(
-        aspectRatio: 1,
-        child: Center(child: Text('Chưa có số đo trong độ tuổi này.')),
-      );
-    }
-    final rows = validRows.length > _maxVisiblePoints
-        ? validRows.sublist(validRows.length - _maxVisiblePoints)
-        : validRows;
-    final selected = rows.contains(_selected) ? _selected! : rows.last;
-    final painter = _MeasurementPainter(
-      rows,
-      birth,
-      end,
-      widget.metric,
-      widget.zoom,
-      selected,
-    );
-    return Column(
-      children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE8F5F3),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              const Text(
-                'LẦN ĐO ĐANG XEM',
-                style: TextStyle(
-                  color: Color(0xFF21847E),
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.3,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                '${formatGrowthValue(selected.value)} ${widget.metric.unit} · ${selected.measuredAt.day}/${selected.measuredAt.month}/${selected.measuredAt.year}',
-                textAlign: TextAlign.right,
-                style: const TextStyle(
-                  color: Color(0xFF233E47),
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (validRows.length > rows.length)
-          const Padding(
-            padding: EdgeInsets.only(top: 6),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Đang hiển thị 60 số đo gần nhất để biểu đồ dễ đọc.',
-                style: TextStyle(fontSize: 12, color: Color(0xFF667085)),
-              ),
-            ),
-          ),
-        const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, c) => SizedBox(
-            width: c.maxWidth,
-            height: c.maxWidth + 8,
-            child: MouseRegion(
-              onHover: (event) {
-                final nearest = _nearestRow(
-                  rows,
-                  painter,
-                  Size(c.maxWidth, c.maxWidth + 8),
-                  event.localPosition,
-                );
-                if (nearest != null && nearest != _selected) {
-                  setState(() {
-                    _selected = nearest;
-                  });
-                }
-              },
-              child: GestureDetector(
-                onTapDown: (event) {
-                  final size = Size(c.maxWidth, c.maxWidth + 8);
-                  final nearest = _nearestRow(
-                    rows,
-                    painter,
-                    size,
-                    event.localPosition,
-                  );
-                  if (nearest != null) setState(() => _selected = nearest);
-                },
-                child: Semantics(
-                  label:
-                      '${widget.metric.title}. ${validRows.length} lần đo${validRows.length > rows.length ? ', đang hiển thị ${rows.length} lần gần nhất' : ''}. Chạm để chọn số đo.',
-                  child: CustomPaint(painter: painter),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  GrowthMeasurementDraft? _nearestRow(
-    List<GrowthMeasurementDraft> rows,
-    _MeasurementPainter painter,
-    Size size,
-    Offset position,
-  ) {
-    GrowthMeasurementDraft? nearest;
-    var distance = 24.0;
-    for (final row in rows) {
-      final candidate = (painter.point(row, size) - position).distance;
-      if (candidate <= distance) {
-        distance = candidate;
-        nearest = row;
-      }
-    }
-    return nearest;
-  }
-}
-
-class _MeasurementPainter extends CustomPainter {
-  _MeasurementPainter(
-    this.rows,
-    this.birth,
-    this.end,
-    this.metric,
-    this.zoom,
-    this.selected,
-  );
-  final List<GrowthMeasurementDraft> rows;
-  final DateTime birth, end;
-  final GrowthMetric metric;
-  final bool zoom;
-  final GrowthMeasurementDraft selected;
-  static const color = Color(0xFF168B87);
-  double get low => math.max(
-    0,
-    rows.map((r) => r.value).reduce(math.min).floorToDouble() - 1,
-  );
-  double get high => math.max(
-    low + 2,
-    rows.map((r) => r.value).reduce(math.max).ceilToDouble() + 1,
-  );
-  DateTime get start => rows.first.measuredAt;
-  DateTime get stop {
-    final zoomEnd = rows.last.measuredAt.add(const Duration(days: 30));
-    return zoom && zoomEnd.isBefore(end) ? zoomEnd : end;
-  }
-
-  Rect plot(Size size) {
-    const rightMargin = 62.0;
-    return Rect.fromLTWH(46, 18, size.width - rightMargin, size.width - 62);
-  }
-
-  Offset point(GrowthMeasurementDraft row, Size size) {
-    final r = plot(size);
-    final span = math.max(1, stop.difference(start).inDays);
-    final day = DateUtils.dateOnly(row.measuredAt);
-    final sameDayRows = rows
-        .where((item) => DateUtils.isSameDay(item.measuredAt, day))
-        .toList();
-    final sameDayIndex = sameDayRows.indexOf(row);
-    final dayOffset = sameDayRows.length <= 1
-        ? 0.0
-        : (sameDayIndex - (sameDayRows.length - 1) / 2) *
-              math.min(8.0, r.width / (sameDayRows.length * 2));
-    return Offset(
-      r.left +
-          row.measuredAt.difference(start).inDays / span * r.width +
-          dayOffset,
-      r.bottom - (row.value - low) / (high - low) * r.height,
-    );
-  }
-
-  void label(
-    Canvas canvas,
-    String value,
-    Offset at, {
-    bool center = false,
-    bool right = false,
-  }) {
-    final text = TextPainter(
-      text: TextSpan(
-        text: value,
-        style: const TextStyle(
-          fontFamily: 'Nunito',
-          color: AppColors.textPrimary,
-          fontSize: 13,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    text.paint(
-      canvas,
-      Offset(
-        center
-            ? at.dx - text.width / 2
-            : right
-            ? at.dx - text.width
-            : at.dx,
-        at.dy,
-      ),
-    );
-  }
-
-  String naturalLabel(double value) => value.round().toString();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final r = plot(size);
-    final grid = Paint()
-      ..color = const Color(0xFFD8E1DD)
-      ..strokeWidth = 1;
-    for (var i = 0; i <= 4; i++) {
-      final y = r.bottom - r.height * i / 4;
-      canvas.drawLine(Offset(r.left, y), Offset(r.right, y), grid);
-      label(canvas, naturalLabel(low + (high - low) * i / 4), Offset(8, y - 7));
-    }
-    final firstAge = growthChartAgeMonths(birth, start) ?? 0;
-    final lastAge = growthChartAgeMonths(birth, stop) ?? 60;
-    final spanMonths = lastAge - firstAge;
-    final step = spanMonths <= 6
-        ? 1
-        : spanMonths <= 12
-        ? 3
-        : spanMonths <= 24
-        ? 6
-        : 12;
-    double xFor(DateTime day) =>
-        r.left +
-        day.difference(start).inDays /
-            math.max(1, stop.difference(start).inDays) *
-            r.width;
-    final ticks = <DateTime>[start];
-    for (
-      var month = (firstAge / step).floor() * step + step;
-      month < lastAge;
-      month += step
-    ) {
-      final anchor = DateTime(birth.year, birth.month + month);
-      final day = DateTime(
-        anchor.year,
-        anchor.month,
-        birth.day.clamp(1, DateUtils.getDaysInMonth(anchor.year, anchor.month)),
-      );
-      if (xFor(day) - xFor(ticks.last) > 42 && r.right - xFor(day) > 42) {
-        ticks.add(day);
-      }
-    }
-    if (stop.isAfter(start)) {
-      ticks.add(stop);
-    }
-    for (final date in ticks) {
-      final months = (growthChartAgeMonths(birth, date) ?? 60).floor();
-      label(canvas, '$months', Offset(xFor(date), r.bottom + 10), center: true);
-    }
-    label(canvas, metric.unit, Offset(r.left, 0));
-    label(canvas, 'Tháng', Offset(r.center.dx, r.bottom + 28), center: true);
-    final axis = Paint()
-      ..color = const Color(0xFF526B68)
-      ..strokeWidth = 1.5;
-    canvas.drawLine(r.topLeft, r.bottomLeft, axis);
-    canvas.drawLine(r.bottomLeft, r.bottomRight, axis);
-    final path = Path();
-    GrowthMeasurementDraft? previous;
-    for (final row in rows) {
-      final p = point(row, size);
-      if (previous == null ||
-          DateUtils.isSameDay(row.measuredAt, previous.measuredAt)) {
-        path.moveTo(p.dx, p.dy);
-      } else {
-        path.lineTo(p.dx, p.dy);
-      }
-      previous = row;
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..strokeWidth = 2.5
-        ..style = PaintingStyle.stroke,
-    );
-    for (final row in rows) {
-      final p = point(row, size);
-      if (identical(row, selected)) {
-        canvas.drawCircle(p, 9, Paint()..color = color.withValues(alpha: .15));
-      }
-      canvas.drawCircle(p, 4, Paint()..color = color);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _MeasurementPainter old) => true;
-}

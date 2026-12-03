@@ -1,6 +1,9 @@
 import '../features/assessment/assessment_reminders.dart';
 import 'demo_store.dart';
+import 'sharing_api.dart';
+import 'sharing_invitations.dart';
 import 'vaccination_schedule.dart';
+import 'notification_inbox.dart';
 
 class CareNotification {
   const CareNotification({
@@ -10,14 +13,22 @@ class CareNotification {
     required this.message,
     required this.date,
     this.kind = 'vaccination',
+    this.metric,
+    this.resolved = false,
+    this.ageMonths,
   });
   final String id, childId, title, message, kind;
   final DateTime date;
+  final String? metric;
+  final bool resolved;
+  final int? ageMonths;
 }
 
 /// In-app reminders derived from the same local records as the vaccination book.
 List<CareNotification> careNotifications(DemoStore store, {DateTime? now}) {
-  if (!store.signedIn || store.parent['notifications'] == false) return [];
+  if (!store.signedIn) return [];
+  final inbox = NotificationInbox.instance;
+  if (!inbox.available && store.parent['notifications'] == false) return [];
   final clock = now ?? DateTime.now();
   final today = DateTime(clock.year, clock.month, clock.day);
   final result = <CareNotification>[];
@@ -25,7 +36,12 @@ List<CareNotification> careNotifications(DemoStore store, {DateTime? now}) {
     final childId = child['id'] as String;
     final dob = DateTime.tryParse(child['date_of_birth'] as String? ?? '');
     if (dob == null) continue;
-    final assessment = AssessmentReminders.instance.state(childId);
+    final assessment =
+        !inbox.available &&
+            store.parent['notifications'] != false &&
+            store.canViewChild(childId, 'assessment')
+        ? AssessmentReminders.instance.state(childId)
+        : null;
     if (assessment != null && assessment['set'] != null) {
       final age = assessment['age_months'];
       final done = (assessment['completed_milestones'] as List? ?? []).contains(
@@ -58,6 +74,7 @@ List<CareNotification> careNotifications(DemoStore store, {DateTime? now}) {
     }
     // Same schedule as the vaccination book: TCMR + dịch vụ the child follows,
     // due dates counted from earlier doses, and the parent's own appointments.
+    if (!store.canViewChild(childId, 'vaccination')) continue;
     final upcoming = [
       for (final v in buildVaccinationSchedule(
         childId: childId,
@@ -105,12 +122,54 @@ List<CareNotification> careNotifications(DemoStore store, {DateTime? now}) {
     }
   }
   result.sort((a, b) => a.date.compareTo(b.date));
-  return result;
+  // Lời mời chia sẻ cần trả lời: luôn ở đầu danh sách, mới nhất trước.
+  final invitations = [...SharingInvitations.instance.invitations]
+    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  return [
+    for (final i in invitations) sharingNotification(i),
+    for (final n in inbox.items)
+      CareNotification(
+        id: n['id'].toString(),
+        childId: n['child_id']?.toString() ?? '',
+        title: n['title'].toString(),
+        message: n['body'].toString(),
+        date: DateTime.parse(n['created_at'].toString()),
+        kind: n['scope']?.toString() ?? 'system',
+        metric: (n['data'] as Map?)?['metric']?.toString(),
+        resolved: n['resolved_at'] != null,
+        ageMonths: (n['data'] as Map?)?['age_months'] as int?,
+      ),
+    ...result,
+  ];
 }
 
-Set<String> readNotificationIds(DemoStore store) =>
-    Set<String>.from(store.parent['readNotifications'] as List? ?? []);
+/// Thông báo cho một lời mời chia sẻ hồ sơ bé (kind 'sharing').
+CareNotification sharingNotification(IncomingInvitation invitation) {
+  final days = invitation.expiresAt.difference(DateTime.now()).inDays;
+  return CareNotification(
+    id: 'sharing:${invitation.id}',
+    childId: invitation.childId,
+    title:
+        '${invitation.inviterName} mời bạn cùng chăm sóc ${invitation.childName}',
+    message:
+        'Vai trò: ${relationshipLabel(invitation.relationship)}\n'
+        '${sharingPermissionSummary(invitation.permissions)}\n'
+        '${days <= 0 ? 'Lời mời hết hạn trong hôm nay' : 'Lời mời hết hạn sau $days ngày'}.',
+    date: invitation.createdAt,
+    kind: 'sharing',
+  );
+}
+
+Set<String> readNotificationIds(DemoStore store) => {
+  ...Set<String>.from(store.parent['readNotifications'] as List? ?? []),
+  ...NotificationInbox.instance.readIds,
+};
 int unreadNotificationCount(DemoStore store) {
   final read = readNotificationIds(store);
-  return careNotifications(store).where((n) => !read.contains(n.id)).length;
+  final remote = NotificationInbox.instance;
+  final remoteIds = remote.items.map((n) => n['id']).toSet();
+  return remote.unreadCount +
+      careNotifications(store)
+          .where((n) => !remoteIds.contains(n.id) && !read.contains(n.id))
+          .length;
 }

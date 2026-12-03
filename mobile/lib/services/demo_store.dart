@@ -14,6 +14,7 @@ import 'journal_media.dart';
 import 'teething_api.dart';
 import 'progress_review_api.dart';
 import 'vaccination_remote.dart';
+import 'vaccination_schedule.dart';
 import 'video_insight_api.dart';
 import 'who_bmi_reference.dart';
 import 'growth_api.dart';
@@ -30,7 +31,9 @@ export 'vaccination_remote.dart';
 /// first and copied to the backend ([journalRemote]).
 class DemoStore extends ChangeNotifier {
   DemoStore({DateTime? today})
-    : _data = _DemoFixture.create(today ?? DateTime.now());
+    : _data = _DemoFixture.create(today ?? DateTime.now()) {
+    onVaccineCatalogChanged = notifyListeners;
+  }
   static DemoStore _instance = DemoStore();
   static DemoStore get instance => _instance;
   @visibleForTesting
@@ -68,8 +71,30 @@ class DemoStore extends ChangeNotifier {
   Future<void>? _queue;
   final Map<String, int> _growthRevisions = {};
   late final _TeethingStore _teething = _TeethingStore(this);
+  int _ownerEpoch = 0;
+  int _revision = 0;
+  int get revision => _revision;
+
+  @override
+  void notifyListeners() {
+    _revision++;
+    super.notifyListeners();
+  }
+  static dynamic _deepCopyValue(dynamic value) {
+    if (value is Map) {
+      return <String, dynamic>{
+        for (final entry in value.entries)
+          entry.key.toString(): _deepCopyValue(entry.value),
+      };
+    }
+    if (value is List) {
+      return <dynamic>[for (final item in value) _deepCopyValue(item)];
+    }
+    return value;
+  }
+
   Map<String, dynamic> _copy(Map value) =>
-      Map<String, dynamic>.from(jsonDecode(jsonEncode(value)) as Map);
+      _deepCopyValue(value) as Map<String, dynamic>;
   List<Map<String, dynamic>> get _parents =>
       (_data['parents'] as List).cast<Map<String, dynamic>>();
   List<Map<String, dynamic>> get _children =>
@@ -86,18 +111,28 @@ class DemoStore extends ChangeNotifier {
       .map(_copy)
       .toList();
   Map<String, dynamic>? get child {
-    final available = children;
-    if (available.isEmpty) return null;
-    return available.firstWhere(
-      (c) => c['id'] == _data['childId'],
-      orElse: () => available.first,
-    );
+    final parentId = _data['parentId'];
+    final targetId = _data['childId'];
+    Map<String, dynamic>? firstMatch;
+    for (final c in _children) {
+      if (c['parentId'] == parentId) {
+        if (c['id'] == targetId) return _copy(c);
+        firstMatch ??= c;
+      }
+    }
+    return firstMatch == null ? null : _copy(firstMatch);
   }
 
   Map<String, dynamic>? childById(String id) {
-    final found = children.where((c) => c['id'] == id);
-    return found.isEmpty ? null : found.first;
+    final found = _findChild(id);
+    return found == null ? null : _copy(found);
   }
+
+  // Filter before copying; do not serialize unrelated children's media/journals.
+  // Internal readers must not mutate this map outside _write.
+  Map<String, dynamic>? _findChild(String id) => _children
+      .where((c) => c['parentId'] == _data['parentId'] && c['id'] == id)
+      .firstOrNull;
 
   String teethingAccess(String childId) => _teething.access(childId);
   bool canViewTeething(String childId) => _teething.canView(childId);
@@ -117,9 +152,29 @@ class DemoStore extends ChangeNotifier {
   Future<void> _initialize() async {
     if (_loaded) return;
     final cached = await _cache.load();
-    if (cached != null) _data = cached;
+    if (cached != null) {
+      _sanitizeCachedData(cached);
+      _data = cached;
+    }
     _loaded = true;
     notifyListeners();
+  }
+
+  static void _sanitizeCachedData(Map<String, dynamic> data) {
+    final children = data['children'];
+    if (children is! List) return;
+    for (final child in children) {
+      if (child is! Map) continue;
+      final vax = child['vaccinations'];
+      if (vax is List) {
+        child['vaccinations'] = [
+          for (final item in vax)
+            item is Map
+                ? sanitizeVaccinationEntry(Map<String, dynamic>.from(item))
+                : item,
+        ];
+      }
+    }
   }
 
   Future<void> _write(void Function(Map<String, dynamic>) change) {
@@ -135,6 +190,10 @@ class DemoStore extends ChangeNotifier {
       final next = _copy(_data);
       change(next);
       await _cache.save(next);
+      if (_data['parentId'] != next['parentId']) {
+        _ownerEpoch++;
+        _teething.clearStatus();
+      }
       _data = next;
       notifyListeners();
     })();
@@ -271,11 +330,82 @@ class DemoStore extends ChangeNotifier {
     (d['children'] as List).removeWhere(
       (c) => c['parentId'] == owner && c['server'] == true,
     );
+    // Bé do chính tài khoản này tạo trên máy và đã đăng ký lên máy chủ (serverIds)
+    // đã có sẵn: không thêm bản trùng. Bé của tài khoản khác dùng chung máy (vd.
+    // bé được chia sẻ cho mình) vẫn phải thêm.
+    final linked = <String>{
+      for (final entry in (d['serverIds'] as Map? ?? const {}).entries)
+        if ((d['children'] as List).any(
+          (c) => c['id'] == entry.key && c['parentId'] == owner,
+        ))
+          entry.value as String,
+    };
     for (final profile in profiles) {
-      (d['children'] as List).removeWhere((c) => c['id'] == profile['id']);
+      if (linked.contains(profile['id'])) continue;
+      (d['children'] as List).removeWhere(
+        (c) => c['id'] == profile['id'] && c['parentId'] == owner,
+      );
       (d['children'] as List).add(GrowthApi.childFromApi(profile, owner));
     }
   });
+  /// Chủ hồ sơ (hoặc bé tạo trên máy) có toàn quyền; người được chia sẻ chỉ có
+  /// quyền theo từng mục do chủ hồ sơ cấp (F23).
+  bool isChildOwner(String? childId) {
+    final child = childId == null ? null : _findChild(childId);
+    return child == null || child['server'] != true || child['role'] != 'member';
+  }
+
+  /// 'none' | 'view' | 'edit' của tài khoản hiện tại với một mục của bé.
+  String childAccess(String? childId, String scope) {
+    if (isChildOwner(childId)) return 'edit';
+    final child = _findChild(childId!)!;
+    final access = child['access'];
+    final level = access is Map ? access[scope] : null;
+    if (level is String) return level;
+    // Bản cache cũ chỉ có growthAccess / teethingAccess
+    return (child['${scope}Access'] as String?) ?? 'none';
+  }
+
+  bool canViewChild(String? childId, String scope) =>
+      childAccess(childId, scope) != 'none';
+
+  bool canEditChild(String? childId, String scope) =>
+      childAccess(childId, scope) == 'edit';
+
+  /// Đã đăng nhập tài khoản thật (không phải demo): chia sẻ phải đi qua máy chủ.
+  bool get canShareOnServer =>
+      AuthService.instance.user != null && !AuthService.instance.demoMode;
+
+  /// Id trên máy chủ của bé để chia sẻ. Bé tạo trên máy được đăng ký lên máy chủ
+  /// trước (PUT /dev/profiles, như khi đồng bộ nhật ký / tiêm chủng).
+  Future<String> sharingChildId(String childId) async {
+    final child = childById(childId);
+    if (child == null) throw StateError('Không tìm thấy hồ sơ bé');
+    if (child['server'] == true) return childId;
+    final account = await linkedAccount(childId);
+    if (account == null) {
+      throw StateError('Cần kết nối máy chủ để chia sẻ hồ sơ bé');
+    }
+    return account.childId;
+  }
+
+  /// Tải lại danh sách bé (của mình + được chia sẻ) sau khi nhận lời mời / rời hồ sơ.
+  Future<void> reloadAuthenticatedChildren() async {
+    final user = AuthService.instance.user;
+    if (user == null || AuthService.instance.demoMode) return;
+    final owner = user['id'] as String;
+    final response = await AuthService.instance.authorizedRequest('GET', '/children');
+    if (AuthService.instance.user?['id'] != owner) return;
+    final profiles = (response['children'] as List)
+        .map((c) => Map<String, dynamic>.from(c as Map))
+        .toList();
+    await cacheAuthenticatedChildren(owner, profiles);
+    final selected = _data['childId'] as String?;
+    if (selected != null && childById(selected) == null) {
+      await _write((d) => d['childId'] = null);
+    }
+  }
+
   Future<void> selectChild(String id) async {
     if (childById(id) == null) {
       throw StateError('Hồ sơ không thuộc tài khoản hiện tại');
@@ -377,9 +507,26 @@ class DemoStore extends ChangeNotifier {
   }
 
   List<Map<String, dynamic>> records(String id) =>
-      ((childById(id)?['records'] ?? []) as List)
+      ((_findChild(id)?['records'] ?? const []) as List)
           .map((r) => _copy(r as Map))
           .toList();
+
+  int recordCount(String id) =>
+      ((_findChild(id)?['records'] ?? const []) as List).length;
+
+  int journalEntryCount(String childId) {
+    final child = _findChild(childId);
+    if (child == null) return 0;
+    final saved = child['journalEntries'] as List?;
+    if (saved != null) return saved.length;
+    return child['journal'] is Map ? 1 : 0;
+  }
+
+  int vaccinationCount(String id) =>
+      ((_findChild(id)?['vaccinations'] ?? const []) as List).length;
+
+  int toothCount(String id) =>
+      ((_findChild(id)?['teeth'] ?? const []) as List).length;
   Future<void> refreshGrowth(String id) async {
     if (!GrowthApi.instance.signedIn) return;
     final owner = _data['parentId'];
@@ -408,6 +555,7 @@ class DemoStore extends ChangeNotifier {
   }
 
   Future<void> deleteMeasurement(String childId, String measurementId) async {
+    if (!canEditChild(childId, 'growth')) throw StateError('Bạn chỉ có quyền xem mục này');
     await GrowthApi.instance.request(
       'DELETE',
       '/children/$childId/growth/measurements/$measurementId',
@@ -417,6 +565,7 @@ class DemoStore extends ChangeNotifier {
 
   Future<void> addRecord(String id, Map<String, dynamic> record) async {
     if (childById(id) == null) throw StateError('Không có quyền sửa số đo');
+    if (!canEditChild(id, 'growth')) throw StateError('Bạn chỉ có quyền xem mục này');
     if (childById(id)?['server'] == true && !GrowthApi.instance.signedIn) {
       throw GrowthApiException('SESSION_EXPIRED');
     }
@@ -451,7 +600,7 @@ class DemoStore extends ChangeNotifier {
   }
 
   List<Map<String, dynamic>> journalEntries(String childId) {
-    final child = childById(childId);
+    final child = _findChild(childId);
     if (child == null) return [];
     final saved = child['journalEntries'] as List?;
     final legacy = child['journal'] as Map?;
@@ -505,6 +654,7 @@ class DemoStore extends ChangeNotifier {
     if (childById(childId) == null) {
       throw StateError('Không có quyền sửa nhật ký');
     }
+    if (!canEditChild(childId, 'diary')) throw StateError('Bạn chỉ có quyền xem mục này');
     final before = journalEntries(childId)
         .where((e) => e['id'] == entry['id'])
         .firstOrNull;
@@ -526,6 +676,7 @@ class DemoStore extends ChangeNotifier {
     if (childById(childId) == null) {
       throw StateError('Không có quyền sửa nhật ký');
     }
+    if (!canEditChild(childId, 'diary')) throw StateError('Bạn chỉ có quyền xem mục này');
     final before = journalEntries(childId)
         .where((e) => e['id'] == entryId)
         .firstOrNull;
@@ -745,7 +896,9 @@ class DemoStore extends ChangeNotifier {
     await _convertLegacyPhotos(childId);
     final List<Map<String, dynamic>> server;
     try {
-      if (!await _pushJournal(childId)) return false;
+      if (canEditChild(childId, 'diary') && !await _pushJournal(childId)) {
+        return false;
+      }
       final account = await linkedAccount(childId);
       if (account == null) return false;
       server = await remote.fetch(account);
@@ -839,11 +992,18 @@ class DemoStore extends ChangeNotifier {
   }
 
   Set<String> completedActivities(String childId) => Set<String>.from(
-    childById(childId)?['completedActivities'] as List? ?? [],
+    _findChild(childId)?['completedActivities'] as List? ?? const [],
   );
 
-  Set<String> get favoriteActivities =>
-      Set<String>.from(parent['favoriteActivities'] as List? ?? []);
+  Set<String> get favoriteActivities {
+    final activeParent = _parents.firstWhere(
+      (p) => p['id'] == _data['parentId'],
+      orElse: () => _parents.first,
+    );
+    return Set<String>.from(
+      activeParent['favoriteActivities'] as List? ?? const [],
+    );
+  }
 
   /// Library activities (uuid ids) are saved to the backend first, so a failed
   /// request leaves the local state unchanged. Bundled ideas stay local.
@@ -855,6 +1015,7 @@ class DemoStore extends ChangeNotifier {
     if (childById(childId) == null) {
       throw StateError('Không có quyền sửa hồ sơ');
     }
+    if (!canEditChild(childId, 'activities')) throw StateError('Bạn chỉ có quyền xem mục này');
     if (!activityCatalog.any((a) => a.id == activityId)) {
       throw ArgumentError('Hoạt động không tồn tại');
     }
@@ -918,7 +1079,7 @@ class DemoStore extends ChangeNotifier {
       final keys = (child: 'child:$childId', parent: 'parent:$parentId');
       var serverDone = await fetch();
       var serverFavorites = await remote.fetchFavorites(account);
-      if (!synced.contains(keys.child)) {
+      if (!synced.contains(keys.child) && canEditChild(childId, 'activities')) {
         final localOnly = completedActivities(childId)
             .where((id) => _uuid.hasMatch(id) && !serverDone.contains(id));
         for (final id in localOnly) {
@@ -968,20 +1129,20 @@ class DemoStore extends ChangeNotifier {
   }
 
   Map<String, DateTime> teeth(String id) => {
-    for (final r in (childById(id)?['teeth'] ?? []) as List)
+    for (final r in (_findChild(id)?['teeth'] ?? []) as List)
       r['toothId'] as String: DateTime.parse(r['date'] as String),
   };
 
   String toothNote(String id, String? toothId) {
-    for (final record in (childById(id)?['teeth'] ?? []) as List) {
+    for (final record in (_findChild(id)?['teeth'] ?? []) as List) {
       if (record['toothId'] == toothId) return record['note'] as String? ?? '';
     }
     return '';
   }
 
   List<Map<String, dynamic>> vaccinations(String id) =>
-      ((childById(id)?['vaccinations'] ?? []) as List)
-          .map((r) => _copy(r as Map))
+      ((_findChild(id)?['vaccinations'] ?? const []) as List)
+          .map((r) => sanitizeVaccinationEntry(_copy(r as Map)))
           .toList();
 
   Future<void> saveVaccination(String id, Map<String, dynamic> record) {
@@ -991,7 +1152,7 @@ class DemoStore extends ChangeNotifier {
   Future<void> saveVaccinations(String id, List<Map<String, dynamic>> records) {
     final child = childById(id);
     if (child == null) throw StateError('Không có quyền sửa hồ sơ');
-    if (!canEditTeething(id)) {
+    if (!canEditChild(id, 'vaccination')) {
       throw StateError('Bạn chỉ có quyền xem mục này');
     }
     final dob = DateTime.parse(child['date_of_birth'] as String);
@@ -1023,6 +1184,9 @@ class DemoStore extends ChangeNotifier {
 
   Future<void> removeVaccination(String id, String doseId) {
     if (childById(id) == null) throw StateError('Không có quyền sửa hồ sơ');
+    if (!canEditChild(id, 'vaccination')) {
+      throw StateError('Bạn chỉ có quyền xem mục này');
+    }
     return _pushVaccinations(
       id,
       (remote, account) => remote.remove(account, doseId),
@@ -1036,13 +1200,16 @@ class DemoStore extends ChangeNotifier {
 
   /// {vaccine code: followed?} — only vaccines whose default the parent changed.
   Map<String, bool> vaccinePlans(String id) => {
-    for (final e in ((childById(id)?['vaccinePlans'] ?? {}) as Map).entries)
+    for (final e in ((_findChild(id)?['vaccinePlans'] ?? const {}) as Map).entries)
       e.key as String: e.value as bool,
   };
 
   /// `null` resets a vaccine to its default.
   Future<void> saveVaccinePlans(String id, Map<String, bool?> plans) {
     if (childById(id) == null) throw StateError('Không có quyền sửa hồ sơ');
+    if (!canEditChild(id, 'vaccination')) {
+      throw StateError('Bạn chỉ có quyền xem mục này');
+    }
     return _pushVaccinations(
       id,
       (remote, account) => remote.savePlans(account, plans),
@@ -1059,6 +1226,15 @@ class DemoStore extends ChangeNotifier {
         c['vaccinePlans'] = saved;
       }),
     );
+  }
+
+  /// Existing server identity only; never registers or creates a profile.
+  /// Resolve within the active owner's cache so another account cannot reuse it.
+  String? serverChildId(String childId) {
+    if (_findChild(childId) == null) return null;
+    if (_uuid.hasMatch(childId)) return childId;
+    return demoServerIds[childId] ??
+        (_data['serverIds'] as Map?)?[childId] as String?;
   }
 
   /// Backend uuids for local parent / child ids: ids that already are backend
@@ -1116,6 +1292,9 @@ class DemoStore extends ChangeNotifier {
     if (remote == null) return null;
     final account = await _account(childId);
     if (account == null) return null;
+    // Bé người khác chia sẻ đã có trên máy chủ và thuộc chủ hồ sơ: không đăng ký
+    // lại dưới tài khoản này (máy chủ từ chối 403), quyền do chia sẻ quyết định.
+    if (!isChildOwner(childId)) return account;
     await remote.link(account);
     return account;
   }
@@ -1162,6 +1341,7 @@ class DemoStore extends ChangeNotifier {
     String childId,
     List<String> insightIds,
   ) async {
+    if (!canEditChild(childId, 'diary')) throw StateError('Bạn chỉ có quyền xem mục này');
     final (remote, account) = await _reviewAccount(childId);
     return remote.create(account, insightIds);
   }
@@ -1185,7 +1365,7 @@ class DemoStore extends ChangeNotifier {
     if (remote == null) return;
     final account = await _account(childId);
     if (account == null) return;
-    await remote.link(account);
+    if (isChildOwner(childId)) await remote.link(account);
     await push(remote, account);
   }
 
@@ -1206,12 +1386,12 @@ class DemoStore extends ChangeNotifier {
     List<Map<String, dynamic>> records;
     Map<String, bool> plans;
     try {
-      await remote.link(account);
+      if (isChildOwner(childId)) await remote.link(account);
       (records, plans) = await (
         remote.fetch(account),
         remote.fetchPlans(account),
       ).wait;
-      if (firstSync) {
+      if (firstSync && canEditChild(childId, 'vaccination')) {
         final onServer = {for (final r in records) r['id']};
         final localOnly = vaccinations(childId)
             .where((r) => !onServer.contains(r['id']))
@@ -1252,8 +1432,10 @@ class DemoStore extends ChangeNotifier {
       ];
       final serverIds = {for (final r in records) r['id']};
       c['vaccinations'] = [
-        ...records,
-        ...stayLocal.where((r) => !serverIds.contains(r['id'])),
+        for (final r in records) sanitizeVaccinationEntry(r),
+        for (final r in stayLocal)
+          if (!serverIds.contains(r['id']))
+            sanitizeVaccinationEntry(Map<String, dynamic>.from(r as Map)),
       ];
       c['vaccinePlans'] = plans;
       final synced = Set<String>.from(d['vaccinationSynced'] as List? ?? []);
@@ -1268,6 +1450,8 @@ class DemoStore extends ChangeNotifier {
     DateTime date, {
     String? note,
   }) async {
+    final owner = _data['parentId'];
+    final epoch = _ownerEpoch;
     final savedNote = (note ?? toothNote(id, toothId)).trim();
     if (savedNote.runes.length > 1000) {
       throw ArgumentError('Ghi chú tối đa 1000 ký tự');
@@ -1286,12 +1470,20 @@ class DemoStore extends ChangeNotifier {
     final remote = teethingRemote;
     if (remote != null) {
       final account = await _account(id);
+      if (_ownerEpoch != epoch || _data['parentId'] != owner || !canEditTeething(id)) {
+        throw StateError('Quyền truy cập đã thay đổi.');
+      }
       if (account != null) {
         await remote.save(account, toothId, day, note: savedNote);
       }
     }
     await _write((d) {
-      final c = (d['children'] as List).firstWhere((c) => c['id'] == id);
+      if (_ownerEpoch != epoch || d['parentId'] != owner || !canEditTeething(id)) {
+        throw StateError('Quyền truy cập đã thay đổi.');
+      }
+      final c = (d['children'] as List).firstWhere(
+        (c) => c['id'] == id && c['parentId'] == owner,
+      );
       final records = c.putIfAbsent('teeth', () => <dynamic>[]) as List;
       records.removeWhere((r) => r['toothId'] == toothId);
       records.add({
@@ -1304,6 +1496,8 @@ class DemoStore extends ChangeNotifier {
   }
 
   Future<void> removeTooth(String id, String toothId) async {
+    final owner = _data['parentId'];
+    final epoch = _ownerEpoch;
     if (childById(id) == null) throw StateError('Không có quyền sửa hồ sơ');
     if (!canEditTeething(id)) {
       throw StateError('Bạn chỉ có quyền xem mục này');
@@ -1311,10 +1505,18 @@ class DemoStore extends ChangeNotifier {
     final remote = teethingRemote;
     if (remote != null) {
       final account = await _account(id);
+      if (_ownerEpoch != epoch || _data['parentId'] != owner || !canEditTeething(id)) {
+        throw StateError('Quyền truy cập đã thay đổi.');
+      }
       if (account != null) await remote.remove(account, toothId);
     }
     await _write((d) {
-      final c = (d['children'] as List).firstWhere((c) => c['id'] == id);
+      if (_ownerEpoch != epoch || d['parentId'] != owner || !canEditTeething(id)) {
+        throw StateError('Quyền truy cập đã thay đổi.');
+      }
+      final c = (d['children'] as List).firstWhere(
+        (c) => c['id'] == id && c['parentId'] == owner,
+      );
       (c['teeth'] as List?)?.removeWhere((r) => r['toothId'] == toothId);
       _teething.markChanged(id);
     });
@@ -1322,6 +1524,15 @@ class DemoStore extends ChangeNotifier {
 
   /// Replaces the local cache with the authenticated backend copy.
   Future<bool> syncTeeth(String childId) async {
+    final owner = _data['parentId'];
+    final epoch = _ownerEpoch;
+    bool sameSession() => _ownerEpoch == epoch && _data['parentId'] == owner;
+    bool readable() {
+      if (!sameSession()) return false;
+      if (canViewTeething(childId)) return true;
+      _teething.setStatus(childId, TeethingSyncStatus.noAccess);
+      return false;
+    }
     final remote = teethingRemote;
     if (remote == null) return false;
     if (!canViewTeething(childId)) {
@@ -1332,32 +1543,46 @@ class DemoStore extends ChangeNotifier {
     final revision = _teething.revision(childId);
     try {
       final account = await _account(childId);
-      if (account == null) return false;
+      if (account == null || !readable()) return false;
       final firstSync = !((_data['teethingSynced'] as List?) ?? const [])
           .contains(childId);
       final local = teeth(childId);
       var records = await remote.fetch(account);
+      if (!readable()) return false;
       if (_teething.revision(childId) != revision) return false;
       if (firstSync && canEditTeething(childId)) {
         final missing = local.entries
             .where((entry) => !records.containsKey(entry.key))
             .toList();
-        for (final entry in missing) {
-          await remote.save(
-            account,
-            entry.key,
-            entry.value,
-            note: toothNote(childId, entry.key),
+        if (missing.isNotEmpty) {
+          await Future.wait(
+            missing.map((entry) async {
+              if (!readable() ||
+                  !canEditTeething(childId) ||
+                  _teething.revision(childId) != revision) {
+                return;
+              }
+              await remote.save(
+                account,
+                entry.key,
+                entry.value,
+                note: toothNote(childId, entry.key),
+              );
+            }),
           );
+          if (!readable() || _teething.revision(childId) != revision) {
+            return false;
+          }
+          records = await remote.fetch(account);
         }
-        if (missing.isNotEmpty) records = await remote.fetch(account);
       }
+      if (!readable()) return false;
       if (childById(childId) == null) return false;
       var applied = false;
       await _write((d) {
-        if (_teething.revision(childId) != revision) return;
+        if (!readable() || _teething.revision(childId) != revision) return;
         final child = (d['children'] as List).firstWhere(
-          (item) => item['id'] == childId,
+          (item) => item['id'] == childId && item['parentId'] == owner,
         );
         child['teeth'] = [
           for (final entry in records.entries)
@@ -1371,13 +1596,17 @@ class DemoStore extends ChangeNotifier {
         d['teethingSynced'] = (synced..add(childId)).toList();
         applied = true;
       });
-      _teething.setStatus(childId, TeethingSyncStatus.ready);
+      if (sameSession() && canViewTeething(childId)) {
+        _teething.setStatus(childId, TeethingSyncStatus.ready);
+      }
       return applied;
     } on AuthException catch (error) {
+      if (!readable()) return false;
       if (error.code == 'HTTP_404') {
         await _write((d) {
+          if (!sameSession()) return;
           final matches = (d['children'] as List).where(
-            (item) => item['id'] == childId,
+            (item) => item['id'] == childId && item['parentId'] == owner,
           );
           if (matches.isNotEmpty) {
             matches.first['teeth'] = <dynamic>[];
@@ -1393,10 +1622,13 @@ class DemoStore extends ChangeNotifier {
       }
       return false;
     } catch (_) {
+      if (!readable()) return false;
       _teething.setStatus(childId, TeethingSyncStatus.failed);
       return false;
     }
   }
+
+  void _notifyTeethingStatusChanged() => notifyListeners();
 
   Future<void> saveSharing(
     String id,
@@ -1428,9 +1660,10 @@ final class _TeethingStore {
   final DemoStore root;
   final Map<String, int> _revisions = {};
   final Map<String, TeethingSyncStatus> _statuses = {};
+  void clearStatus() => _statuses.clear();
 
   String access(String childId) {
-    final profile = root.childById(childId);
+    final profile = root._findChild(childId);
     if (profile == null) return 'none';
     if (profile['server'] != true) return 'edit';
     return profile['teethingAccess'] as String? ?? 'none';
@@ -1456,7 +1689,7 @@ final class _TeethingStore {
   void setStatus(String childId, TeethingSyncStatus status) {
     if (_statuses[childId] == status) return;
     _statuses[childId] = status;
-    root.notifyListeners();
+    root._notifyTeethingStatusChanged();
   }
 
   Future<void> refreshAccess(String childId) async {
@@ -1480,6 +1713,10 @@ final class _TeethingStore {
       final child = matches.first as Map;
       child['teethingAccess'] = profile?['teethingAccess'] ?? 'none';
       child['growthAccess'] = profile?['growthAccess'] ?? 'none';
+      child['role'] = profile?['role'] ?? child['role'];
+      child['access'] = Map<String, dynamic>.from(
+        profile?['access'] as Map? ?? const {},
+      );
       if (profile == null || profile['teethingAccess'] == 'none') {
         child['teeth'] = <dynamic>[];
       }

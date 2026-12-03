@@ -35,6 +35,12 @@ class ToothChart extends StatelessWidget {
       final a = width / 2 - (width * .08 + 6);
       final b = height / 2 - 50;
       final angles = _archAngles(a, b);
+      final selectedPairCode = selectedReferenceId == null
+          ? null
+          : PrimaryTooth.all
+                .where((tooth) => tooth.id == selectedReferenceId)
+                .firstOrNull
+                ?.pairCode;
       return RepaintBoundary(
         child: SizedBox(
           height: height,
@@ -42,12 +48,21 @@ class ToothChart extends StatelessWidget {
             children: [
               Positioned.fill(
                 child: RepaintBoundary(
-                  child: CustomPaint(painter: _MouthPainter()),
+                  child: CustomPaint(isComplex: true, painter: _MouthPainter()),
                 ),
               ),
               for (final jaw in Jaw.values)
                 for (var i = 0; i < 10; i++)
-                  _positionTooth(context, jaw, i, center, a, b, angles[i]),
+                  _positionTooth(
+                    context,
+                    jaw,
+                    i,
+                    center,
+                    a,
+                    b,
+                    angles[i],
+                    selectedPairCode,
+                  ),
             ],
           ),
         ),
@@ -63,6 +78,7 @@ class ToothChart extends StatelessWidget {
     double a,
     double b,
     double theta,
+    int? selectedPairCode,
   ) {
     final type = ToothType.values[i < 5 ? 4 - i : i - 5];
     final tooth = PrimaryTooth(jaw, i < 5 ? JawSide.right : JawSide.left, type);
@@ -76,12 +92,6 @@ class ToothChart extends StatelessWidget {
     final expected = referenceIds == null
         ? !erupted && tooth.eruptionMonths.$1 <= ageMonths
         : reference;
-    final selectedPairCode = selectedReferenceId == null
-        ? null
-        : PrimaryTooth.all
-              .where((item) => item.id == selectedReferenceId)
-              .firstOrNull
-              ?.pairCode;
     final selectedReference =
         referenceIds != null && selectedPairCode == tooth.pairCode;
     final state = referenceIds != null
@@ -116,10 +126,14 @@ class ToothChart extends StatelessWidget {
             child: AnimatedOpacity(
               duration: MediaQuery.disableAnimationsOf(context)
                   ? Duration.zero
-                  : const Duration(milliseconds: 250),
+                  : const Duration(milliseconds: 120),
               opacity: referenceIds != null
                   ? (reference ? 1 : .55)
-                  : (erupted ? 1 : .55),
+                  : (erupted
+                        ? 1
+                        : expected
+                        ? .72
+                        : .55),
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -153,7 +167,7 @@ class ToothChart extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: referenceIds != null && !reference
                                 ? const Color(0xFFC5AAAD)
-                                : AppColors.primary,
+                                : TeethingColors.primary,
                             shape: BoxShape.circle,
                             border: Border.all(color: Colors.white, width: 1.2),
                           ),
@@ -181,7 +195,12 @@ class ToothChart extends StatelessWidget {
   }
 
   // Calculate the arc table once for both jaws, rather than for every tooth.
+  static final _angleCache = <(double, double), List<double>>{};
+
   static List<double> _archAngles(double a, double b) {
+    final key = (a, b);
+    final cached = _angleCache[key];
+    if (cached != null) return cached;
     const steps = 200;
     final lengths = <double>[0];
     var previous = Offset(-a, 0);
@@ -191,7 +210,7 @@ class ToothChart extends StatelessWidget {
       lengths.add(lengths.last + (point - previous).distance);
       previous = point;
     }
-    return List.generate(10, (index) {
+    final angles = List.generate(10, (index) {
       final target = lengths.last * (index + .5) / 10;
       final segment = lengths.indexWhere((length) => length >= target);
       final fraction =
@@ -199,6 +218,10 @@ class ToothChart extends StatelessWidget {
           (lengths[segment] - lengths[segment - 1]);
       return math.pi - (segment - 1 + fraction) * math.pi / steps;
     });
+    // Bound retained geometry when rotating/resizing the viewport.
+    if (_angleCache.length >= 8) _angleCache.remove(_angleCache.keys.first);
+    _angleCache[key] = angles;
+    return angles;
   }
 }
 
@@ -221,44 +244,35 @@ class ToothIllustration extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = selectedReference
-        ? const _ToothColors(
-            Colors.white,
-            Colors.white,
-            AppColors.primary,
-          )
+        ? const _ToothColors(Colors.white, Colors.white, TeethingColors.primary)
         : reference
-        ? const _ToothColors(
-            Colors.white,
-            Colors.white,
-            Color(0xFFE58FA3),
-          )
+        ? const _ToothColors(Colors.white, Colors.white, Color(0xFFE58FA3))
         : erupted
-        ? const _ToothColors(
-            Colors.white,
-            Color(0xFFFFF0F3),
-            Color(0xFFE58FA3),
-          )
-        : _ToothColors(
-            const Color(0xFFFFFEFB),
-            const Color(0xFFF0E9E2),
-            const Color(0xFFCAB8B5),
+        ? const _ToothColors(Colors.white, Color(0xFFFFF0F3), Color(0xFFE58FA3))
+        : const _ToothColors(
+            Color(0xFFFFFEFB),
+            Color(0xFFF0E9E2),
+            Color(0xFFCAB8B5),
           );
-    return TweenAnimationBuilder<_ToothColors>(
-      tween: _ToothColorsTween(begin: colors, end: colors),
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-      builder: (context, value, _) => CustomPaint(
-        size: const Size(40, 40),
-        painter: _ToothPainter(
-          type,
-          erupted,
-          expected,
-          reference,
-          selectedReference,
-          value,
-          faceRotation,
+    return RepaintBoundary(
+      child: TweenAnimationBuilder<_ToothColors>(
+        tween: _ToothColorsTween(begin: colors, end: colors),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 150),
+        curve: Curves.easeOutCubic,
+        builder: (context, value, _) => CustomPaint(
+          isComplex: true,
+          size: const Size(40, 40),
+          painter: _ToothPainter(
+            type,
+            erupted,
+            expected,
+            reference,
+            selectedReference,
+            value,
+            faceRotation,
+          ),
         ),
       ),
     );
@@ -431,22 +445,8 @@ class _MouthPainter extends CustomPainter {
       Paint()..color = const Color(0x66FFF7F8),
     );
 
-    for (final upper in [true, false]) {
-      final arch = Path();
-      for (var i = 0; i <= 60; i++) {
-        final theta = math.pi - i * math.pi / 60;
-        final x =
-            size.width / 2 +
-            (size.width / 2 - (size.width * .08 + 6)) * math.cos(theta);
-        final y =
-            size.height / 2 +
-            (upper ? -1 : 1) * (20 + (size.height / 2 - 50) * math.sin(theta));
-        if (i == 0) {
-          arch.moveTo(x, y);
-        } else {
-          arch.lineTo(x, y);
-        }
-      }
+    final arches = _cachedArches(size);
+    for (final arch in arches) {
       canvas.drawPath(
         arch,
         Paint()
@@ -464,6 +464,36 @@ class _MouthPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round,
       );
     }
+  }
+
+  static final _archCache = <(double, double), List<Path>>{};
+
+  static List<Path> _cachedArches(Size size) {
+    final key = (size.width, size.height);
+    final existing = _archCache[key];
+    if (existing != null) return existing;
+    final result = <Path>[];
+    for (final upper in [true, false]) {
+      final arch = Path();
+      for (var i = 0; i <= 60; i++) {
+        final theta = math.pi - i * math.pi / 60;
+        final x =
+            size.width / 2 +
+            (size.width / 2 - (size.width * .08 + 6)) * math.cos(theta);
+        final y =
+            size.height / 2 +
+            (upper ? -1 : 1) * (20 + (size.height / 2 - 50) * math.sin(theta));
+        if (i == 0) {
+          arch.moveTo(x, y);
+        } else {
+          arch.lineTo(x, y);
+        }
+      }
+      result.add(arch);
+    }
+    if (_archCache.length >= 4) _archCache.remove(_archCache.keys.first);
+    _archCache[key] = result;
+    return result;
   }
 
   @override
@@ -487,37 +517,73 @@ class _ToothPainter extends CustomPainter {
   final bool expected;
   final bool reference;
   final bool selectedReference;
+  static final _molarPath = Path()
+    ..moveTo(7, 5)
+    ..cubicTo(11, 1, 16, 2, 20, 5)
+    ..cubicTo(25, 1, 32, 1, 35, 7)
+    ..cubicTo(39, 15, 35, 25, 33, 30)
+    ..cubicTo(31, 37, 27, 39, 24, 34)
+    ..quadraticBezierTo(20, 31, 16, 34)
+    ..cubicTo(12, 40, 8, 36, 7, 30)
+    ..cubicTo(4, 23, 1, 12, 7, 5)
+    ..close();
+
+  static final _caninePath = Path()
+    ..moveTo(9, 5)
+    ..cubicTo(14, 2, 17, 4, 20, 5)
+    ..cubicTo(24, 3, 29, 2, 32, 7)
+    ..cubicTo(36, 14, 32, 25, 29, 31)
+    ..quadraticBezierTo(20, 43, 11, 31)
+    ..cubicTo(6, 23, 3, 11, 9, 5)
+    ..close();
+
+  static final _incisorPath = Path()
+    ..moveTo(9, 5)
+    ..cubicTo(14, 2, 17, 4, 20, 5)
+    ..cubicTo(24, 3, 29, 2, 32, 7)
+    ..cubicTo(36, 14, 32, 25, 29, 31)
+    ..cubicTo(27, 37, 23, 38, 20, 33)
+    ..cubicTo(16, 38, 12, 36, 10, 31)
+    ..cubicTo(6, 23, 3, 11, 9, 5)
+    ..close();
+
+  static final _sheenPath = Path()
+    ..moveTo(9, 14)
+    ..quadraticBezierTo(8, 8, 14, 7);
+
+  static final _smilePath = Path()
+    ..moveTo(-3.2, 2)
+    ..quadraticBezierTo(0, 6.5, 3.2, 2);
+
+  static final _sheenPaint = Paint()
+    ..color = Colors.white.withValues(alpha: .9)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.8
+    ..strokeCap = StrokeCap.round;
+
+  static final _cheekPaint = Paint()
+    ..color = const Color(0xFFF3A6B4).withValues(alpha: .75);
+
+  static final _inkPaint = Paint()..color = const Color(0xFF3D5550);
+
+  static final _eyeHighlightPaint = Paint()..color = Colors.white;
+
+  static final _smilePaint = Paint()
+    ..color = const Color(0xFF3D5550)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.5
+    ..strokeCap = StrokeCap.round;
+
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.scale(size.width / 40, size.height / 40);
+    // Fit the square artwork inside rectangular icon slots without stretching.
+    final side = math.min(size.width, size.height);
+    canvas.translate((size.width - side) / 2, (size.height - side) / 2);
+    canvas.scale(side / 40, side / 40);
     final molar = type == ToothType.firstMolar || type == ToothType.secondMolar;
     final canine = type == ToothType.canine;
-    final path = Path();
-    if (molar) {
-      // Plump crown and two soft lobes give the milk tooth a friendly shape.
-      path.moveTo(7, 5);
-      path.cubicTo(11, 1, 16, 2, 20, 5);
-      path.cubicTo(25, 1, 32, 1, 35, 7);
-      path.cubicTo(39, 15, 35, 25, 33, 30);
-      path.cubicTo(31, 37, 27, 39, 24, 34);
-      path.quadraticBezierTo(20, 31, 16, 34);
-      path.cubicTo(12, 40, 8, 36, 7, 30);
-      path.cubicTo(4, 23, 1, 12, 7, 5);
-    } else {
-      path.moveTo(9, 5);
-      path.cubicTo(14, 2, 17, 4, 20, 5);
-      path.cubicTo(24, 3, 29, 2, 32, 7);
-      path.cubicTo(36, 14, 32, 25, 29, 31);
-      if (canine) {
-        path.quadraticBezierTo(20, 43, 11, 31);
-      } else {
-        path.cubicTo(27, 37, 23, 38, 20, 33);
-        path.cubicTo(16, 38, 12, 36, 10, 31);
-      }
-      path.cubicTo(6, 23, 3, 11, 9, 5);
-    }
-    path.close();
+    final path = molar ? _molarPath : (canine ? _caninePath : _incisorPath);
     canvas.drawShadow(path, const Color(0x33714B52), 2, false);
     canvas.drawPath(
       path,
@@ -537,53 +603,30 @@ class _ToothPainter extends CustomPainter {
         ..color = colors.outline,
     );
     // A curved sheen keeps the center clear for the pair number.
-    canvas.save();
-    canvas.clipPath(path);
-    canvas.drawPath(
-      Path()
-        ..moveTo(9, 14)
-        ..quadraticBezierTo(8, 8, 14, 7),
-      Paint()
-        ..color = Colors.white.withValues(alpha: .9)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.8
-        ..strokeCap = StrokeCap.round,
-    );
+    // Coordinates lie strictly inside all three tooth paths, avoiding clipPath.
+    canvas.drawPath(_sheenPath, _sheenPaint);
     canvas.drawOval(
       const Rect.fromLTWH(27, 23, 4, 6),
       Paint()..color = colors.outline.withValues(alpha: .10),
     );
-    canvas.restore();
     // Keep the smile upright even when its tooth follows the dental arch.
     canvas.save();
     canvas.translate(20, 20);
     canvas.rotate(faceRotation);
-    final cheek = Paint()
-      ..color = const Color(0xFFF3A6B4).withValues(alpha: .75);
-    canvas.drawOval(const Rect.fromLTWH(-10, 0, 5, 3), cheek);
-    canvas.drawOval(const Rect.fromLTWH(5, 0, 5, 3), cheek);
-    final ink = Paint()..color = const Color(0xFF3D5550);
+    canvas.drawOval(const Rect.fromLTWH(-10, 0, 5, 3), _cheekPaint);
+    canvas.drawOval(const Rect.fromLTWH(5, 0, 5, 3), _cheekPaint);
     for (final x in [-4.8, 4.8]) {
       canvas.drawOval(
         Rect.fromCenter(center: Offset(x, -2), width: 2.6, height: 3.5),
-        ink,
+        _inkPaint,
       );
       canvas.drawCircle(
         Offset(x - .35, -2.7),
         .5,
-        Paint()..color = Colors.white,
+        _eyeHighlightPaint,
       );
     }
-    canvas.drawPath(
-      Path()
-        ..moveTo(-3.2, 2)
-        ..quadraticBezierTo(0, 6.5, 3.2, 2),
-      Paint()
-        ..color = const Color(0xFF3D5550)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..strokeCap = StrokeCap.round,
-    );
+    canvas.drawPath(_smilePath, _smilePaint);
     canvas.restore();
     canvas.restore();
   }
@@ -629,7 +672,10 @@ class _LegendDot extends StatelessWidget {
       const SizedBox(width: 6),
       Text(
         label,
-        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        style: const TextStyle(
+          fontSize: 12,
+          color: TeethingColors.textSecondary,
+        ),
       ),
     ],
   );
@@ -659,8 +705,8 @@ class ToothChartLegend extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 11,
                   color: item.$2 == 'Đã mọc'
-                      ? AppColors.primary
-                      : AppColors.textSecondary,
+                      ? TeethingColors.primary
+                      : TeethingColors.textSecondary,
                   fontWeight: item.$2 == 'Đã mọc'
                       ? FontWeight.w600
                       : FontWeight.w400,

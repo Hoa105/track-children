@@ -6,17 +6,17 @@ import '../../models/video_insight.dart';
 const _title = TextStyle(
   fontSize: 16,
   fontWeight: FontWeight.w600,
-  color: AppColors.textPrimary,
+  color: JournalColors.textPrimary,
 );
 const _body = TextStyle(
   fontSize: 14,
   height: 1.5,
-  color: AppColors.textPrimary,
+  color: JournalColors.textPrimary,
 );
 const _caption = TextStyle(
   fontSize: 12,
   height: 1.5,
-  color: AppColors.textSecondary,
+  color: JournalColors.textSecondary,
 );
 const _warningSurface = Color(0xFFFFF4E0);
 const _warningText = Color(0xFF7A4B00);
@@ -101,6 +101,14 @@ class VideoInsightView extends StatelessWidget {
           items: result.positives,
         ),
         _Section(
+          icon: Icons.flag_outlined,
+          title: 'Dấu hiệu cần chú ý',
+          items: result.watchSigns,
+          text: result.watchSigns.isEmpty && !result.seeSpecialist
+              ? 'Chưa thấy dấu hiệu nào cần lưu ý trong video này.'
+              : null,
+        ),
+        _Section(
           icon: Icons.lightbulb_outline_rounded,
           title: 'Gợi ý tiếp theo',
           items: result.nextSteps,
@@ -181,7 +189,7 @@ class _Section extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, size: 20, color: AppColors.primary),
+              Icon(icon, size: 20, color: JournalColors.primary),
               const SizedBox(width: 8),
               Expanded(child: Text(title, style: _title)),
             ],

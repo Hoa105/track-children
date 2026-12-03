@@ -5,29 +5,31 @@ import '../../app_layout.dart';
 import '../../models/video_insight.dart';
 import '../../services/demo_store.dart';
 import 'journal_screen.dart';
+import 'journal_theme.dart';
 import '../../models/progress_review.dart';
 import 'progress_review_view.dart';
+import 'review_history_screen.dart';
 
 const _heading = TextStyle(
   fontSize: 20,
   fontWeight: FontWeight.w700,
-  color: AppColors.textPrimary,
+  color: JournalColors.textPrimary,
 );
 const _title = TextStyle(
   fontSize: 16,
   fontWeight: FontWeight.w600,
-  color: AppColors.textPrimary,
+  color: JournalColors.textPrimary,
 );
 const _body = TextStyle(
   fontSize: 14,
   height: 1.5,
-  color: AppColors.textPrimary,
+  color: JournalColors.textPrimary,
 );
 const _errorText = Color(0xFF7A4B00);
 const _caption = TextStyle(
   fontSize: 12,
   height: 1.5,
-  color: AppColors.textSecondary,
+  color: JournalColors.textSecondary,
 );
 String _dateLabel(DateTime date) =>
     '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
@@ -40,7 +42,8 @@ bool usableInsight(VideoInsight insight) =>
 ///
 /// The time range picker sits on top: "Đánh giá tổng hợp" summarises every
 /// analysed video (all activities) filmed in that range into one review.
-/// Below: the latest review, review history, and the videos in the range.
+/// Below: the latest review, a link to the review history screen, and the
+/// videos in the range.
 class AiVideosScreen extends StatefulWidget {
   const AiVideosScreen({super.key, required this.childId});
   final String childId;
@@ -55,7 +58,6 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
   /// Null = từ video đầu tiên đến video mới nhất (tự mở rộng khi có video mới).
   DateTimeRange? _picked;
   List<ProgressReview> _history = [];
-  ProgressReview? _shown;
   String? _error;
   bool _loadingHistory = true;
   bool _reviewing = false;
@@ -98,10 +100,7 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
     try {
       final history = await DemoStore.instance.progressReviews(widget.childId);
       if (!mounted) return;
-      setState(() {
-        _history = history;
-        _shown = history.firstOrNull;
-      });
+      setState(() => _history = history);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -148,11 +147,10 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
         insightIds,
       );
       if (!mounted) return;
-      setState(() {
-        // Cùng tập video: server trả lại lần đánh giá cũ → không thêm trùng
-        _history = [review, ..._history.where((r) => r.id != review.id)];
-        _shown = review;
-      });
+      // Cùng tập video: server trả lại lần đánh giá cũ → không thêm trùng
+      setState(
+        () => _history = [review, ..._history.where((r) => r.id != review.id)],
+      );
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -198,34 +196,40 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
             : (days.first, days.last);
       }
 
-      final shown = _shown;
-      return Scaffold(
-        appBar: AppBar(
-          backgroundColor: AppColors.background,
-          title: const Text('Video đã phân tích AI', style: _heading),
-        ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            AppLayout.pagePadding,
-            8,
-            AppLayout.pagePadding,
-            32,
+      final latest = _history.firstOrNull;
+      return JournalTheme(
+        builder: (context) => Scaffold(
+          backgroundColor: JournalColors.background,
+          appBar: AppBar(
+            backgroundColor: JournalColors.background,
+            foregroundColor: JournalColors.textPrimary,
+            surfaceTintColor: Colors.transparent,
+            scrolledUnderElevation: 0,
+            iconTheme: const IconThemeData(color: JournalColors.textPrimary),
+            title: const Text('Video đã phân tích AI', style: _heading),
           ),
-          children: [
-            if (all.isEmpty)
-              const _Panel(
-                child: Column(
-                  children: [
-                    Icon(
-                      Icons.smart_display_outlined,
-                      size: 48,
-                      color: AppColors.primary,
-                    ),
-                    SizedBox(height: 16),
-                    Text(
-                      'Chưa có video nào được AI nhận xét',
-                      style: _title,
-                      textAlign: TextAlign.center,
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              AppLayout.pagePadding,
+              8,
+              AppLayout.pagePadding,
+              32,
+            ),
+            children: [
+              if (all.isEmpty)
+                const _Panel(
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.smart_display_outlined,
+                        size: 48,
+                        color: JournalColors.primary,
+                      ),
+                      SizedBox(height: 16),
+                      Text(
+                        'Chưa có video nào được AI nhận xét',
+                        style: _title,
+                        textAlign: TextAlign.center,
                     ),
                     SizedBox(height: 8),
                     Text(
@@ -290,11 +294,18 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
                       ),
                     const SizedBox(height: 12),
                     FilledButton.icon(
-                      onPressed: usable.length >= 2 && !_reviewing
+                      // Tạo đánh giá tổng hợp cần quyền sửa "Nhật ký" (người chỉ xem chỉ đọc lại)
+                      onPressed:
+                          usable.length >= 2 &&
+                              !_reviewing &&
+                              DemoStore.instance.canEditChild(
+                                widget.childId,
+                                'diary',
+                              )
                           ? () => _review(reviewIds)
                           : null,
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
+                        backgroundColor: JournalColors.primary,
                         minimumSize: const Size.fromHeight(48),
                       ),
                       icon: _reviewing
@@ -326,11 +337,25 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
                 ),
               ),
               const SizedBox(height: 24),
-              Text(
-                shown != null && shown.id != _history.firstOrNull?.id
-                    ? 'Kết quả đánh giá ngày ${_dateLabel(shown.createdAt)}'
-                    : 'Kết quả gần nhất',
-                style: _title,
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text('Kết quả gần nhất', style: _title),
+                  ),
+                  if (_history.isNotEmpty)
+                    TextButton.icon(
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => ReviewHistoryScreen(
+                            reviews: _history,
+                            period: period,
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.history_rounded, size: 18),
+                      label: Text('Lịch sử (${_history.length})'),
+                    ),
+                ],
               ),
               const SizedBox(height: 8),
               if (_loadingHistory)
@@ -340,7 +365,7 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
                     child: CircularProgressIndicator(),
                   ),
                 )
-              else if (shown == null)
+              else if (latest == null)
                 const _Panel(
                   child: Text(
                     'Chưa có lần đánh giá nào. Chọn khoảng thời gian rồi bấm '
@@ -349,22 +374,7 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
                   ),
                 )
               else
-                ProgressReviewView(review: shown, period: period(shown)),
-              if (_history.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                Text('Lịch sử đánh giá (${_history.length})', style: _title),
-                const SizedBox(height: 8),
-                for (final r in _history)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: ProgressReviewTile(
-                      review: r,
-                      period: period(r),
-                      selected: r.id == shown?.id,
-                      onTap: () => setState(() => _shown = r),
-                    ),
-                  ),
-              ],
+                ProgressReviewView(review: latest, period: period(latest)),
               const SizedBox(height: 24),
               Text('Video trong khoảng này (${inRange.length})', style: _title),
               const SizedBox(height: 8),
@@ -376,9 +386,10 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
             ],
           ],
         ),
-      );
-    },
-  );
+      ),
+    );
+  },
+);
 }
 
 /// One activity's analysed journal entries, newest first.
@@ -476,19 +487,19 @@ class _VideoRow extends StatelessWidget {
     final (icon, color, text) = switch (insight) {
       _ when !insight.finished => (
         Icons.hourglass_top_rounded,
-        AppColors.textSecondary,
+        JournalColors.textSecondary,
         'AI đang xem video…',
       ),
       _ when usableInsight(insight) => (
         Icons.check_circle_outline_rounded,
-        AppColors.primary,
+        JournalColors.primary,
         insight.result!.comment.isNotEmpty
             ? insight.result!.comment
             : insight.result!.observations.firstOrNull ?? 'Đã có nhận xét',
       ),
       _ => (
         Icons.videocam_off_outlined,
-        AppColors.textSecondary,
+        JournalColors.textSecondary,
         insight.message ??
             (insight.result?.videoIssue.isNotEmpty ?? false
                 ? insight.result!.videoIssue
@@ -524,7 +535,7 @@ class _VideoRow extends StatelessWidget {
             ),
             const Icon(
               Icons.chevron_right_rounded,
-              color: AppColors.textSecondary,
+              color: JournalColors.textSecondary,
             ),
           ],
         ),
@@ -540,9 +551,9 @@ class _Panel extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
-      color: AppColors.surface,
+      color: JournalColors.surface,
       borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: AppColors.border),
+      border: Border.all(color: JournalColors.border),
     ),
     child: child,
   );

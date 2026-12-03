@@ -5,30 +5,67 @@ import 'platform/web_keyboard_insets.dart';
 import 'models/activity.dart';
 import 'services/activity_api.dart';
 import 'services/demo_store.dart';
+import 'services/sharing_invitations.dart';
 import 'services/journal_api.dart';
 import 'services/teething_api.dart';
 import 'services/progress_review_api.dart';
 import 'services/auth_service.dart';
+import 'services/push_notifications.dart';
+import 'features/notifications/notifications_screen.dart';
+import 'services/auth_entry_preferences.dart';
 import 'services/vaccination_api.dart';
 import 'services/vaccination_schedule.dart';
 import 'services/video_insight_api.dart';
+import 'services/biometric_service.dart';
 import 'features/auth/auth_screen.dart';
+import 'features/auth/biometric_lock_screen.dart';
 import 'features/child/add_child_profile_screen.dart';
 import 'features/child/child_profile_selection_screen.dart';
 import 'features/home/home_screen.dart';
+import 'features/home/background/background_picker_service.dart';
+import 'features/home/background/home_background_repository.dart';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'features/growth/growth_overview.dart';
 import 'features/growth/api_growth_repository.dart';
 import 'features/growth/growth_tracking_flow.dart';
 
 import 'features/splash/splash_screen.dart';
 import 'features/splash/start_screen.dart';
+import 'features/splash/native_startup_screen.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
+  runApp(
+    WebKeyboardInsets(
+      child: TrackChildrenApp(
+        initialize: initializeApplication,
+        nativeStart: arguments.contains('native-start'),
+      ),
+    ),
+  );
+}
+
+/// Start renders while the existing initialization sequence runs.
+Future<void> initializeApplication() async {
   await DemoStore.instance.initialize();
   await AuthService.instance.restore();
+  await BiometricService.instance.initialize();
   if (!AuthService.instance.signedIn) {
     await DemoStore.instance.logout();
+  }
+  if (!kIsWeb) {
+    PushNotifications.instance.initialize().catchError((_) {});
+    try {
+      final picker = BackgroundPickerService();
+      await picker.recoverInterrupted();
+      await const HomeBackgroundRepository().cleanupOrphans(
+        keepPending: await picker.recoveryPaths(),
+      );
+    } catch (_) {
+      /* A local media error must not prevent app startup. */
+    }
   }
   final vaccinationApi = VaccinationApi();
   DemoStore.vaccinationRemote = vaccinationApi;
@@ -53,25 +90,138 @@ Future<void> main() async {
     DemoStore.instance.syncJournal(child['id'] as String);
     DemoStore.instance.syncTeeth(child['id'] as String);
   }
-  runApp(const WebKeyboardInsets(child: TrackChildrenApp()));
 }
 
 class TrackChildrenApp extends StatefulWidget {
-  const TrackChildrenApp({super.key});
+  const TrackChildrenApp({
+    this.initialize,
+    this.nativeStart = false,
+    super.key,
+  });
+  final Future<void> Function()? initialize;
+  final bool nativeStart;
 
   @override
   State<TrackChildrenApp> createState() => _TrackChildrenAppState();
 }
 
-class _TrackChildrenAppState extends State<TrackChildrenApp> {
+class _TrackChildrenAppState extends State<TrackChildrenApp>
+    with WidgetsBindingObserver {
   final _navigatorKey = GlobalKey<NavigatorState>();
+  bool _isBiometricLocked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (BiometricService.instance.isEnabled && AuthService.instance.signedIn) {
+      _isBiometricLocked = true;
+    }
+    PushNotifications.instance.onOpen = (id) async {
+      if (!AuthService.instance.signedIn) return;
+      await _navigatorKey.currentState?.push(
+        MaterialPageRoute<void>(
+          builder: (_) => NotificationsScreen(initialNotificationId: id),
+        ),
+      );
+    };
+    PushNotifications.instance.onForegroundMessage = (message) {
+      final context = _navigatorKey.currentContext;
+      if (context == null || !mounted) return;
+      final title = message.notification?.title ??
+          message.data['title'] as String? ??
+          'Thông báo mới';
+      final body = message.notification?.body ??
+          message.data['body'] as String? ??
+          '';
+      final notificationId = message.data['notification_id'] as String?;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          backgroundColor: AppColors.textPrimary,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.notifications_active_rounded,
+                    color: AppColors.primary,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (body.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  body,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13, color: Colors.white70),
+                ),
+              ],
+            ],
+          ),
+          action: SnackBarAction(
+            label: 'Xem',
+            textColor: AppColors.primary,
+            onPressed: () {
+              if (!AuthService.instance.signedIn) return;
+              _navigatorKey.currentState?.push(
+                MaterialPageRoute<void>(
+                  builder: (_) => NotificationsScreen(
+                    initialNotificationId: notificationId,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+    };
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      BiometricService.instance.onAppPaused();
+    } else if (state == AppLifecycleState.resumed) {
+      if (AuthService.instance.signedIn &&
+          BiometricService.instance.onAppResumed()) {
+        if (mounted && !_isBiometricLocked) {
+          setState(() => _isBiometricLocked = true);
+        }
+      }
+    }
+  }
+
   GrowthRepository get _growthRepository =>
       AuthService.instance.signedIn && !AuthService.instance.demoMode
       ? ApiGrowthRepository()
       : MockGrowthRepository();
 
   Future<void> _logout() async {
+    _isBiometricLocked = false;
     final revocation = AuthService.instance.logout();
+    SharingInvitations.instance.clear();
     await DemoStore.instance.clearAuthenticatedCache();
     if (!mounted) return;
     await _showLoginAfterSplash();
@@ -91,13 +241,26 @@ class _TrackChildrenAppState extends State<TrackChildrenApp> {
   }
 
   Future<void> _showLoginAfterSplash() async {
+    bool firstVisit = false;
+    try {
+      firstVisit = await AuthEntryPreferences().takeFirstVisit();
+    } catch (_) {
+      // A preference failure must not prevent access to either auth screen.
+      firstVisit = true;
+    }
+    if (!mounted) return;
     if (AuthService.instance.signedIn) {
       await _showChildProfileSelection();
       return;
     }
+    _showAuthScreen(initialSignUp: firstVisit);
+  }
+
+  void _showAuthScreen({bool initialSignUp = false}) {
     _navigatorKey.currentState?.pushAndRemoveUntil(
       MaterialPageRoute<void>(
         builder: (_) => AuthScreen(
+          initialSignUp: initialSignUp,
           onChildProfilePreview: _showChildProfilePreview,
           onLoginSuccess: _showChildProfileSelection,
           onBack: _showStartScreen,
@@ -145,6 +308,8 @@ class _TrackChildrenAppState extends State<TrackChildrenApp> {
                 .map((c) => Map<String, dynamic>.from(c as Map))
                 .toList(),
           );
+          // Lời mời chia sẻ hiện ngay trong Thông báo; không chờ để vào app nhanh.
+          SharingInvitations.instance.refresh();
         } catch (error) {
           if (mounted) {
             ScaffoldMessenger.maybeOf(_navigatorKey.currentContext ?? context)
@@ -161,6 +326,7 @@ class _TrackChildrenAppState extends State<TrackChildrenApp> {
         builder: (_) => ChildProfileSelectionScreen(
           onSelectChild: _showDemoHome,
           onAddChild: _showChildProfilePreview,
+          onBack: _showAuthScreen,
         ),
       ),
       (_) => false,
@@ -227,11 +393,19 @@ class _TrackChildrenAppState extends State<TrackChildrenApp> {
       },
       builder: (context, child) {
         final mediaQuery = MediaQuery.of(context);
+        final content = _isBiometricLocked && AuthService.instance.signedIn
+            ? BiometricLockScreen(
+                onUnlocked: () {
+                  BiometricService.instance.markUnlocked();
+                  if (mounted) setState(() => _isBiometricLocked = false);
+                },
+              )
+            : child!;
         return MediaQuery(
           data: mediaQuery.copyWith(
             textScaler: _AppTextScaler(mediaQuery.textScaler, 1.15),
           ),
-          child: child!,
+          child: content,
         );
       },
       theme: ThemeData(
@@ -257,7 +431,15 @@ class _TrackChildrenAppState extends State<TrackChildrenApp> {
           labelLarge: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
       ),
-      home: StartScreen(onLoginRequired: _showLoginAfterSplash),
+      home: widget.nativeStart
+          ? NativeStartupScreen(
+              onLoginRequired: _showLoginAfterSplash,
+              initialize: widget.initialize,
+            )
+          : StartScreen(
+              onLoginRequired: _showLoginAfterSplash,
+              initialize: widget.initialize,
+            ),
     );
   }
 }
