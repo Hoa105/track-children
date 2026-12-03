@@ -188,7 +188,7 @@ void main() {
     await tester.pumpAndSettle();
     final page = tester.widget<ActivitiesScreen>(find.byType(ActivitiesScreen));
     expect(page.childId, 'child_an');
-    expect(find.text('Hoạt động'), findsOneWidget);
+    expect(find.text('Cùng bé khám phá'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(button.hitTestable(), findsOneWidget);

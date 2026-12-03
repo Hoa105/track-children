@@ -184,11 +184,6 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
               ),
             ),
             const SizedBox(height: 8),
-<<<<<<< HEAD
-            const Text(
-              'Chưa chắc chắn nghĩa là chưa có đủ thông tin để biết bé đã làm được hay chưa.',
-              style: assessmentMuted,
-=======
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -196,10 +191,9 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Text(
-                'Chưa quan sát nghĩa là chưa có đủ thông tin để biết bé đã làm được hay chưa.',
+                'Chưa chắc chắn nghĩa là chưa có đủ thông tin để biết bé đã làm được hay chưa.',
                 style: assessmentMuted,
               ),
->>>>>>> origin/develop
             ),
             const SizedBox(height: 20),
             FilledButton(
@@ -340,13 +334,7 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
                         '${data['set']['count']} câu hỏi',
                         neutral: true,
                       ),
-<<<<<<< HEAD
-=======
-                    const AssessmentPill(
-                      '5 lĩnh vực',
-                      neutral: true,
-                    ),
->>>>>>> origin/develop
+                    const AssessmentPill('5 lĩnh vực', neutral: true),
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -430,10 +418,14 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AssessmentColors.notObservedSoft.withValues(alpha: .5),
+                      color: AssessmentColors.notObservedSoft.withValues(
+                        alpha: .5,
+                      ),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: AssessmentColors.notObserved.withValues(alpha: .3),
+                        color: AssessmentColors.notObserved.withValues(
+                          alpha: .3,
+                        ),
                       ),
                     ),
                     child: Column(
@@ -447,7 +439,8 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
                           contentPadding: EdgeInsets.zero,
                           controlAffinity: ListTileControlAffinity.leading,
                           value: guidance,
-                          onChanged: (v) => setState(() => guidance = v ?? false),
+                          onChanged: (v) =>
+                              setState(() => guidance = v ?? false),
                           title: const Text(
                             'Đã được hướng dẫn dùng tuổi theo ngày sinh cho bài này.',
                             style: assessmentMuted,
@@ -461,39 +454,6 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
             ],
           ),
         ),
-<<<<<<< HEAD
-        const SizedBox(height: 24),
-        const Row(
-          children: [
-            AssessmentIconBadge(Icons.route_outlined, size: 36),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Các mốc phát triển',
-                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        const Text('Chọn mốc để xem thông tin.', style: assessmentMuted),
-        const SizedBox(height: 12),
-        AssessmentMilestones(
-          milestones: (data['milestones'] as List).map(assessmentMap).toList(),
-          today: now,
-          currentAge: a as int?,
-          completed: completed,
-          draftAge: draft?['age_months'] as int?,
-          onHistory: (age) {
-            setState(() {
-              historyTab = true;
-              filter = age;
-            });
-            _load();
-          },
-        ),
-=======
->>>>>>> origin/develop
         const SizedBox(height: 16),
         AssessmentCard(
           title: 'Lưu ý & hướng dẫn làm bài',
@@ -508,7 +468,7 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
               _tipRow(
                 Icons.fact_check_outlined,
                 'Cách lựa chọn câu trả lời',
-                '• Đã làm được: Bé làm thường xuyên, thuần thục.\n• Chưa làm được: Bé chưa thể thực hiện được.\n• Chưa quan sát: Chưa có dịp thử hoặc chưa quan sát thấy.',
+                '• Đã làm được: Bé làm thường xuyên, thuần thục.\n• Chưa làm được: Bé chưa thể thực hiện được.\n• Chưa chắc chắn: Chưa đủ thông tin để biết bé đã làm được hay chưa.',
               ),
               _tipRow(
                 Icons.play_circle_outline_rounded,

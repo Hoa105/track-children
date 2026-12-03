@@ -38,6 +38,17 @@ class AssessmentScaffold extends StatelessWidget {
     );
     return Theme(
       data: base.copyWith(
+        colorScheme: base.colorScheme.copyWith(
+          primary: AssessmentColors.primaryDark,
+          onPrimary: AssessmentColors.surface,
+          primaryContainer: AssessmentColors.primarySoft,
+          onPrimaryContainer: AssessmentColors.primaryDark,
+          surface: AssessmentColors.surface,
+          onSurface: AssessmentColors.textPrimary,
+          onSurfaceVariant: AssessmentColors.muted,
+          outline: AssessmentColors.border,
+          outlineVariant: AssessmentColors.cardBorder,
+        ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
             backgroundColor: AssessmentColors.primary,
@@ -265,7 +276,7 @@ class AssessmentObservation extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      color: const Color(0xFFF6F9F1),
+      color: AssessmentColors.heroGradientEnd,
       borderRadius: BorderRadius.circular(16),
       border: Border.all(color: AssessmentColors.cardBorder),
     ),
@@ -383,19 +394,23 @@ class AssessmentProgress extends StatelessWidget {
   );
 }
 
-<<<<<<< HEAD
 AppBar assessmentAppBar(
   String title, {
   VoidCallback? back,
   List<Widget>? actions,
 }) => AppBar(
-  backgroundColor: AppColors.background,
+  backgroundColor: AssessmentColors.background,
+  surfaceTintColor: Colors.transparent,
   scrolledUnderElevation: 0,
-  toolbarHeight: 64,
+  toolbarHeight: 60,
   leading: Builder(
     builder: (context) => IconButton(
       tooltip: 'Quay lại',
-      icon: const Icon(Icons.chevron_left_rounded),
+      icon: const Icon(
+        Icons.chevron_left_rounded,
+        size: 28,
+        color: AssessmentColors.primaryDark,
+      ),
       onPressed: back ?? () => Navigator.pop(context),
     ),
   ),
@@ -404,45 +419,14 @@ AppBar assessmentAppBar(
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
     style: const TextStyle(
-      fontSize: 19,
+      fontSize: 19.5,
       fontWeight: FontWeight.w800,
+      color: AssessmentColors.textPrimary,
       letterSpacing: -.4,
     ),
   ),
   actions: actions,
 );
-=======
-AppBar assessmentAppBar(String title, {VoidCallback? back, List<Widget>? actions}) =>
-    AppBar(
-      backgroundColor: AssessmentColors.background,
-      surfaceTintColor: Colors.transparent,
-      scrolledUnderElevation: 0,
-      toolbarHeight: 60,
-      leading: Builder(
-        builder: (context) => IconButton(
-          tooltip: 'Quay lại',
-          icon: const Icon(
-            Icons.chevron_left_rounded,
-            size: 28,
-            color: AssessmentColors.primaryDark,
-          ),
-          onPressed: back ?? () => Navigator.pop(context),
-        ),
-      ),
-      title: Text(
-        title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          fontSize: 19.5,
-          fontWeight: FontWeight.w800,
-          color: AssessmentColors.textPrimary,
-          letterSpacing: -.4,
-        ),
-      ),
-      actions: actions,
-    );
->>>>>>> origin/develop
 
 class AssessmentChildHeader extends StatelessWidget {
   const AssessmentChildHeader({
@@ -457,22 +441,16 @@ class AssessmentChildHeader extends StatelessWidget {
     final child = DemoStore.instance.childById(childId),
         name = child?['full_name'] as String? ?? 'Bé';
     final avatar = subtitle == null ? null : child?['avatar_url'] as String?;
+    final image = avatar == null || avatar.isEmpty
+        ? null
+        : NetworkImage(avatar);
     return Row(
       children: [
         CircleAvatar(
-<<<<<<< HEAD
-          radius: 25,
-          backgroundColor: AppColors.primarySoft,
-          foregroundImage: avatar == null || avatar.isEmpty
-              ? null
-              : NetworkImage(avatar),
-          onForegroundImageError: avatar == null || avatar.isEmpty
-              ? null
-              : (_, _) {},
-=======
           radius: 24,
           backgroundColor: AssessmentColors.primarySoft,
->>>>>>> origin/develop
+          foregroundImage: image,
+          onForegroundImageError: image == null ? null : (_, _) {},
           child: Text(
             name.isEmpty ? 'B' : name.substring(0, 1),
             style: const TextStyle(
@@ -608,7 +586,9 @@ class AssessmentPill extends StatelessWidget {
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
-        color: neutral ? const Color(0xFFE4EDE0) : AssessmentColors.primarySoft,
+        color: neutral
+            ? AssessmentColors.cardBorder
+            : AssessmentColors.primarySoft,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
@@ -616,7 +596,9 @@ class AssessmentPill extends StatelessWidget {
         style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w700,
-          color: neutral ? AssessmentColors.muted : AssessmentColors.textSecondary,
+          color: neutral
+              ? AssessmentColors.muted
+              : AssessmentColors.textSecondary,
         ),
       ),
     ),
@@ -653,11 +635,15 @@ class AssessmentChoice extends StatelessWidget {
             animationDuration: Duration(
               milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 200,
             ),
-            color: selected ? AssessmentColors.primarySoft : AssessmentColors.surface,
+            color: selected
+                ? AssessmentColors.primarySoft
+                : AssessmentColors.surface,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
               side: BorderSide(
-                color: selected ? AssessmentColors.primary : AssessmentColors.cardBorder,
+                color: selected
+                    ? AssessmentColors.primary
+                    : AssessmentColors.cardBorder,
                 width: selected ? 1.8 : 1.2,
               ),
             ),
@@ -665,28 +651,12 @@ class AssessmentChoice extends StatelessWidget {
             child: InkWell(
               onTap: onTap,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
                 child: Row(
                   children: [
-<<<<<<< HEAD
-                    Icon(
-                      selected
-                          ? Icons.check_circle_rounded
-                          : switch (answerCode) {
-                              'achieved' => Icons.task_alt_rounded,
-                              'not_yet' => Icons.more_time_rounded,
-                              'not_observed' => Icons.visibility_outlined,
-                              _ => Icons.circle_outlined,
-                            },
-                      color: selected
-                          ? AppColors.primary
-                          : switch (answerCode) {
-                              'achieved' => AppColors.primary,
-                              'not_yet' => const Color(0xFF91621F),
-                              'not_observed' => const Color(0xFF326D9B),
-                              _ => AppColors.textSecondary,
-                            },
-=======
                     Container(
                       width: 26,
                       height: 26,
@@ -698,10 +668,11 @@ class AssessmentChoice extends StatelessWidget {
                         border: Border.all(
                           color: selected
                               ? AssessmentColors.primary
-                              : switch (label) {
-                                  'Đã làm được' => AssessmentColors.achieved,
-                                  'Chưa làm được' => AssessmentColors.notYet,
-                                  'Chưa quan sát' => AssessmentColors.notObserved,
+                              : switch (answerCode) {
+                                  'achieved' => AssessmentColors.achieved,
+                                  'not_yet' => AssessmentColors.notYet,
+                                  'not_observed' =>
+                                    AssessmentColors.notObserved,
                                   _ => AssessmentColors.muted,
                                 },
                           width: selected ? 0 : 1.5,
@@ -711,24 +682,24 @@ class AssessmentChoice extends StatelessWidget {
                         child: Icon(
                           selected
                               ? Icons.check_rounded
-                              : switch (label) {
-                                  'Đã làm được' => Icons.check_rounded,
-                                  'Chưa làm được' => Icons.hourglass_empty_rounded,
-                                  'Chưa quan sát' => Icons.visibility_outlined,
+                              : switch (answerCode) {
+                                  'achieved' => Icons.check_rounded,
+                                  'not_yet' => Icons.hourglass_empty_rounded,
+                                  'not_observed' => Icons.visibility_outlined,
                                   _ => Icons.circle,
                                 },
                           size: 15,
                           color: selected
                               ? Colors.white
-                              : switch (label) {
-                                  'Đã làm được' => AssessmentColors.achieved,
-                                  'Chưa làm được' => AssessmentColors.notYet,
-                                  'Chưa quan sát' => AssessmentColors.notObserved,
+                              : switch (answerCode) {
+                                  'achieved' => AssessmentColors.achieved,
+                                  'not_yet' => AssessmentColors.notYet,
+                                  'not_observed' =>
+                                    AssessmentColors.notObserved,
                                   _ => Colors.transparent,
                                 },
                         ),
                       ),
->>>>>>> origin/develop
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -746,12 +717,16 @@ class AssessmentChoice extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (selected)
-                      const Icon(
-                        Icons.check_circle_rounded,
-                        size: 20,
-                        color: AssessmentColors.primary,
-                      ),
+                    SizedBox(
+                      width: 20,
+                      child: selected
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              size: 20,
+                              color: AssessmentColors.primary,
+                            )
+                          : null,
+                    ),
                   ],
                 ),
               ),
@@ -845,9 +820,7 @@ class AssessmentCounts extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              Expanded(
-                child: Text(v.value, style: assessmentBody),
-              ),
+              Expanded(child: Text(v.value, style: assessmentBody)),
             ],
           ),
         ),
