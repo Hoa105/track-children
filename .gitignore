@@ -83,6 +83,7 @@ backend/static/activities/uploads/
 # R dependencies & local library
 .r-library/
 backend/.r-library/
+backend/.pytest_tmp/
 
 # Python & testing cache
 __pycache__/
@@ -90,3 +91,4 @@ __pycache__/
 *$py.class
 .pytest_cache/
 **/.pytest_cache/
+/.runtime/
