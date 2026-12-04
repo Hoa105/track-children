@@ -98,7 +98,7 @@ def evaluate(*, expected_question_ids: list[str], answers: dict[str, str],
     if domain_by_question and (set(domain_by_question) != expected):
         raise RuleValidationError("INVALID_DOMAIN_MAPPING", "Map must cover exactly snapshot question IDs")
     if environment == "production":
-        required = ("question_bank_approved", "question_set_published", "comment_mapping_approved", "advice_mapping_approved", "clinical_signoff", "media_rights_approved")
+        required = ("question_bank_approved", "question_set_published", "comment_mapping_approved", "clinical_signoff", "media_rights_approved")
         if not release_gate or not all(release_gate.get(x) is True for x in required):
             raise RuleValidationError("RELEASE_GATE_BLOCKED", "All approvals must be verified server-side")
     missing = [qid for qid in expected_question_ids if qid not in answers]
@@ -136,12 +136,7 @@ def evaluate(*, expected_question_ids: list[str], answers: dict[str, str],
         primary = "ALL_RECORDED"
         matched_rule = "R01"
 
-    # Deduplicate shared medical recommendation; no clinical advice generated here.
     healthcare = bool(not_yet or caregiver_concern == "yes" or regression in {"yes", "unsure"})
-    advice = []
-    if healthcare: advice.append("ADVICE_CONTACT_HEALTHCARE")
-    if not_observed: advice.append("ADVICE_OBSERVE_SKILLS")
-    if not healthcare and not not_observed: advice.append("ADVICE_CONTINUE_MONITORING")
     comment = [f"COMMENT_{k}" for k in flags]
 
     domains = []
@@ -163,7 +158,6 @@ def evaluate(*, expected_question_ids: list[str], answers: dict[str, str],
         "achieved_question_ids": achieved,
         "domain_counts": domains,
         "comment_mapping_keys": comment,
-        "advice_mapping_keys": advice,
         "healthcare_discussion_recommended": healthcare,
         "question_set_age_months": question_set_age_months,
         "question_set_version": question_set_version,

@@ -181,6 +181,7 @@ void main() {
     final sent = <http.Request>[];
     final api = VaccinationApi(
       baseUrl: 'http://api.test',
+      enableDevProfileLinking: true,
       client: MockClient((request) async {
         sent.add(request);
         return http.Response(request.method == 'PUT' ? '' : '[]', 200);
@@ -221,6 +222,52 @@ void main() {
     expect(record['date'], '2026-03-01');
     expect(record['custom'], isFalse);
   });
+
+  test(
+    'profile linking follows the build flag and skips server children',
+    () async {
+      final sent = <http.Request>[];
+      final client = MockClient((request) async {
+        sent.add(request);
+        return http.Response('', 204);
+      });
+      final api = VaccinationApi(client: client, baseUrl: 'http://api.test');
+      final devApi = VaccinationApi(
+        client: client,
+        baseUrl: 'http://api.test',
+        enableDevProfileLinking: true,
+      );
+      const local = VaccinationAccount(
+        userId: 'u',
+        childId: 'local-child',
+        parent: {'email': 'me@example.test'},
+        child: {
+          'full_name': 'Bé',
+          'gender': 'male',
+          'date_of_birth': '2026-02-03',
+        },
+      );
+      const server = VaccinationAccount(
+        userId: 'u',
+        childId: 'server-child',
+        parent: {'email': 'me@example.test'},
+        child: {
+          'server': true,
+          'full_name': 'Bé',
+          'gender': 'male',
+          'date_of_birth': '2026-02-03',
+        },
+      );
+
+      await api.link(local);
+      await devApi.link(server);
+
+      const enabled = bool.fromEnvironment('DEV_PROFILE_LINKING');
+      expect(sent.map((request) => request.url.path), [
+        if (enabled) '/dev/profiles',
+      ]);
+    },
+  );
 
   test('VaccinationApi surfaces the backend error message', () async {
     final api = VaccinationApi(

@@ -22,6 +22,11 @@ class _SecurityScreenState extends State<SecurityScreen> {
   String? _error;
   bool _busy = false;
 
+  bool get _legacySecurity => _state?['legacySecurity'] == true;
+  bool get _canChangePassword =>
+      _state?['hasPassword'] == true ||
+      (_legacySecurity && _state?['hasPassword'] == null);
+
   @override
   void initState() {
     super.initState();
@@ -32,7 +37,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
     try {
       final auth = AuthService.instance;
       if (!auth.demoMode) {
-        final value = await auth.accountSecurity();
+        final value = await auth.accountSecurity(allowLegacy: true);
         if (mounted) {
           setState(() {
             _state = value;
@@ -324,7 +329,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
   });
 
   Future<void> _password() => _run(() async {
-    if (_state?['hasPassword'] == true) {
+    if (_canChangePassword) {
       await showDialog<bool>(
         context: context,
         barrierDismissible: false,
@@ -479,6 +484,13 @@ class _SecurityScreenState extends State<SecurityScreen> {
                         ),
                       ),
                     ] else ...[
+                      if (_legacySecurity)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 16),
+                          child: Text(
+                            'Thay đổi email, số điện thoại và liên kết tài khoản hiện chưa khả dụng trên máy chủ.',
+                          ),
+                        ),
                       if (_state?['requiresIdentifierVerification'] == true)
                         Container(
                           margin: const EdgeInsets.only(bottom: 16),
@@ -540,11 +552,15 @@ class _SecurityScreenState extends State<SecurityScreen> {
                                 fontSize: 13,
                               ),
                             ),
-                            trailing: const Icon(
-                              Icons.chevron_right_rounded,
-                              color: SettingsColors.textSecondary,
-                            ),
-                            onTap: _busy ? null : () => _identifier('email'),
+                            trailing: _legacySecurity
+                                ? null
+                                : const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: SettingsColors.textSecondary,
+                                  ),
+                            onTap: _busy || _legacySecurity
+                                ? null
+                                : () => _identifier('email'),
                           ),
                           _tileDivider(),
                           ListTile(
@@ -577,14 +593,19 @@ class _SecurityScreenState extends State<SecurityScreen> {
                                 fontSize: 13,
                               ),
                             ),
-                            trailing: const Icon(
-                              Icons.chevron_right_rounded,
-                              color: SettingsColors.textSecondary,
-                            ),
-                            onTap: _busy ? null : () => _identifier('phone'),
+                            trailing: _legacySecurity
+                                ? null
+                                : const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: SettingsColors.textSecondary,
+                                  ),
+                            onTap: _busy || _legacySecurity
+                                ? null
+                                : () => _identifier('phone'),
                           ),
                         ],
                       ),
+                      if (!_legacySecurity || _canChangePassword) ...[
                       _sectionHeading('MẬT KHẨU'),
                       _groupCard(
                         children: [
@@ -603,7 +624,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
                               ),
                             ),
                             title: Text(
-                              _state?['hasPassword'] == true
+                              _canChangePassword
                                   ? 'Đổi mật khẩu'
                                   : 'Thiết lập mật khẩu',
                               style: const TextStyle(
@@ -612,7 +633,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
                               ),
                             ),
                             subtitle: Text(
-                              _state?['hasPassword'] == true
+                              _canChangePassword
                                   ? 'Cập nhật mật khẩu tài khoản đang dùng'
                                   : 'Tạo mật khẩu để đăng nhập bằng email/SĐT',
                               style: const TextStyle(
@@ -628,6 +649,8 @@ class _SecurityScreenState extends State<SecurityScreen> {
                           ),
                         ],
                       ),
+                      ],
+                      if (!_legacySecurity) ...[
                       _sectionHeading('LIÊN KẾT TÀI KHOẢN'),
                       _groupCard(
                         children: [
@@ -690,6 +713,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
                           ],
                         ],
                       ),
+                      ],
                       _sectionHeading('BẢO MẬT SINH TRẮC HỌC'),
                       _groupCard(
                         children: [

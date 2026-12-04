@@ -20,10 +20,10 @@ export const navGroups = [
     label: "NỘI DUNG CHUYÊN MÔN",
     items: [
       {
-        path: "/assessment", label: "Bộ câu hỏi & Lời khuyên", icon: "clipboard", permission: "assessment.read",
-        description: "Bộ câu hỏi đánh giá theo tuổi và sáu mẫu lời khuyên phát triển.",
+        path: "/assessment", label: "Bộ câu hỏi", icon: "clipboard", permission: "assessment.read",
+        description: "Bộ câu hỏi đánh giá theo mốc tuổi.",
         tables: ["assessment.question_sets", "assessment.content_items", "assessment.content_revisions"],
-        actions: ["Tạo bộ câu hỏi nháp", "Xem nội dung theo bộ và revision", "Quản lý trạng thái hiển thị và lời khuyên"],
+        actions: ["Tạo bộ câu hỏi nháp", "Xem nội dung theo bộ và phiên bản", "Quản lý trạng thái hiển thị"],
       },
       {
         path: "/activities", label: "Hoạt động & nhóm", icon: "spark", permission: "activity.write",

@@ -7,19 +7,18 @@ import json
 from pathlib import Path
 from fastapi import HTTPException
 from . import service as s
-from .advice_samples import enrich_advice_row
 
 MAX_ROWS=500
 
 def bundled():
-    return [enrich_advice_row(row) for row in json.loads((Path(__file__).resolve().parent/'data/cdc-draft.json').read_text(encoding='utf-8'))]
+    return json.loads((Path(__file__).resolve().parent/'data/cdc-draft.json').read_text(encoding='utf-8'))
+
 
 def template(kind='skill'):
-    row=copy.deepcopy(next(item for item in bundled() if item['kind']==kind))
-    if kind=='skill':
-        row.update(stable_code='BLK-2-MAU-01',set_code='blk-2m-mau',set_version='mau-v1')
-        row['set_source_name']='Bé lớn khôn'
-        row['payload']['source_name']='app_authored'
+    row=copy.deepcopy(bundled()[0])
+    row.update(stable_code='BLK-2-MAU-01',set_code='blk-2m-mau',set_version='mau-v1')
+    row['set_source_name']='Bé lớn khôn'
+    row['payload']['source_name']='app_authored'
     return [row]
 
 
@@ -55,20 +54,14 @@ def normalize(rows, *, unchanged_payloads=None):
             for key in ('payload','source_refs'):
                 if isinstance(x.get(key),str): x[key]=json.loads(x[key])
             kind=x.get('kind'); code=x.get('stable_code')
-            if kind not in ('skill','advice') or not isinstance(code,str) or not s.re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{1,80}',code): s.fail('Loại hoặc mã nội dung không hợp lệ')
+            if kind!='skill' or not isinstance(code,str) or not s.re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{1,80}',code): s.fail('Loại hoặc mã nội dung không hợp lệ')
             if (kind,code) in seen: s.fail('Mã bị trùng trong tệp')
             seen.add((kind,code))
             if kind=='skill' and code.startswith('BLK-') and isinstance(x.get('payload'),dict):
                 x['payload']={**x['payload'],'source_name':'app_authored'}
             known=(unchanged_payloads or {}).get((kind,code))
             unchanged_legacy=kind=='skill' and known is not None and known['payload']==x.get('payload') and known['source_refs']==x.get('source_refs')
-            if not unchanged_legacy: s._validate_payload(x.get('payload'),kind,code)
-            if kind=='advice':
-                expected_action='contact_healthcare' if code.startswith('CONTACT_') else 'observe_skills' if code=='OBSERVE_UNCHECKED' else 'continue_monitoring'
-                if x['payload'].get('action_kind')!=expected_action: s.fail('Không được đổi hành động hệ thống của lời khuyên')
-                for field in ('age_months','set_code','set_version','app_domain','source_domain','order_index'):
-                    if x.get(field) not in (None,''): s.fail('Mẫu lời khuyên không gắn bộ tuổi, lĩnh vực hoặc thứ tự câu hỏi')
-                    x[field]=None
+            if not unchanged_legacy: s._validate_payload(x.get('payload'))
             if not isinstance(x.get('source_refs'),list) or any(not isinstance(v,dict) for v in x['source_refs']): s.fail('Nguồn tham khảo phải là danh sách đối tượng')
             if kind=='skill':
                 for field in ('age_months','order_index'):

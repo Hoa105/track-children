@@ -522,8 +522,8 @@ paths:
       description: 'Requires edit access. All skill answers and both parent signals must be present. For
         an unfinished attempt, expected_version must match. Retrying an already completed attempt returns
         its saved result even if expected_version is old. 422: incomplete answers. 409: stale version
-        or expired milestone. 503: published advice unavailable; draft remains saved. Results monitor
-        milestones and do not provide a diagnosis or developmental risk score.'
+        or expired milestone. Results monitor milestones and do not provide a diagnosis or developmental
+        risk score.'
 components:
   schemas:
     CompleteBody:
@@ -682,6 +682,37 @@ components:
       - order_index
       - payload
       - source_refs
+    Recommendation:
+      type: object
+      properties:
+        version: *id002
+        title: *id002
+        reasons:
+          type: array
+          items: *id002
+        professional_advice:
+          anyOf:
+          - *id002
+          - type: 'null'
+        observation_advice:
+          anyOf:
+          - *id002
+          - type: 'null'
+        preparation_title:
+          anyOf:
+          - *id002
+          - type: 'null'
+        preparation:
+          type: array
+          items: *id002
+      required:
+      - version
+      - title
+      - reasons
+      - professional_advice
+      - observation_advice
+      - preparation_title
+      - preparation
     ResultView:
       type: object
       properties:
@@ -690,9 +721,9 @@ components:
           anyOf:
           - *id002
           - type: 'null'
-        advice_content_version:
+        recommendation:
           anyOf:
-          - *id002
+          - $ref: '#/components/schemas/Recommendation'
           - type: 'null'
         question_set_age_months:
           $ref: '#/components/schemas/AgeMonths'
@@ -728,42 +759,20 @@ components:
               - preview
               - all
               - has_more
-            next_steps:
-              type: object
-              properties:
-                title: *id002
-                advice_items:
-                  type: array
-                  items: *id003
-                action_plan:
-                  anyOf:
-                  - *id003
-                  - type: 'null'
-                tts_text: *id002
-                auto_play:
-                  const: false
-              required:
-              - title
-              - advice_items
-              - action_plan
-              - tts_text
-              - auto_play
           required:
           - overview
           - overall_comment
           - skills_to_note
-          - next_steps
         disclaimer: *id002
         release_status: *id002
         question_snapshot:
           type: array
           items:
             $ref: '#/components/schemas/QuestionSnapshot'
-        preview_diagnostics: *id003
       required:
       - schema_version
       - rules_version
-      - advice_content_version
+      - recommendation
       - question_set_age_months
       - primary_result_code
       - reported_flags

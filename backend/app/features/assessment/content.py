@@ -15,16 +15,6 @@ AGES = (2,4,6,9,12,15,18,24,30,36,48,60)
 DOMAINS = ('gross_motor','fine_motor','language_communication','cognitive','social_emotional')
 
 
-VARIANTS = {
- 'CONTACT_REGRESSION_YES': ('ADVICE_CONTACT_HEALTHCARE',1,'regression == yes'),
- 'CONTACT_REGRESSION_UNSURE': ('ADVICE_CONTACT_HEALTHCARE',2,'regression == unsure'),
- 'CONTACT_NOT_YET': ('ADVICE_CONTACT_HEALTHCARE',3,'not_yet_count >= 1'),
- 'CONTACT_CONCERN_ONLY': ('ADVICE_CONTACT_HEALTHCARE',4,'caregiver_concern == yes'),
- 'OBSERVE_UNCHECKED': ('ADVICE_OBSERVE_SKILLS',10,'not_observed_count >= 1'),
- 'CONTINUE_MONITORING': ('ADVICE_CONTINUE_MONITORING',20,'all_achieved && regression == no && caregiver_concern == no'),
-}
-
-
 def fail(message, code=422):
     raise HTTPException(code, message)
 
@@ -59,18 +49,8 @@ def validate_media(media, strict=False):
         if entry['type']=='youtube' and not re.fullmatch(r'[A-Za-z0-9_-]{11}',entry.get('youtube_id') or ''): fail('YouTube ID phải có 11 ký tự')
 
 
-def _validate_payload(payload,kind='skill',stable_code=None):
+def _validate_payload(payload):
     if not isinstance(payload,dict): fail('Nội dung phải là đối tượng JSON')
-    if kind=='advice':
-        variant=payload.get('variant_id')
-        if not isinstance(variant,str) or variant not in VARIANTS or (stable_code and variant!=stable_code): fail('Mẫu lời khuyên không hợp lệ')
-        expected=VARIANTS[variant]
-        if (payload.get('advice_key'),payload.get('variant_priority'),payload.get('match_condition'))!=expected: fail('Không được thay đổi điều kiện chọn mẫu lời khuyên')
-        for key in ('title','body_text','tts_text','cta_label','action_kind'):
-            if not isinstance(payload.get(key),str) or not payload[key].strip(): fail('Mẫu lời khuyên thiếu trường '+key)
-        for key in ('preparation_text','preparation_common'):
-            if key in payload and not isinstance(payload[key],str): fail('Nội dung chuẩn bị trao đổi phải là văn bản')
-        return
     question=payload.get('question_vi') or payload.get('prompt')
     if not isinstance(question,str) or len(question.strip())<10: fail('Câu hỏi phải có ít nhất 10 ký tự')
     if not isinstance(payload.get('instruction_vi'),str) or not payload['instruction_vi'].strip(): fail('Nhập hướng dẫn quan sát câu hỏi')
@@ -87,7 +67,7 @@ def blockers(cur,item,revision=None):
     result=[]
     content=one(cur,'SELECT payload,source_refs FROM assessment.content_revisions WHERE content_item_id=%s AND revision=%s',(item['id'],rev))
     payload=content['payload']
-    try: _validate_payload(payload,item['kind'],item['stable_code'])
+    try: _validate_payload(payload)
     except HTTPException as error: result.append(str(error.detail))
     if not content['source_refs'] or not any(isinstance(ref,dict) and any(isinstance(ref.get(k),str) and ref[k].strip() for k in ('url','document','organization','label')) for ref in content['source_refs']):
         result.append('Thiếu nguồn tham khảo')

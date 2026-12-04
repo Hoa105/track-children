@@ -47,7 +47,7 @@ def restore_set(set_id:UUID,actor=Depends(admin),conn:Connection=Depends(get_db)
     return service.lifecycle(conn,actor,'question_set',set_id,'restore')
 
 @admin_router.get('/question-sets/{set_id}/content',response_model=list[AdminContentRow])
-def set_content(set_id:UUID,kind:str|None=Query(None,pattern='^(skill|advice)$'),active_only:bool=Query(False,alias='activeOnly'),actor=Depends(admin),conn:Connection=Depends(get_db)):
+def set_content(set_id:UUID,kind:str|None=Query(None,pattern='^skill$'),active_only:bool=Query(False,alias='activeOnly'),actor=Depends(admin),conn:Connection=Depends(get_db)):
     return service.list_content(conn,set_id,kind,active_only)
 
 @admin_router.post('/question-sets/{set_id}/content',response_model=AdminContentRow,status_code=201)
@@ -67,7 +67,7 @@ def release_set(set_id:UUID,actor=Depends(admin),conn:Connection=Depends(get_db)
     return service.release_question_set(conn,actor,set_id)
 
 @admin_router.get('/content',response_model=list[AdminContentRow])
-def all_content(kind:str=Query('advice',pattern='^(skill|advice)$'),actor=Depends(admin),conn:Connection=Depends(get_db)):
+def all_content(kind:str=Query('skill',pattern='^skill$'),actor=Depends(admin),conn:Connection=Depends(get_db)):
     return service.list_content(conn,kind=kind)
 
 @admin_router.get('/content/{item_id}',response_model=AdminContentRow)
@@ -119,16 +119,16 @@ def queue(question_set_id:UUID|None=Query(None,alias='questionSetId'),review_typ
     return service.list_review_queue(conn,question_set_id,review_type)
 
 @admin_router.get('/export')
-def export(set_id:UUID|None=None,kind:str|None=Query(None,pattern='^(skill|advice)$'),set_ids:list[UUID]|None=Query(None),actor=Depends(admin),conn:Connection=Depends(get_db)):
+def export(set_id:UUID|None=None,kind:str|None=Query(None,pattern='^skill$'),set_ids:list[UUID]|None=Query(None),actor=Depends(admin),conn:Connection=Depends(get_db)):
     return transfer.exported(conn,set_id,kind,set_ids)
 
 @admin_router.get('/import/template')
-def import_template(kind:str=Query('skill',pattern='^(skill|advice)$'),actor=Depends(admin)):
+def import_template(kind:str=Query('skill',pattern='^skill$'),actor=Depends(admin)):
     return transfer.template(kind)
 
 @admin_router.get('/seed-preview')
-def seed_preview(actor=Depends(admin),conn:Connection=Depends(get_db)):
-    return transfer.preview(conn,transfer.bundled())
+def seed_preview(kind: Literal['skill'] | None = None, actor=Depends(admin), conn:Connection=Depends(get_db)):
+    return transfer.preview(conn, transfer.bundled())
 
 @admin_router.post('/import/preview')
 def import_preview(body:ImportBody,actor=Depends(admin),conn:Connection=Depends(get_db)):
@@ -147,7 +147,6 @@ class PreviewBody(BaseModel):
 @admin_router.post('/preview-result')
 def preview_result(body:PreviewBody,actor=Depends(admin),conn:Connection=Depends(get_db)):
     from ..rule_engine import evaluate
-    from ..advice_resolver import resolve_advice, VERSION
     from ..result_presenter import build_result_view_model
     qs=service.get_question_set(conn,body.question_set_id)
     if qs['deleted_at']: service.fail('Khôi phục bộ câu hỏi trước khi thử kết quả',409)
@@ -157,17 +156,16 @@ def preview_result(body:PreviewBody,actor=Depends(admin),conn:Connection=Depends
     missing=expected-set(body.answers);extra=set(body.answers)-expected
     if missing or extra:
         service.fail(f'Đáp án không khớp bộ câu hỏi: thiếu {len(missing)} câu, thừa {len(extra)} câu. Tải lại bộ và chọn đủ đáp án')
-    advice=[{**x['payload'],'content_version':VERSION} for x in service.list_content(conn,kind='advice') if not x['deleted_at']]
-    if len(advice)!=6 or {x.get('variant_id') for x in advice}!=set(service.VARIANTS):
-        service.fail('Cần đủ 6 mẫu lời khuyên chưa xóa để thử kết quả')
     try:
         engine=evaluate(expected_question_ids=[x['stable_code'] for x in skills],answers=body.answers,
           regression=body.regression,caregiver_concern=body.caregiver_concern,question_set_age_months=qs['age_months'],
           domain_by_question={x['stable_code']:x['app_domain'] for x in skills},environment='sandbox')
-        resolved=resolve_advice(step1_result=engine,regression=body.regression,caregiver_concern=body.caregiver_concern,advice_rows=advice,environment='sandbox')
         mapped={x['stable_code']:{**x['payload'],'app_domain':x['app_domain'],'age_months':qs['age_months'],'content_id':str(x['id']),'revision':x['current_revision'],'source_refs':x['source_refs']} for x in skills}
         for skill in mapped.values():
             if any(not isinstance(skill.get(k),str) or not skill[k].strip() for k in ('skill_name','not_yet_comment','not_observed_comment','observation_guide')): service.fail('Bổ sung tên kỹ năng, nhận xét và cách quan sát cho câu '+skill['content_id']+' trước khi thử kết quả')
-        return build_result_view_model(step1_result=engine,step3_advice=resolved,skills_by_id=mapped)
+        view = build_result_view_model(
+            step1_result=engine, regression=body.regression, concern=body.caregiver_concern, skills_by_id=mapped,
+        )
+        return {**view, 'release_status': 'sandbox_only'}
     except (ValueError,KeyError) as error:
-        service.fail('Không dựng được kết quả thử: kiểm tra đủ câu trả lời, 6 lời khuyên và nội dung kỹ năng')
+        service.fail('Không dựng được kết quả thử: kiểm tra câu trả lời và nội dung kỹ năng')

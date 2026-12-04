@@ -7,7 +7,6 @@ import { DOMAINS, assessmentRoute, matches, questionState, questionVersion, upda
 import { AuditPanel, Availability, ErrorBox, QuestionActions } from './components.jsx';
 import { mediaEntries } from './QuestionMedia.jsx';
 import ContentEditorPage from './ContentEditorPage.jsx';
-import AdvicePage, { AdviceWorkspace } from './AdvicePage.jsx';
 import QuestionSetList from './QuestionSetList.jsx';
 import QuestionSetEditModal from './QuestionSetEditModal.jsx';
 import QuestionCreateModal from './QuestionCreateModal.jsx';
@@ -15,18 +14,16 @@ import * as api from './assessmentApi.js';
 
 export default function AssessmentPage({ id, onNotify }) {
   const route = assessmentRoute(id);
-  if (route.page === 'advice') return <AdvicePage id={route.id} onNotify={onNotify} />;
-  if (route.page === 'question') return <ContentEditorPage contentId={route.id} initialTab={route.tab} onNotify={onNotify} />;
+  if (route.page === 'question') return <ContentEditorPage key={route.id} contentId={route.id} initialTab={route.tab} onNotify={onNotify} />;
   if (route.page === 'set') return <SetDetail setId={route.id} initialTab={route.tab} onNotify={onNotify} />;
-  if (route.page === 'hub') return <QuestionSetsHub initialTab={route.tab} onNotify={onNotify} />;
+  if (route.page === 'hub') return <QuestionSetsHub onNotify={onNotify} />;
   return <div className="panel empty-state"><h2>Không tìm thấy trang câu hỏi</h2><button className="link-button" onClick={() => navigate('/assessment')}>Về danh sách bộ câu hỏi</button></div>;
 }
 
-function QuestionSetsHub({ initialTab, onNotify }) {
+function QuestionSetsHub({ onNotify }) {
   return <div className="assessment-workspace">
-    <PageHeading eyebrow="NỘI DUNG CHUYÊN MÔN" title="Bộ câu hỏi & Lời khuyên" subtitle="Quản lý câu hỏi theo tuổi, mẫu lời khuyên và trạng thái hiển thị trên app." />
-    <Tabs active={initialTab} onChange={tab => navigate(tab === 'advice' ? '/assessment/advice' : '/assessment')} tabs={[{ id: 'sets', label: 'Bộ câu hỏi' }, { id: 'advice', label: 'Lời khuyên' }]} />
-    {initialTab === 'advice' ? <AdviceWorkspace /> : <QuestionSetList onNotify={onNotify} />}
+    <PageHeading eyebrow="NỘI DUNG CHUYÊN MÔN" title="Bộ câu hỏi" subtitle="Quản lý bộ câu hỏi theo mốc tuổi và trạng thái hiển thị trên app." />
+    <QuestionSetList onNotify={onNotify} />
   </div>;
 }
 

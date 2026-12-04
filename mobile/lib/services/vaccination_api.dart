@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:http/http.dart' as http;
 
 import '../models/vaccination.dart';
@@ -14,12 +15,19 @@ export 'vaccination_remote.dart';
 /// Records use the same map shape as [DemoStore.vaccinations]; the only
 /// difference on the wire is `date`, sent as `yyyy-mm-dd`.
 class VaccinationApi implements VaccinationRemote {
-  VaccinationApi({http.Client? client, String? baseUrl})
-    : _client = client ?? AuthorizedClient(),
-      _baseUrl = baseUrl ?? rootApiBaseUrl;
+  VaccinationApi({
+    http.Client? client,
+    String? baseUrl,
+    bool enableDevProfileLinking = const bool.fromEnvironment(
+      'DEV_PROFILE_LINKING',
+    ),
+  }) : _client = client ?? AuthorizedClient(),
+       _baseUrl = baseUrl ?? rootApiBaseUrl,
+       _devProfileLinking = !kReleaseMode && enableDevProfileLinking;
 
   final http.Client _client;
   final String _baseUrl;
+  final bool _devProfileLinking;
   static const _timeout = Duration(seconds: 8);
 
   /// Profiles already registered this session (child uuid → profile snapshot).
@@ -59,10 +67,10 @@ class VaccinationApi implements VaccinationRemote {
     return VaccineCatalog.fromJson(body as Map<String, dynamic>);
   }
 
-  /// Registers the parent + child (dev: PUT /dev/profiles) so tài khoản / bé
-  /// tạo trên máy cũng có trên backend. Sent again when name / dob changes.
+  /// Registers locally created child profiles on an opted-in dev backend.
   @override
   Future<void> link(VaccinationAccount account) async {
+    if (!_devProfileLinking || account.child['server'] == true) return;
     final dob = DateTime.parse(account.child['date_of_birth'] as String);
     final profile = {
       'parent': {

@@ -11,7 +11,7 @@ class CamelModel(BaseModel):
 
 
 QuestionSetStatus = Literal["draft", "in_review", "published", "archived"]
-ContentKind = Literal["skill", "advice"]
+ContentKind = Literal["skill"]
 
 
 class AdminQuestionSet(CamelModel):

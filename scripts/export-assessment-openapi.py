@@ -53,20 +53,23 @@ def shared_schemas():
         'QuestionSnapshot': obj({
             'id': UUID, 'code': STRING, 'domain': STRING, 'revision': INTEGER,
             'order_index': INTEGER, 'payload': OPEN, 'source_refs': array(OPEN)}),
+        'Recommendation': obj({
+            'version': STRING, 'title': STRING, 'reasons': array(STRING),
+            'professional_advice': nullable(STRING), 'observation_advice': nullable(STRING),
+            'preparation_title': nullable(STRING), 'preparation': array(STRING),
+        }),
         'ResultView': obj({
             'schema_version': STRING, 'rules_version': nullable(STRING),
-            'advice_content_version': nullable(STRING), 'question_set_age_months': ref('AgeMonths'),
+            'recommendation': nullable(ref('Recommendation')), 'question_set_age_months': ref('AgeMonths'),
             'primary_result_code': nullable(STRING), 'reported_flags': array(STRING),
             'sections': obj({
                 'overview': ref('SummaryCounts'),
                 'overall_comment': OPEN,
                 'skills_to_note': obj({'total': INTEGER, 'preview_count': INTEGER,
-                    'preview': array(OPEN), 'all': array(OPEN), 'has_more': BOOL}),
-                'next_steps': obj({'title': STRING, 'advice_items': array(OPEN),
-                    'action_plan': nullable(OPEN), 'tts_text': STRING, 'auto_play': {'const': False}})}),
+                    'preview': array(OPEN), 'all': array(OPEN), 'has_more': BOOL})}),
             'disclaimer': STRING, 'release_status': STRING,
-            'question_snapshot': array(ref('QuestionSnapshot')), 'preview_diagnostics': OPEN},
-            required=['schema_version', 'rules_version', 'advice_content_version',
+            'question_snapshot': array(ref('QuestionSnapshot'))},
+            required=['schema_version', 'rules_version', 'recommendation',
                 'question_set_age_months', 'primary_result_code', 'reported_flags',
                 'sections', 'disclaimer', 'release_status']),
         'ServiceError': obj({'detail': STRING}),
@@ -126,7 +129,7 @@ MOBILE_DESCRIPTIONS = {
         'Requires edit access. All skill answers and both parent signals must be present. '
         'For an unfinished attempt, expected_version must match. Retrying an already completed attempt '
         'returns its saved result even if expected_version is old. 422: incomplete answers. '
-        '409: stale version or expired milestone. 503: published advice unavailable; draft remains saved. '
+        '409: stale version or expired milestone. '
         'Results monitor milestones and do not provide a diagnosis or developmental risk score.'),
 }
 
@@ -203,7 +206,7 @@ def export(kind, router):
                 if name == 'import_commit':
                     operation['description'] += ' Use rows and fingerprint from a fresh preview. Stale fingerprint returns 409. Import saves unpublished drafts only.'
                 if name == 'preview_result':
-                    operation['description'] += ' Sandbox simulation using current drafts; requires an answer for every skill and all six undeleted advice variants. Does not save an attempt/result. Includes preview_diagnostics.'
+                    operation['description'] += ' Sandbox simulation using current question drafts and the same recommendation as the parent result. Requires an answer for every skill and does not save an attempt or result.'
                 if name.startswith('release'):
                     operation['description'] += ' Publishes the current revision(s) and makes the content available after validation; distinct from the editorial publish endpoint.'
                 if name in ('delete', 'delete_set', 'restore', 'restore_set'):

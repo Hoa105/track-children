@@ -75,7 +75,7 @@ function Router() {
 }
 
 function Shell({ path: requestedPath }) {
-  const path = requestedPath.replace(/^\/assessment-advice(?=\/|$)/, "/assessment/advice");
+  const path = /^\/(?:assessment-advice|assessment\/advice)(?:\/|$)/.test(requestedPath) ? "/assessment" : requestedPath;
   const { admin, logout } = useAuth();
   const [query, setQuery] = useState("");
   const [toast, setToast] = useState("");
@@ -117,7 +117,7 @@ function Shell({ path: requestedPath }) {
         </div>
       </aside>
       <main className="main-content">
-        <header className="topbar"><div className="breadcrumb"><span>Quản trị</span><i>/</i>{detailId && !(item.path === "/assessment" && detailId === "advice") ? <><button className="breadcrumb-link" onClick={() => navigate(item.path)}>{item.label}</button><i>/</i><b>Chi tiết</b></> : <b>{item.label}</b>}</div><div className="top-actions">{can(admin, "user.read") && <div className="global-search"><Icon name="search" size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm người dùng..." onKeyDown={(event) => event.key === "Enter" && navigate("/users")} /></div>}<button className="top-avatar avatar-blue" title="Tài khoản của tôi" onClick={() => navigate("/account")}>{initialsOf(admin.fullName)}</button></div></header>
+        <header className="topbar"><div className="breadcrumb"><span>Quản trị</span><i>/</i>{detailId ? <><button className="breadcrumb-link" onClick={() => navigate(item.path)}>{item.label}</button><i>/</i><b>Chi tiết</b></> : <b>{item.label}</b>}</div><div className="top-actions">{can(admin, "user.read") && <div className="global-search"><Icon name="search" size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm người dùng..." onKeyDown={(event) => event.key === "Enter" && navigate("/users")} /></div>}<button className="top-avatar avatar-blue" title="Tài khoản của tôi" onClick={() => navigate("/account")}>{initialsOf(admin.fullName)}</button></div></header>
         <div className="page">
           {!missingPermission
             ? <Page key={detailId ?? item.path} item={item} id={detailId} query={query} onNotify={notify} />

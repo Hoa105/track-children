@@ -13,8 +13,7 @@ from app.core.database import get_db
 @pytest.fixture
 def workspace(db,actor,monkeypatch):
     monkeypatch.setattr(m,'today',lambda offset=420:dt.date(2026,1,15))
-    qs,item=small_workspace(db,actor,True)
-    for tip in admin.list_content(db,kind='advice'):admin.release_content(db,actor,tip['id'],tip['current_revision'])
+    qs,item=small_workspace(db,actor)
     admin.release_question_set(db,actor,qs['id'])
     user=uuid4();child=uuid4()
     with db,db.cursor() as cur:
@@ -27,7 +26,9 @@ def workspace(db,actor,monkeypatch):
 def answer(db,child,a,value='achieved'):
     return m.save(db,child,a['id'],SaveBody(expected_version=a['version'],answers={q['code']:value for q in a['questions']},regression='no',caregiver_concern='no'))
 
-def test_parent_flow_pins_content_saves_completes_and_freezes_history(db,actor,workspace):
+def test_parent_flow_pins_content_saves_completes_and_freezes_history(db,actor,workspace,monkeypatch):
+    from app.features.assessment import recommendation
+
     child,user,qs,item=workspace
     attempt_id=uuid4();a=m.start(db,child,user,attempt_id)
     assert a['answers']=={} and a['regression'] is None and a['caregiver_concern'] is None
@@ -35,6 +36,11 @@ def test_parent_flow_pins_content_saves_completes_and_freezes_history(db,actor,w
     a=answer(db,child,a,'not_yet');done=m.complete(db,child,a['id'],a['version'])
     assert done['status']=='completed' and done['result']['release_status']=='published'
     assert 'preview_diagnostics' not in done['result']
+    assert done['result']['recommendation']['title']=='Khuyến cáo'
+    monkeypatch.setattr(recommendation, '_CONFIG', recommendation._CONFIG.model_copy(update={
+        'title': 'Khuyến cáo đã cập nhật',
+        'version': 'vi-VN-recommendation-v2',
+    }))
     assert m.complete(db,child,a['id'],1)['result']==done['result']
     admin.create_content_revision(db,actor,item['id'],__import__('app.features.assessment.admin.schema',fromlist=['AdminContentRevisionCreate']).AdminContentRevisionCreate(expectedRevision=1,payload={**item['payload'],'question_vi':'Updated question text after completion'},sourceRefs=item['source_refs']))
     admin.delete_content(db,actor,item['id'])
@@ -56,20 +62,23 @@ def test_current_milestone_never_requires_old_attempt(db,workspace,monkeypatch):
     with pytest.raises(HTTPException) as missing:m.start(db,child,user,uuid4())
     assert missing.value.status_code==503
 
-def test_incomplete_stale_and_unpublished_content_fail_without_partial_results(db,workspace):
+def test_incomplete_and_stale_requests_leave_no_result_then_valid_request_freezes_recommendation(db,workspace):
     child,user,qs,item=workspace;a=m.start(db,child,user,uuid4())
     with pytest.raises(HTTPException):m.complete(db,child,a['id'],1)
-    a=answer(db,child,a)
+    a=answer(db,child,a,'not_yet')
     with pytest.raises(HTTPException):m.save(db,child,a['id'],SaveBody(expected_version=1,answers={}))
     with pytest.raises(HTTPException):m.save(db,child,a['id'],SaveBody(expected_version=a['version'],answers={'outside':'achieved'}))
-    tip=admin.list_content(db,kind='advice')[0]
-    admin.lifecycle(db,None,'content_item',tip['id'],'availability',False)
-    with pytest.raises(HTTPException) as unavailable:m.complete(db,child,a['id'],a['version'])
-    assert unavailable.value.status_code==503
     assert m.load(db,child,a['id'])['status']=='in_progress'
     with db.cursor() as cur:
         cur.execute('SELECT count(*) AS count FROM assessment.assessment_results WHERE assessment_id=%s',(a['id'],))
         assert cur.fetchone()['count']==0
+    done=m.complete(db,child,a['id'],a['version'])
+    assert done['status']=='completed'
+    recommendation=done['result']['recommendation']
+    assert recommendation['reasons']==['Kết quả đánh giá ghi nhận một kỹ năng bé chưa làm được ở mốc hiện tại.']
+    with db.cursor() as cur:
+        cur.execute('SELECT view_snapshot FROM assessment.assessment_results WHERE assessment_id=%s',(a['id'],))
+        assert cur.fetchone()['view_snapshot']['recommendation']==recommendation
 
 def test_child_access_is_enforced_for_every_parent_endpoint(db,workspace):
     child,user,qs,item=workspace

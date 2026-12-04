@@ -33,6 +33,8 @@ Từ gốc repository, dùng lệnh sau để kiểm tra backend và thiết l�
 
 Nếu terminal đang ở `mobile`, chạy `..\scripts\run-mobile-local.ps1`. Khi có nhiều thiết bị, thêm `-DeviceId <serial>`. Backend cần chạy ở cổng 8000. Script truyền `API_BASE_URL=http://127.0.0.1:8000/api/v1` vào lần build/run đó. `flutter run` trực tiếp không tự thiết lập cổng backend; ánh xạ có thể mất khi ngắt USB hoặc khởi động lại ADB. Chỉ chuẩn bị kết nối cho app đang mở: `..\scripts\run-mobile-local.ps1 -PrepareOnly`, rồi thử đăng nhập lại.
 
+Nếu cần đồng bộ hồ sơ tạo cục bộ qua `PUT /dev/profiles`, chạy bản phát triển với `--dart-define=DEV_PROFILE_LINKING=true` và backend cấu hình `APP_ENV=local`, `DEV_AUTH=true`.
+
 ### Auth trên Chrome
 
 Chạy bản web có bản sửa lỗi `ViewInsets cannot be negative` khi đóng bàn phím:

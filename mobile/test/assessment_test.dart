@@ -142,6 +142,17 @@ class FakeAssessmentRepository implements AssessmentRepository {
       'editable': false,
       'completed_at': '2026-11-06T09:30:00+07:00',
       'result': {
+        'recommendation': n > 0 || o > 0
+            ? {
+                'title': 'Khuyến cáo',
+                'reasons': ['Kết quả đánh giá ghi nhận kỹ năng cần chú ý.'],
+                'professional_advice':
+                    'Trao đổi với nhân viên y tế có chuyên môn.',
+                'preparation_title':
+                    'Thông tin ba mẹ có thể chuẩn bị khi trao đổi',
+                'preparation': ['Ghi lại kỹ năng và thời điểm quan sát.'],
+              }
+            : null,
         'sections': {
           'overview': {
             'total': 2,
@@ -169,23 +180,6 @@ class FakeAssessmentRepository implements AssessmentRepository {
               },
             ],
             'sources': [],
-          },
-          'next_steps': {
-            'action_plan': {
-              'actions': [
-                {
-                  'id': 'contact',
-                  'body': 'Trao đổi với nhân viên y tế có chuyên môn.',
-                  'items': [],
-                },
-                {
-                  'id': 'prepare',
-                  'body': '',
-                  'items': ['Ghi lại kỹ năng và thời điểm quan sát.'],
-                },
-              ],
-              'observation_timing': '',
-            },
           },
         },
       },

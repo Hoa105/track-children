@@ -1284,9 +1284,8 @@ class DemoStore extends ChangeNotifier {
     );
   }
 
-  /// Backend identity of the signed-in parent + [childId], registered on the
-  /// backend first (dev: PUT /dev/profiles). Null when offline-only (tests) or
-  /// the child is not this parent's.
+  /// Backend identity for an accessible child. The remote can register a local
+  /// profile when its development linking mode is enabled.
   Future<VaccinationAccount?> linkedAccount(String childId) async {
     final remote = vaccinationRemote;
     if (remote == null) return null;

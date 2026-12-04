@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$ApiBaseUrl = 'http://127.0.0.1:8000/api/v1',
+    [string]$ApiBaseUrl,
     [switch]$Release,
     [switch]$NoInstall,
     [switch]$RequireBackend,
@@ -9,6 +9,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+if (-not $PSBoundParameters.ContainsKey('ApiBaseUrl')) {
+    $ApiBaseUrl = if ($Release) { 'https://api.trackchildren.tech/api/v1' } else { 'http://127.0.0.1:8000/api/v1' }
+}
 $api = $null
 if (-not [Uri]::TryCreate($ApiBaseUrl, [UriKind]::Absolute, [ref]$api) -or
     $api.Scheme -notin @('http', 'https') -or
@@ -16,6 +19,46 @@ if (-not [Uri]::TryCreate($ApiBaseUrl, [UriKind]::Absolute, [ref]$api) -or
     $api.Query -or $api.Fragment) {
     throw 'ApiBaseUrl must be an HTTP(S) URL ending in /api/v1 (without query or fragment).'
 }
+
+function Get-ApkApplicationId([string]$Apk, [string]$AdbPath) {
+    $aapt = (Get-Command aapt -ErrorAction SilentlyContinue).Source
+    if (-not $aapt) {
+        $sdkRoots = @((Split-Path -Parent (Split-Path -Parent $AdbPath)), $env:ANDROID_HOME, $env:ANDROID_SDK_ROOT)
+        foreach ($sdk in ($sdkRoots | Where-Object { $_ } | Select-Object -Unique)) {
+            $aapt = Get-ChildItem -LiteralPath (Join-Path $sdk 'build-tools') -Directory -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -match '^\d+\.\d+\.\d+(?:[-.].+)?$' } |
+                Sort-Object { [version]($_.Name -replace '^(\d+\.\d+\.\d+).*$', '$1') } -Descending |
+                ForEach-Object { Join-Path $_.FullName 'aapt.exe' } |
+                Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+                Select-Object -First 1
+            if ($aapt) { break }
+        }
+    }
+    if (-not $aapt) { throw 'aapt was not found. Install Android SDK Build-Tools.' }
+
+    $badging = & $aapt dump badging $Apk
+    $package = $badging | Select-String "^package:\s+name='([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+)'" | Select-Object -First 1
+    if ($LASTEXITCODE -ne 0 -or -not $package) { throw "Could not read the Application ID from $Apk." }
+    return $package.Matches[0].Groups[1].Value
+}
+
+if (-not $NoInstall) {
+    $adb = (Get-Command adb -ErrorAction SilentlyContinue).Source
+    if (-not $adb) { throw 'adb was not found. Add Android SDK Platform-Tools to PATH or use -NoInstall.' }
+    $deviceOutput = & $adb devices
+    if ($LASTEXITCODE -ne 0) { throw 'Could not inspect Android devices.' }
+    $devices = @($deviceOutput | Select-String '^([^\s]+)\s+device$' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+    if ($DeviceId) {
+        if ($DeviceId -cnotin $devices) { throw "Android device $DeviceId is not ready. Check the USB debugging connection." }
+    } elseif ($devices.Count -eq 1) {
+        $DeviceId = $devices[0]
+    } elseif ($devices.Count -eq 0) {
+        throw 'Connect an Android device with USB debugging enabled or use -NoInstall.'
+    } else {
+        throw 'Multiple Android devices found. Pass -DeviceId <id>.'
+    }
+}
+
 Push-Location (Join-Path $root 'mobile')
 try {
     $mode = if ($Release) { 'release' } else { 'debug' }
@@ -27,24 +70,7 @@ try {
     Write-Host "APK: $apk"
     if ($NoInstall) { return }
 
-    $adb = Get-Command adb -ErrorAction SilentlyContinue
-    if (-not $adb) {
-        Write-Warning 'adb not found; APK was built but not installed.'
-        return
-    }
-    if (-not $DeviceId) {
-        $devices = @(& $adb.Source devices |
-            Select-String '^([^\s]+)\s+device$' |
-            ForEach-Object { $_.Matches[0].Groups[1].Value })
-        if ($devices.Count -eq 1) {
-            $DeviceId = $devices[0]
-        } elseif ($devices.Count -eq 0) {
-            Write-Warning 'No Android device found; APK was built but not installed.'
-            return
-        } else {
-            throw 'Multiple Android devices found. Pass -DeviceId <id>.'
-        }
-    }
+    $applicationId = Get-ApkApplicationId -Apk $apk -AdbPath $adb
     $isLocalApi = $api.IsLoopback
     if ($isLocalApi -or $RequireBackend) {
         $healthUrl = $api.GetLeftPart([UriPartial]::Authority) + '/health'
@@ -64,21 +90,39 @@ try {
         }
     }
     if ($isLocalApi) {
-        & $adb.Source -s $DeviceId reverse "tcp:$($api.Port)" "tcp:$($api.Port)"
+        & $adb -s $DeviceId reverse "tcp:$($api.Port)" "tcp:$($api.Port)"
         if ($LASTEXITCODE -ne 0) {
             throw "Could not forward localhost:$($api.Port) to device $DeviceId."
         }
         Write-Host "ADB reverse: device localhost:$($api.Port) -> host $healthUrl"
     }
-    & $adb.Source -s $DeviceId install -r $apk
-    if ($LASTEXITCODE -ne 0) { throw "APK install failed on device $DeviceId." }
-    & $adb.Source -s $DeviceId shell cmd package install-existing com.example.track_children
-    if ($LASTEXITCODE -ne 0) { throw "Could not enable the app for user 0 on device $DeviceId." }
-    $installed = & $adb.Source -s $DeviceId shell cmd package list packages com.example.track_children
-    if ($LASTEXITCODE -ne 0 -or -not ($installed -match 'com\.example\.track_children')) {
-        throw "APK verification failed on device $DeviceId."
+    $installOutput = & $adb -s $DeviceId install -r --user 0 $apk
+    $installExitCode = $LASTEXITCODE
+    $installOutput | ForEach-Object { Write-Host $_ }
+    if ($installExitCode -ne 0 -or -not ($installOutput -match '^Success\s*$')) {
+        throw "Could not install $applicationId on Android device $DeviceId."
     }
-    Write-Host "Installed on Android device: $DeviceId"
+    $installed = & $adb -s $DeviceId shell pm path --user 0 $applicationId
+    if ($LASTEXITCODE -ne 0 -or -not ($installed -match '^package:')) {
+        throw "Could not verify $applicationId for user 0 on Android device $DeviceId."
+    }
+    Write-Host "Installed $applicationId on Android device $DeviceId. Backend: $ApiBaseUrl"
+    if ($Release) {
+        $componentPattern = '^' + [regex]::Escape($applicationId) + '/[A-Za-z0-9_.$]+$'
+        # Some devices take a moment to expose the launcher activity after installation.
+        for ($attempt = 0; $attempt -lt 5; $attempt++) {
+            $resolved = & $adb -s $DeviceId shell cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p $applicationId
+            $component = @($resolved) -cmatch $componentPattern | Select-Object -First 1
+            if ($component) { break }
+            if ($attempt -lt 4) { Start-Sleep -Seconds 1 }
+        }
+        if (-not $component) { throw "$applicationId was installed, but Android did not report its launcher activity." }
+        $launch = & $adb -s $DeviceId shell am start -W --user 0 -n $component
+        if ($LASTEXITCODE -ne 0 -or -not ($launch -match '^Status:\s+ok\s*$')) {
+            throw "$applicationId was installed, but Android did not confirm the app was opened."
+        }
+        Write-Host "Opened $applicationId"
+    }
 } finally {
     Pop-Location
 }

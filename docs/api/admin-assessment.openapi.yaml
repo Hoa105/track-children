@@ -509,7 +509,7 @@ paths:
         schema:
           anyOf:
           - type: string
-            pattern: ^(skill|advice)$
+            pattern: ^skill$
           - type: 'null'
           title: Kind
       - name: activeOnly
@@ -865,8 +865,8 @@ paths:
         required: false
         schema:
           type: string
-          pattern: ^(skill|advice)$
-          default: advice
+          pattern: ^skill$
+          default: skill
           title: Kind
       responses:
         '200':
@@ -1774,7 +1774,7 @@ paths:
         schema:
           anyOf:
           - type: string
-            pattern: ^(skill|advice)$
+            pattern: ^skill$
           - type: 'null'
           title: Kind
       - name: set_ids
@@ -1850,7 +1850,7 @@ paths:
         required: false
         schema:
           type: string
-          pattern: ^(skill|advice)$
+          pattern: ^skill$
           default: skill
           title: Kind
       responses:
@@ -1907,6 +1907,18 @@ paths:
       - 'admin: assessment'
       summary: Seed Preview
       operationId: seed_preview_admin_assessment_seed_preview_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: kind
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - const: skill
+            type: string
+          - type: 'null'
+          title: Kind
       responses:
         '200':
           description: Successful response
@@ -1914,6 +1926,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ImportPreview'
+        '422':
+          description: Request validation errors (detail array) or business validation failure (detail
+            string).
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - $ref: '#/components/schemas/ServiceError'
         '401':
           description: Missing, expired or invalid access token/session.
           content:
@@ -1934,15 +1955,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceError'
-        '422':
-          description: Request validation errors (detail array) or business validation failure (detail
-            string).
-          content:
-            application/json:
-              schema:
-                anyOf:
-                - $ref: '#/components/schemas/HTTPValidationError'
-                - $ref: '#/components/schemas/ServiceError'
         '503':
           description: Authentication not configured or required published content unavailable.
           content:
@@ -1951,8 +1963,6 @@ paths:
                 anyOf:
                 - $ref: '#/components/schemas/AuthError'
                 - $ref: '#/components/schemas/ServiceError'
-      security:
-      - HTTPBearer: []
       description: Requires an active admin with assessment.read; actor identity is recorded for audit.
   /admin/assessment/import/preview:
     post:
@@ -2152,17 +2162,15 @@ paths:
       security:
       - HTTPBearer: []
       description: Requires an active admin with assessment.read; actor identity is recorded for audit.
-        Sandbox simulation using current drafts; requires an answer for every skill and all six undeleted
-        advice variants. Does not save an attempt/result. Includes preview_diagnostics.
+        Sandbox simulation using current question drafts and the same recommendation as the parent result.
+        Requires an answer for every skill and does not save an attempt or result.
 components:
   schemas:
     AdminContentCreate:
       properties:
         kind:
           type: string
-          enum:
-          - skill
-          - advice
+          const: skill
           title: Kind
           default: skill
         stableCode:
@@ -2274,9 +2282,7 @@ components:
           title: Id
         kind:
           type: string
-          enum:
-          - skill
-          - advice
+          const: skill
           title: Kind
         stableCode:
           type: string
@@ -2530,9 +2536,7 @@ components:
           title: Stablecode
         kind:
           type: string
-          enum:
-          - skill
-          - advice
+          const: skill
           title: Kind
         questionSetId:
           anyOf:
@@ -2754,6 +2758,37 @@ components:
       - order_index
       - payload
       - source_refs
+    Recommendation:
+      type: object
+      properties:
+        version: *id002
+        title: *id002
+        reasons:
+          type: array
+          items: *id002
+        professional_advice:
+          anyOf:
+          - *id002
+          - type: 'null'
+        observation_advice:
+          anyOf:
+          - *id002
+          - type: 'null'
+        preparation_title:
+          anyOf:
+          - *id002
+          - type: 'null'
+        preparation:
+          type: array
+          items: *id002
+      required:
+      - version
+      - title
+      - reasons
+      - professional_advice
+      - observation_advice
+      - preparation_title
+      - preparation
     ResultView:
       type: object
       properties:
@@ -2762,9 +2797,9 @@ components:
           anyOf:
           - *id002
           - type: 'null'
-        advice_content_version:
+        recommendation:
           anyOf:
-          - *id002
+          - $ref: '#/components/schemas/Recommendation'
           - type: 'null'
         question_set_age_months:
           $ref: '#/components/schemas/AgeMonths'
@@ -2800,42 +2835,20 @@ components:
               - preview
               - all
               - has_more
-            next_steps:
-              type: object
-              properties:
-                title: *id002
-                advice_items:
-                  type: array
-                  items: *id003
-                action_plan:
-                  anyOf:
-                  - *id003
-                  - type: 'null'
-                tts_text: *id002
-                auto_play:
-                  const: false
-              required:
-              - title
-              - advice_items
-              - action_plan
-              - tts_text
-              - auto_play
           required:
           - overview
           - overall_comment
           - skills_to_note
-          - next_steps
         disclaimer: *id002
         release_status: *id002
         question_snapshot:
           type: array
           items:
             $ref: '#/components/schemas/QuestionSnapshot'
-        preview_diagnostics: *id003
       required:
       - schema_version
       - rules_version
-      - advice_content_version
+      - recommendation
       - question_set_age_months
       - primary_result_code
       - reported_flags

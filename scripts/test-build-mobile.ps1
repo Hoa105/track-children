@@ -3,20 +3,42 @@ $ErrorActionPreference = 'Stop'
 $buildScript = Join-Path $PSScriptRoot 'build-mobile.ps1'
 $global:buildMobileTestHealthMode = 'offline'
 $global:buildMobileTestCommands = [System.Collections.Generic.List[string]]::new()
+$global:buildMobileTestPackage = 'tech.trackchildren.app'
+$global:buildMobileTestInstalledPackage = $global:buildMobileTestPackage
+$global:buildMobileTestDevices = @('test-device')
+$global:buildMobileTestLaunchStatus = 'Status: ok'
 
 function flutter {
-    $global:buildMobileTestCommands.Add('flutter')
+    $global:buildMobileTestCommands.Add("flutter $args")
     $global:LASTEXITCODE = 0
 }
 function Get-Command {
     param([string]$Name, $ErrorAction)
-    if ($Name -ne 'adb') { throw "Unexpected command lookup: $Name" }
-    return [pscustomobject]@{ Source = 'Invoke-TestAdb' }
+    switch ($Name) {
+        'adb' { [pscustomobject]@{ Source = 'Invoke-TestAdb' } }
+        'aapt' { [pscustomobject]@{ Source = 'Invoke-TestAapt' } }
+        default { throw "Unexpected command lookup: $Name" }
+    }
+}
+function Invoke-TestAapt {
+    $global:buildMobileTestCommands.Add("aapt $args")
+    $global:LASTEXITCODE = 0
+    "package: name='$global:buildMobileTestPackage' versionCode='1'"
 }
 function Invoke-TestAdb {
     $global:buildMobileTestCommands.Add("adb $args")
     $global:LASTEXITCODE = 0
-    if ("$args" -match 'list packages') { 'package:com.example.track_children' }
+    if ("$args" -eq 'devices') {
+        $global:buildMobileTestDevices | ForEach-Object { "$_ device" }
+    } elseif ("$args" -match ' install -r --user 0 ') {
+        'Success'
+    } elseif ("$args" -match ' pm path --user 0 ' -and $args[-1] -eq $global:buildMobileTestInstalledPackage) {
+        "package:/data/app/$global:buildMobileTestInstalledPackage/base.apk"
+    } elseif ("$args" -match ' resolve-activity ' -and $args[-1] -eq $global:buildMobileTestInstalledPackage) {
+        "$global:buildMobileTestInstalledPackage/com.example.track_children.StartActivity"
+    } elseif ("$args" -match ' am start -W ') {
+        $global:buildMobileTestLaunchStatus
+    }
 }
 function Invoke-RestMethod {
     param($Uri, $TimeoutSec, $ErrorAction)
@@ -53,7 +75,7 @@ foreach ($url in @('http://127.0.0.1:8000/api/v1', 'https://api.example.test/api
 
 $global:buildMobileTestCommands.Clear()
 & $buildScript -NoInstall
-Assert-Check ($global:buildMobileTestCommands.Count -eq 1 -and $global:buildMobileTestCommands[0] -eq 'flutter') 'NoInstall accessed backend or device'
+Assert-Check ($global:buildMobileTestCommands.Count -eq 1 -and $global:buildMobileTestCommands[0] -match '^flutter build apk --debug ') 'NoInstall accessed backend or device'
 
 $global:buildMobileTestCommands.Clear()
 $failed = $false
@@ -61,4 +83,37 @@ try { & $buildScript -ApiBaseUrl 'invalid-url' -NoInstall }
 catch { $failed = $_.Exception.Message -match 'ApiBaseUrl must' }
 Assert-Check $failed 'Invalid URL was accepted'
 Assert-Check ($global:buildMobileTestCommands.Count -eq 0) 'Invalid URL triggered a build'
-Write-Host 'All 7 build-mobile regression checks passed.'
+
+$global:buildMobileTestCommands.Clear()
+& $buildScript -Release
+Assert-Check ([bool]($global:buildMobileTestCommands -match 'flutter .*--release .*API_BASE_URL=https://api\.trackchildren\.tech/api/v1$')) 'Release did not default to the live backend'
+Assert-Check ([bool]($global:buildMobileTestCommands -match 'aapt .*app-release\.apk$')) 'Release did not inspect the built APK'
+Assert-Check ([bool]($global:buildMobileTestCommands -match 'adb -s test-device install -r --user 0 .*app-release\.apk$')) 'Release did not install on the only connected device'
+Assert-Check ([bool]($global:buildMobileTestCommands -match 'pm path --user 0 tech\.trackchildren\.app$')) 'Release did not verify its application ID'
+Assert-Check ([bool]($global:buildMobileTestCommands -match 'am start -W --user 0 -n tech\.trackchildren\.app/')) 'Release did not open the verified app'
+Assert-Check (-not ($global:buildMobileTestCommands -match 'reverse|pm path --user 0 com\.example\.track_children$')) 'Release used local forwarding or the old application ID'
+
+$global:buildMobileTestCommands.Clear()
+$global:buildMobileTestInstalledPackage = 'com.example.track_children'
+$failed = $false
+try { & $buildScript -Release }
+catch { $failed = $_.Exception.Message -match 'Could not verify tech\.trackchildren\.app' }
+Assert-Check $failed 'Verification accepted the old app'
+Assert-Check (-not ($global:buildMobileTestCommands -match 'am start')) 'Opened an unverified app'
+
+$global:buildMobileTestCommands.Clear()
+$global:buildMobileTestInstalledPackage = $global:buildMobileTestPackage
+$global:buildMobileTestLaunchStatus = 'Error: Activity not started'
+$failed = $false
+try { & $buildScript -Release }
+catch { $failed = $_.Exception.Message -match 'Android did not confirm the app was opened' }
+Assert-Check $failed 'Launch failure was reported as success when ADB exited with code 0'
+
+$global:buildMobileTestCommands.Clear()
+$global:buildMobileTestDevices = @('test-device', 'second-device')
+$failed = $false
+try { & $buildScript -Release }
+catch { $failed = $_.Exception.Message -match 'Multiple Android devices' }
+Assert-Check $failed 'Multiple devices were accepted without a device ID'
+Assert-Check (-not ($global:buildMobileTestCommands -match '^flutter')) 'Started a build before selecting a device'
+Write-Host 'All 11 build-mobile regression checks passed.'

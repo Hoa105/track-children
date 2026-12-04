@@ -121,6 +121,18 @@ void main() {
       ),
     );
     await capture('result');
+    final skill = find.text('Câu hỏi kỹ năng số 1');
+    await tester.scrollUntilVisible(skill, 220);
+    await tester.tap(skill);
+    await capture('result-expanded');
+    await tester.tap(skill);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Hướng dẫn quan sát thêm'), 200);
+    await Scrollable.ensureVisible(
+      tester.element(find.text('Hướng dẫn quan sát thêm')),
+      alignment: .1,
+    );
+    await capture('result-support');
     await tester.scrollUntilVisible(find.text('Khuyến cáo'), 400);
     await capture('guidance');
     await tester.pumpWidget(const SizedBox());

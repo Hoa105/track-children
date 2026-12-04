@@ -42,7 +42,6 @@ class _AssessmentResultScreenState extends State<AssessmentResultScreen> {
   late AssessmentAttempt? attempt = widget.attempt;
   bool loading = false;
   bool leaving = false;
-  bool domainsExpanded = false;
   String? loadError;
 
   @override
@@ -105,38 +104,37 @@ class _AssessmentResultScreenState extends State<AssessmentResultScreen> {
                   if (widget.isDemo) const AssessmentDemoNote(),
                   const SizedBox(height: 20),
                   if (data == null)
-                    AssessmentError(
-                      message: loadError ?? 'Bài đánh giá chưa có đủ dữ liệu để hiển thị kết quả.',
-                      retry: widget.repository == null ? null : _retry,
-                    )
-                  else ...[
-                    _overview(data),
-                    if (data.contact != null || data.adviceUnavailable) ...[
-                      const SizedBox(height: 20),
-                      _recommendation(data),
-                    ],
-                    const SizedBox(height: 20),
-                    _skills(data),
-                    if (data.counts['not_yet']! > 0) ...[
-                      const SizedBox(height: 20),
-                      OutlinedButton.icon(
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                ActivitiesScreen(childId: widget.childId),
-                          ),
-                        ),
-                        icon: const Icon(Icons.extension_outlined),
-                        label: const Text('Xem hoạt động hỗ trợ'),
+                    AssessmentCard(
+                      title: 'Tổng quan',
+                      child: AssessmentError(
+                        message: loadError ?? 'Bài đánh giá chưa có đủ dữ liệu để hiển thị kết quả.',
+                        retry: widget.repository == null ? null : _retry,
                       ),
-                    ],
+                    )
+                  else
+                    _overview(data),
+                  if ((data?.counts['not_observed'] ?? 0) > 0) ...[
+                    const SizedBox(height: 20),
+                    const AssessmentCard(
+                      title: 'Hướng dẫn quan sát thêm',
+                      icon: Icons.visibility_outlined,
+                      accent: AssessmentColors.notObserved,
+                      tint: AssessmentColors.notObservedSoft,
+                      child: Text(
+                        'Với những kỹ năng chưa chắc chắn, ba mẹ có thể quan sát thêm khi bé vui chơi, giao tiếp và sinh hoạt hằng ngày hoặc trao đổi với người cùng chăm sóc bé. Khi có thêm thông tin, ba mẹ có thể thực hiện lại bài đánh giá.',
+                        style: assessmentBody,
+                      ),
+                    ),
+                  ],
+                  if (snapshot?.completed == true) ...[
+                    const SizedBox(height: 20),
+                    _activitySuggestion(data),
+                  ],
+                  if (data?.recommendation case final recommendation?) ...[
+                    const SizedBox(height: 20),
+                    _recommendation(recommendation),
                   ],
                   const SizedBox(height: 20),
-                  const Text(
-                    'Kết quả dựa trên các mốc phát triển CDC và thông tin do phụ huynh cung cấp, không thay thế sàng lọc hoặc chẩn đoán chuyên môn.',
-                    style: assessmentMuted,
-                  ),
-                  const SizedBox(height: 16),
                   if (data != null && snapshot != null) ...[
                     OutlinedButton(
                       onPressed: () => Navigator.push(
@@ -152,10 +150,8 @@ class _AssessmentResultScreenState extends State<AssessmentResultScreen> {
                     ),
                     const SizedBox(height: 8),
                   ],
-                  FilledButton(
-                    onPressed: _finish,
-                    child: const Text('Hoàn tất'),
-                  ),
+                  TextButton(onPressed: _finish, child: const Text('Hoàn tất')),
+                  _disclaimer(),
                 ],
               ),
       ),
@@ -163,99 +159,130 @@ class _AssessmentResultScreenState extends State<AssessmentResultScreen> {
   }
 
   Widget _overview(AssessmentResultData data) {
-    final sources = assessmentResultRows(data.comment['sources']);
     return AssessmentCard(
-      title: 'Tổng quan phát triển',
+      title: 'Tổng quan',
       icon: Icons.donut_small_rounded,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _AssessmentDonut(counts: data.counts, total: data.total),
-          const SizedBox(height: 16),
-          _CountLegend(data.counts),
-          const SizedBox(height: 16),
-          for (final row in assessmentResultRows(data.comment['paragraphs']))
-            if (row['id'] != 'scope' || widget.isDemo)
-              if (_commentText(row, data) case final String text)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(text, style: assessmentBody),
-                ),
-          ExpansionTile(
-            key: const PageStorageKey('assessment-result-domains'),
-            tilePadding: EdgeInsets.zero,
-            initiallyExpanded: domainsExpanded,
-            onExpansionChanged: (expanded) => domainsExpanded = expanded,
-            title: const Text(
-              'Kết quả theo từng lĩnh vực',
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final chart = _AssessmentDonut(
+                counts: data.counts,
+                total: data.total,
+              );
+              final legend = _CountLegend(data.counts);
+              final textScale = MediaQuery.textScalerOf(context).scale(14);
+              if (constraints.maxWidth < 288 || textScale > 18) {
+                return Column(
+                  children: [chart, const SizedBox(height: 16), legend],
+                );
+              }
+              return Row(
+                children: [
+                  chart,
+                  const SizedBox(width: 18),
+                  Expanded(child: legend),
+                ],
+              );
+            },
+          ),
+          if (data.allAchieved) ...[
+            const SizedBox(height: 18),
+            const Text(
+              'Ở lần đánh giá này, ba mẹ ghi nhận bé đã thực hiện được tất cả các kỹ năng trong bài đánh giá.',
               style: assessmentBody,
             ),
-            children: [
-              for (final domain in data.domains.entries)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      AssessmentDomainLabel(domain.key),
-                      const SizedBox(height: 6),
-                      _CountLegend(domain.value),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-          if (sources.isNotEmpty)
-            ExpansionTile(
-              key: const PageStorageKey('assessment-result-sources'),
-              tilePadding: EdgeInsets.zero,
-              title: const Text('Nguồn tham khảo', style: assessmentBody),
-              children: [
-                for (final source in sources)
-                  if (nonemptyText(source['url']) case final String url)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        nonemptyText(source['organization']) ?? url,
-                        style: assessmentBody,
-                      ),
-                      subtitle: Text(
-                        nonemptyText(source['title']) ?? '',
-                        style: assessmentMuted,
-                      ),
-                      trailing: const Icon(Icons.open_in_new_rounded, size: 18),
-                      onTap: () => assessmentOpenLink(context, url),
-                    ),
+          ],
+          for (final (status, title) in [
+            ('not_yet', 'Kỹ năng chưa làm được'),
+            ('not_observed', 'Kỹ năng cần quan sát thêm'),
+          ])
+            if (data.counts[status]! > 0) ...[
+              const SizedBox(height: 18),
+              const Divider(height: 1, color: AssessmentColors.cardBorder),
+              const SizedBox(height: 14),
+              Text(
+                '$title (${data.counts[status]})',
+                style: assessmentBody.copyWith(fontWeight: FontWeight.w800),
+              ),
+              for (final domain in data.skillsByDomain(status).entries) ...[
+                const SizedBox(height: 12),
+                AssessmentDomainLabel(domain.key),
+                const SizedBox(height: 4),
+                for (final skill in domain.value) _SkillTile(skill),
               ],
-            ),
+            ],
         ],
       ),
     );
   }
 
-  String? _commentText(Map<String, dynamic> row, AssessmentResultData data) {
-    // The descriptive paragraphs below use old labels in saved snapshots.
-    // Keep the backend's advice text and the original snapshots intact.
-    final unsure = data.counts['not_observed']!;
-    return switch (row['id']) {
-      'all_unobserved' => 'Tất cả kỹ năng trong bài được chọn Chưa chắc chắn. Ba mẹ có thể quan sát thêm để biết bé đã thực hiện được những kỹ năng nào.',
-      'unobserved' =>
-        'Ba mẹ ghi nhận bé đã làm được ${data.counts['achieved']} kỹ năng và chọn Chưa chắc chắn ở $unsure kỹ năng.',
-      'mixed' =>
-        'Ba mẹ ghi nhận ${data.counts['not_yet']} kỹ năng bé chưa làm được và chọn Chưa chắc chắn ở $unsure kỹ năng.',
-      'caregiver_concern' => 'Thông tin bổ sung có ghi nhận lo ngại của ba mẹ về sự phát triển của bé.',
-      'skills'
-          when widget.isDemo && unsure > 0 && data.counts['not_yet'] == 0 =>
-        'Ba mẹ đã chọn Chưa chắc chắn ở $unsure kỹ năng. Cần quan sát thêm để biết bé đã thực hiện được những kỹ năng nào.',
-      _ => nonemptyText(row['text']),
-    };
-  }
+  Widget _activitySuggestion(AssessmentResultData? data) => AssessmentCard(
+    title: 'Gợi ý nho nhỏ',
+    icon: Icons.extension_outlined,
+    featured: true,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          data?.allAchieved == true
+              ? 'Ba mẹ có thể tiếp tục cùng bé vui chơi, khám phá và trải nghiệm những hoạt động phù hợp với độ tuổi để hỗ trợ bé phát triển mỗi ngày.'
+              : 'Ba mẹ có thể tham khảo một số hoạt động phù hợp để cùng bé vui chơi, trải nghiệm và luyện tập cải thiện các kỹ năng trong sinh hoạt hằng ngày.',
+          style: assessmentBody,
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ActivitiesScreen(childId: widget.childId),
+            ),
+          ),
+          icon: const Icon(Icons.chevron_right_rounded),
+          iconAlignment: IconAlignment.end,
+          label: const Text(
+            'Xem hoạt động hỗ trợ',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ],
+    ),
+  );
 
-  Widget _recommendation(AssessmentResultData data) => AssessmentCard(
-    title: 'Khuyến cáo',
-    icon: Icons.health_and_safety_outlined,
-    accent: AssessmentColors.notYet,
-    tint: AssessmentColors.notYetSoft,
+  Widget _disclaimer() => const Padding(
+    padding: EdgeInsets.only(top: 12),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          Icons.info_outline_rounded,
+          size: 18,
+          color: AssessmentColors.textSecondary,
+        ),
+        SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            'Kết quả đánh giá dựa trên các mốc phát triển của CDC và thông tin do ba mẹ cung cấp, mang tính tham khảo, không thay thế việc sàng lọc phát triển hoặc chẩn đoán của người có chuyên môn.',
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.5,
+              color: AssessmentColors.textSecondary,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _recommendation(AssessmentRecommendation data) => AssessmentCard(
+    title: data.title,
+    icon: Icons.info_outline_rounded,
+    accent: data.professionalAdvice != null
+        ? AssessmentColors.notYet
+        : AssessmentColors.notObserved,
+    tint: data.professionalAdvice != null
+        ? AssessmentColors.notYetSoft
+        : AssessmentColors.notObservedSoft,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -264,128 +291,82 @@ class _AssessmentResultScreenState extends State<AssessmentResultScreen> {
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(reason, style: assessmentBody),
           ),
-        Text(
-          data.contact ??
-              'Chưa đủ thông tin để hiển thị khuyến cáo cho bài đánh giá này.',
-          style: assessmentBody,
-        ),
+        if (data.professionalAdvice case final String advice)
+          Text(advice, style: assessmentBody),
+        if (data.observationAdvice case final String advice) ...[
+          if (data.professionalAdvice != null) const SizedBox(height: 8),
+          Text(advice, style: assessmentBody),
+        ],
         if (data.preparation.isNotEmpty) ...[
           const SizedBox(height: 8),
-          const Text(
-            'Thông tin ba mẹ có thể chuẩn bị khi trao đổi',
-            style: assessmentMuted,
-          ),
+          if (data.preparationTitle case final String title)
+            Text(title, style: assessmentMuted),
           for (final item in data.preparation)
             Text('• $item', style: assessmentBody),
         ],
       ],
     ),
   );
-
-  Widget _skills(AssessmentResultData data) => AssessmentCard(
-    title: 'Các kỹ năng cần chú ý',
-    icon: Icons.visibility_outlined,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (data.skills.isEmpty)
-          const Text(
-            'Không có kỹ năng cần chú ý dựa trên câu trả lời trong bài đánh giá này.',
-            style: assessmentBody,
-          ),
-        for (final status in ['not_yet', 'not_observed'])
-          if (data.counts[status]! > 0) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                '${status == 'not_yet' ? assessmentAnswers[status] : 'Cần quan sát thêm'} (${data.counts[status]})',
-                style: assessmentBody.copyWith(fontWeight: FontWeight.w800),
-              ),
-            ),
-            for (final skill in data.skills)
-              if (skill.status == status)
-                _SkillTile(question: skill.question, note: skill.note),
-            if (status == 'not_observed') ...[
-              Text(
-                data.observation ?? 'Ba mẹ có thể tạo cơ hội để bé thử các kỹ năng này trong sinh hoạt hằng ngày.',
-                style: assessmentBody,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Nếu bé vẫn chưa thực hiện được hoặc ba mẹ còn lo ngại, hãy trao đổi với bác sĩ.',
-                style: assessmentBody,
-              ),
-              if (data.observationTiming != null || data.contact != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  data.observationTiming ?? 'Ba mẹ có thể tiếp tục quan sát trong khi sắp xếp trao đổi với bác sĩ.',
-                  style: assessmentBody,
-                ),
-              ],
-            ],
-          ],
-      ],
-    ),
-  );
 }
 
 class _SkillTile extends StatelessWidget {
-  const _SkillTile({required this.question, required this.note});
-  final Map<String, dynamic> question, note;
+  const _SkillTile(this.skill);
+  final AssessmentResultSkill skill;
 
   @override
   Widget build(BuildContext context) {
-    final rawPayload = question['payload'];
-    final payload = rawPayload is Map<String, dynamic>
-        ? rawPayload
-        : <String, dynamic>{};
-    final name =
-        nonemptyText(note['skill_name']) ??
-        nonemptyText(payload['skill_name']) ??
+    final (question: question, note: note, status: status) = skill;
+    final raw = question['payload'];
+    final payload = raw is Map<String, dynamic> ? raw : <String, dynamic>{};
+    final milestone =
         nonemptyText(payload['question_vi']) ??
         nonemptyText(payload['prompt']) ??
+        nonemptyText(note['skill_name']) ??
+        nonemptyText(payload['skill_name']) ??
         'Kỹ năng';
-    final guide =
-        nonemptyText(note['how_to_observe']) ??
-        nonemptyText(payload['instruction_vi']) ??
-        nonemptyText(payload['observation_guide']);
+    final details = {
+      for (final value in [
+        payload['description_vi'],
+        note['comment'] ?? payload['${status}_comment'],
+        payload['instruction_vi'],
+        note['how_to_observe'],
+        payload['observation_guide'],
+        payload['explanation_vi'],
+        payload['example_vi'],
+      ])
+        if (nonemptyText(value) case final String text)
+          if (text != milestone) text,
+    };
     final safety =
         nonemptyText(note['safety_note']) ??
         nonemptyText(payload['safety_note']);
-    final title = Text(name, style: assessmentBody);
-    final domain = AssessmentDomainLabel(question['domain'] as String?);
-    final media = payload['media'];
-    if (guide == null &&
-        safety == null &&
-        (media == null || (media is List && media.isEmpty))) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [title, const SizedBox(height: 4), domain],
-        ),
-      );
-    }
+    final media = assessmentMedia(payload);
     return ExpansionTile(
       key: PageStorageKey('assessment-result-skill-${question['code']}'),
       tilePadding: EdgeInsets.zero,
-      title: title,
-      subtitle: Align(alignment: Alignment.centerLeft, child: domain),
+      childrenPadding: const EdgeInsets.only(bottom: 12),
+      shape: const Border(),
+      collapsedShape: const Border(),
+      title: Text(milestone, style: assessmentBody),
       expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (guide != null) Text(guide, style: assessmentBody),
-        if (safety != null) Text(safety, style: assessmentMuted),
-        ...assessmentMedia(payload),
-        const SizedBox(height: 8),
+        for (final text in details)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(text, style: assessmentBody),
+          ),
+        if (safety != null && !details.contains(safety))
+          Text(safety, style: assessmentMuted),
+        ...media,
       ],
     );
   }
 }
 
 const _countColors = {
-  'achieved': AssessmentColors.achieved,
-  'not_yet': AssessmentColors.notYet,
-  'not_observed': AssessmentColors.notObserved,
+  'achieved': Color(0xFF88B572),
+  'not_yet': Color(0xFFDDB164),
+  'not_observed': Color(0xFF859DA9),
 };
 
 class _CountLegend extends StatelessWidget {
@@ -393,23 +374,30 @@ class _CountLegend extends StatelessWidget {
   final Map<String, int> counts;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 16,
-    runSpacing: 6,
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       for (final entry in assessmentAnswers.entries)
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.circle, size: 10, color: _countColors[entry.key]),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                '${entry.value} · ${counts[entry.key]}',
-                style: assessmentBody,
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Row(
+            children: [
+              ExcludeSemantics(
+                child: Icon(
+                  Icons.circle,
+                  size: 9,
+                  color: _countColors[entry.key],
+                ),
               ),
-            ),
-          ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${entry.value} (${counts[entry.key]})',
+                  style: assessmentBody.copyWith(fontSize: 14),
+                ),
+              ),
+            ],
+          ),
         ),
     ],
   );
@@ -422,19 +410,17 @@ class _AssessmentDonut extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final achieved = counts['achieved'];
-    final label = assessmentAnswers['achieved']!;
     return Semantics(
       image: true,
-      label: '$label $achieved trên $total kỹ năng',
+      label: 'Tổng số kỹ năng trong bài đánh giá: $total',
       child: ExcludeSemantics(
         child: Center(
           child: SizedBox.square(
-            dimension: 176,
+            dimension: 132,
             child: CustomPaint(
               painter: _DonutPainter(counts, total),
               child: Padding(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.all(18),
                 child: Center(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -442,15 +428,16 @@ class _AssessmentDonut extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          '$achieved / $total',
+                          '$total',
                           textAlign: TextAlign.center,
                           style: assessmentBody.copyWith(
-                            fontSize: 20,
+                            fontSize: 28,
+                            height: 1.1,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        Text(
-                          label,
+                        const Text(
+                          'Kỹ năng',
                           textAlign: TextAlign.center,
                           style: assessmentMuted,
                         ),
@@ -492,9 +479,11 @@ class _DonutPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DonutPainter oldDelegate) => counts.entries.any(
-    (entry) => oldDelegate.counts[entry.key] != entry.value,
-  );
+  bool shouldRepaint(_DonutPainter oldDelegate) =>
+      total != oldDelegate.total ||
+      counts.entries.any(
+        (entry) => oldDelegate.counts[entry.key] != entry.value,
+      );
 }
 
 class AssessmentAnswersScreen extends StatelessWidget {

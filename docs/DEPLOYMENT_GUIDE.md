@@ -173,7 +173,15 @@ Mở trình duyệt hoặc điện thoại (dùng 4G) truy cập vào:
 .\scripts\build-mobile.ps1 -ApiBaseUrl https://api.trackchildren.tech/api/v1 -NoInstall
 ```
 
-* **Vị trí file APK sau khi build:**
+Khi cần build và cài bản release kết nối backend live qua USB, chạy:
+
+```powershell
+.\scripts\build-mobile.ps1 -Release
+```
+
+Script tự chọn thiết bị ADB duy nhất đang kết nối, cài bản vừa build và mở đúng ứng dụng. Khi kết nối nhiều thiết bị, thêm `-DeviceId <serial>`.
+
+* **Vị trí file APK debug sau khi build:**
   📂 `mobile/build/app/outputs/flutter-apk/app-debug.apk`
 
 Chỉ cần copy file `app-debug.apk` này gửi qua Zalo/Drive là cài đặt được lên mọi điện thoại Android và tự động kết nối vào server live `https://api.trackchildren.tech`.

@@ -9,17 +9,17 @@ export function Availability({row}) {
   const [label,tone]=QUESTION_SET_STATES[questionSetState(row)];
   return <Badge tone={tone}>{label}</Badge>;
  }
- if(['skill','advice'].includes(row.kind)) {
+ if(row.kind === 'skill') {
   const [label,tone]=QUESTION_STATES[questionState(row)];
   return <Badge tone={tone}>{label}</Badge>;
  }
  return <Badge tone={row.deletedAt?'gray':row.isActive?'green':'gray'}>{row.deletedAt?'Đã xóa':row.isActive?'Hiển thị':'Đã ẩn'}</Badge>;
 }
-export function QuestionActions({admin,item,onChanged,onError,disabled=false,buttons=false,allowDelete=true}) {
+export function QuestionActions({admin,item,onChanged,onError,disabled=false,buttons=false}) {
  const [busy,setBusy]=useState(false);
  async function perform(action) {
   const label=action==='delete'?'Xóa':action==='restore'?'Khôi phục':action==='publish'?'Xuất bản':'Ẩn';
-  if(!window.confirm(`${label} ${item.kind==='advice'?'mẫu lời khuyên':`câu hỏi ${item.orderIndex??item.stableCode}`}? Bài và kết quả đã lưu không thay đổi.`))return;
+  if(!window.confirm(`${label} câu hỏi ${item.orderIndex??item.stableCode}? Bài và kết quả đã lưu không thay đổi.`))return;
   setBusy(true);
   try {
    if(action==='publish')await api.releaseContent(admin,item.id,item.currentRevision);
@@ -31,7 +31,7 @@ export function QuestionActions({admin,item,onChanged,onError,disabled=false,but
   {item.deletedAt?<button className={buttons?"button secondary":"link-button"} disabled={busy||disabled} onClick={()=>perform('restore')}>Khôi phục</button>:<>
    <button className={buttons ? `button ${questionState(item)==='published'?'secondary':'primary'}` : `link-button ${questionState(item)==='published'?'danger':''}`} disabled={busy||disabled} onClick={()=>perform(questionState(item)==='published'?'hide':'publish')}>{questionState(item)==='published'?'Ẩn':buttons?'Xuất bản':'xuất bản'}</button>
    {questionState(item)==='published'&&item.currentRevision!==item.publishedRevision&&<button className={buttons?'button primary':'link-button'} disabled={busy||disabled} onClick={()=>perform('publish')}>{buttons?'Xuất bản bản nháp':'xuất bản nháp'}</button>}
-   <>{allowDelete&&<button className={buttons?"button secondary danger":"link-button danger"} disabled={busy||disabled} onClick={()=>perform('delete')}>Xóa</button>}</>
+   <button className={buttons?"button secondary danger":"link-button danger"} disabled={busy||disabled} onClick={()=>perform('delete')}>Xóa</button>
   </>}
  </div>;
 }
@@ -60,7 +60,7 @@ export function LifecycleButtons({admin,row,type,reload,onError,noun,disabled=fa
   </>}
  </div>;
 }
-export function TransferTools({ admin, setId, kind = 'skill', filteredSetIds, onChanged }) {
+export function TransferTools({ admin, filteredSetIds, onChanged }) {
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -71,8 +71,8 @@ export function TransferTools({ admin, setId, kind = 'skill', filteredSetIds, on
   const [fileName, setFileName] = useState('');
   const [notice, setNotice] = useState('');
   const input = useRef(null);
-  const subject = kind === 'advice' ? 'mẫu lời khuyên' : 'bộ câu hỏi';
-  const frame = { className: 'assessment-transfer-dialog', eyebrow: kind === 'advice' ? 'MẪU LỜI KHUYÊN PHÁT TRIỂN' : 'BỘ CÂU HỎI' };
+  const subject = 'bộ câu hỏi';
+  const frame = { className: 'assessment-transfer-dialog', eyebrow: 'BỘ CÂU HỎI' };
 
   async function run(action) {
     setBusy(true); setError(''); setNotice('');
@@ -88,15 +88,18 @@ export function TransferTools({ admin, setId, kind = 'skill', filteredSetIds, on
     if (selected.size > 5 * 1024 * 1024) { setError('Tệp tối đa 5 MB'); return; }
     await run(async () => {
       const rows = parseImport(await selected.text(), selected.name);
+      if (Array.isArray(rows) && rows.some(row => row?.kind !== 'skill')) {
+        throw new Error('Tệp nhập chỉ hỗ trợ dữ liệu bộ câu hỏi.');
+      }
       const next = await api.importPreview(admin, rows);
       setDialog(''); setPreview(next);
     });
   }
   async function exportFile() {
     await run(async () => {
-      const rows = await api.exported(admin, setId, kind, scope === 'filtered' ? filteredSetIds : undefined);
+      const rows = await api.exported(admin, undefined, 'skill', scope === 'filtered' ? filteredSetIds : undefined);
       if (!rows.length) throw new Error('Không có nội dung trong phạm vi đã chọn');
-      download(rows, format, kind === 'advice' ? 'loi-khuyen-phat-trien' : 'bo-cau-hoi'); setDialog('');
+      download(rows, format, 'bo-cau-hoi'); setDialog('');
     });
   }
 
@@ -109,7 +112,7 @@ export function TransferTools({ admin, setId, kind = 'skill', filteredSetIds, on
     {!dialog && !preview && <ErrorBox message={error} />}
 
     {dialog === 'template' && <Modal {...frame} title="Tải mẫu nhập" onClose={cancel} footer={<>{cancelButton}<button className="button primary" disabled={busy} onClick={() => run(async () => {
-      download(await api.importTemplate(admin, kind), templateFormat, `mau-nhap-${kind === 'advice' ? 'loi-khuyen' : 'bo-cau-hoi'}`);
+      download(await api.importTemplate(admin), templateFormat, 'mau-nhap-bo-cau-hoi');
       setNotice(`Đã tải mẫu ${templateFormat.toUpperCase()}.`);
     })}><Icon name="download" size={15} />{busy ? 'Đang tải…' : 'Tải mẫu'}</button></>}>
       <p className="transfer-description">Chọn định dạng mẫu để biên soạn nội dung theo đúng cấu trúc nhập.</p>
@@ -132,7 +135,10 @@ export function TransferTools({ admin, setId, kind = 'skill', filteredSetIds, on
         <button className="button primary" disabled={busy} onClick={() => input.current.click()}>{busy ? 'Đang kiểm tra…' : 'Chọn tệp CSV / JSON'}</button>
       </div>
       <div className="transfer-info"><Icon name="shield" size={17} /><p>Chỉ nhập bản nháp. Nội dung đang xuất bản trên app được giữ nguyên.</p></div>
-      {kind === 'skill' && <details className="transfer-help"><summary>Dữ liệu CDC có sẵn</summary><p>159 kỹ năng và 6 mẫu lời khuyên từ tài liệu dự án.</p><button className="link-button" disabled={busy} onClick={() => run(async () => { const next = await api.seedPreview(admin); setDialog(''); setPreview(next); })}>Xem trước dữ liệu CDC</button></details>}
+      <details className="transfer-help"><summary>Dữ liệu CDC có sẵn</summary><p>159 kỹ năng từ tài liệu dự án.</p><button className="link-button" disabled={busy} onClick={() => run(async () => {
+        const next = await api.seedPreview(admin);
+        setDialog(''); setPreview(next);
+      })}>Xem trước dữ liệu CDC</button></details>
     </Modal>}
 
     {dialog === 'export' && <Modal {...frame} title={`Xuất ${subject}`} onClose={cancel} footer={<>{cancelButton}<button className="button primary" disabled={busy || scope === 'filtered' && filteredSetIds?.length === 0} onClick={exportFile}><Icon name="download" size={15} />{busy ? 'Đang xuất…' : 'Tải tệp xuất'}</button></>}>

@@ -1,4 +1,4 @@
-"""Apply assessment migrations 021-022 and optionally import supplied CDC drafts. Never publish."""
+"""Apply assessment migrations and optionally import supplied CDC drafts."""
 import argparse
 from pathlib import Path
 import sys
@@ -15,6 +15,7 @@ args=parser.parse_args()
 versions=(
  ('021_assessment_schema','021_assessment_schema.sql'),
  ('022_assessment_sample_data','022_assessment_sample_data.sql'),
+ ('029_assessment_recommendation','029_assessment_recommendation.sql'),
 )
 db=psycopg2.connect(settings.database_url,cursor_factory=RealDictCursor)
 with db:
@@ -29,7 +30,7 @@ with db:
    text=text.replace('BEGIN;','').replace('COMMIT;','')
    cur.execute(text)
    cur.execute('INSERT INTO public.schema_migrations(version) VALUES (%s)',(version,))
-print('Migrations 021-022 applied or already present.')
+print('Assessment migrations applied or already present.')
 if args.seed:
  preview=transfer.preview(db,transfer.bundled())
  if preview['errors']:

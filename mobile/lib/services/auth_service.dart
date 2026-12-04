@@ -50,6 +50,8 @@ class AuthException implements Exception {
     'PASSWORD_POLICY_UNAVAILABLE' =>
       'Dịch vụ bảo mật chưa sẵn sàng. Vui lòng thử lại sau.',
     'CURRENT_PASSWORD_INVALID' => 'Mật khẩu hiện tại không chính xác.',
+    'PASSWORD_CHANGED_LOGIN_REQUIRED' =>
+      'Đã đổi mật khẩu. Vui lòng đăng nhập lại bằng mật khẩu mới.',
     'ACCOUNT_ALREADY_CREATED' => 'Tài khoản đã được tạo. Vui lòng đăng nhập.',
     'VERIFIED_IDENTIFIER_REQUIRED' =>
       'Hãy xác minh email hoặc số điện thoại trước khi tiếp tục.',
@@ -423,8 +425,23 @@ class AuthService {
     await _accept(result, true);
   }
 
-  Future<Map<String, dynamic>> accountSecurity() =>
-      _request('/auth/v2/security', authorized: true);
+  Future<Map<String, dynamic>> accountSecurity({
+    bool allowLegacy = false,
+  }) async {
+    try {
+      return await _request('/auth/v2/security', authorized: true);
+    } on AuthException catch (error) {
+      if (!_securityV2Unavailable(error)) rethrow;
+      if (!allowLegacy) throw AuthException('AUTH_V2_UNAVAILABLE', {});
+      return {
+        ...await _request('/auth/me', authorized: true),
+        'legacySecurity': true,
+      };
+    }
+  }
+
+  bool _securityV2Unavailable(AuthException error) =>
+      error.code == 'HTTP_404' || error.code == 'AUTH_V2_UNAVAILABLE';
 
   Future<Map<String, dynamic>> providerProof(String provider) async {
     final challenge = provider == 'apple'
@@ -912,16 +929,47 @@ class AuthService {
       _setDemoUser();
       return;
     }
-    final result = await _request(
-      '/auth/v2/password/change',
-      body: {
-        'currentPassword': currentPassword,
-        'newPassword': newPassword,
-        'confirmPassword': newPassword,
-        'device': await device(),
-      },
-      authorized: true,
-    );
+    final passwords = {
+      'currentPassword': currentPassword,
+      'newPassword': newPassword,
+    };
+    final Map<String, dynamic> result;
+    try {
+      result = await _request(
+        '/auth/v2/password/change',
+        body: {
+          ...passwords,
+          'confirmPassword': newPassword,
+          'device': await device(),
+        },
+        authorized: true,
+      );
+    } on AuthException catch (error) {
+      if (!_securityV2Unavailable(error)) rethrow;
+      final profile = await _request('/auth/me', authorized: true);
+      final email = profile['email'] as String?;
+      final account = email != null && email.isNotEmpty
+          ? email
+          : profile['phone'] as String?;
+      final remember = _remember;
+      await _request(
+        '/auth/change-password',
+        body: passwords,
+        authorized: true,
+      );
+      // The legacy endpoint revokes the current session and returns 204.
+      await clear();
+      if (account == null || account.isEmpty) {
+        throw AuthException('PASSWORD_CHANGED_LOGIN_REQUIRED', {});
+      }
+      try {
+        await login(account, newPassword, remember: remember);
+      } on AuthException catch (error) {
+        if (error.code == 'SESSION_CHANGED') rethrow;
+        throw AuthException('PASSWORD_CHANGED_LOGIN_REQUIRED', {});
+      }
+      return;
+    }
     // The server replaced this session. Ignore responses from its predecessor,
     // including a refresh that failed after password change committed.
     _generation++;

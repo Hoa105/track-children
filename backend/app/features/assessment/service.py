@@ -6,7 +6,6 @@ from uuid import uuid4
 from . import content
 from .rule_engine import AGE_MONTHS
 from .rule_engine import add_calendar_months, evaluate
-from .advice_resolver import resolve_advice, VERSION
 from .result_presenter import build_result_view_model
 
 
@@ -132,23 +131,14 @@ def complete(conn,child,attempt_id,version,offset=420):
         if row['update_version']!=version:content.fail('Bài đã thay đổi. Tải lại trước khi hoàn thành',409)
         attempt=_serialize(cur,row,row['age_months']);questions=attempt['questions']
         if len(attempt['answers'])!=len(questions) or not row['regression_response'] or not row['caregiver_concern']:content.fail('Trả lời đủ các kỹ năng và hai câu hỏi bổ sung trước khi xem kết quả')
-        cur.execute("SELECT * FROM assessment.content_items WHERE kind='advice' AND is_active AND deleted_at IS NULL AND published_revision IS NOT NULL ORDER BY id FOR SHARE")
-        advice=cur.fetchall()
-        if len(advice)!=6 or {x['stable_code'] for x in advice}!=set(content.VARIANTS):content.fail('Nội dung hướng dẫn chưa sẵn sàng. Bài đã lưu, vui lòng thử lại sau',503)
-        advice_rows=[]
-        for item in advice:
-            if content.blockers(cur,item,item['published_revision']):content.fail('Nội dung hướng dẫn chưa sẵn sàng',503)
-            payload=content.one(cur,'SELECT payload FROM assessment.content_revisions WHERE content_item_id=%s AND revision=%s',(item['id'],item['published_revision']))['payload']
-            advice_rows.append({**payload,'content_version':VERSION})
         fingerprint=hashlib.sha256(json.dumps([(str(q['id']),q['revision']) for q in questions]).encode()).hexdigest()
         # The reference calculation is deterministic. The app adapter above enforces
         # actual published pointers, not the removed editorial approval workflow.
         engine=evaluate(expected_question_ids=[q['code'] for q in questions],answers=attempt['answers'],regression=row['regression_response'],caregiver_concern=row['caregiver_concern'],question_set_age_months=row['age_months'],question_set_version=fingerprint,domain_by_question={q['code']:q['domain'] for q in questions})
-        resolved=resolve_advice(step1_result=engine,regression=row['regression_response'],caregiver_concern=row['caregiver_concern'],advice_rows=advice_rows)
         mapped={q['code']:{**q['payload'],'app_domain':q['domain'],'age_months':row['age_months']} for q in questions}
-        view=build_result_view_model(step1_result=engine,step3_advice=resolved,skills_by_id=mapped)
-        view.pop('preview_diagnostics',None);view['release_status']='published'
+        view=build_result_view_model(step1_result=engine,regression=row['regression_response'],concern=row['caregiver_concern'],skills_by_id=mapped)
+        view['release_status']='published'
         view['question_snapshot']=json.loads(json.dumps(questions,default=str))
-        cur.execute('INSERT INTO assessment.assessment_results(assessment_id,rules_version,question_set_version,skill_content_versions,advice_content_versions,engine_snapshot,view_snapshot,snapshot_schema_version,idempotency_key) VALUES (%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s,%s)',(attempt_id,engine['rules_version'],fingerprint,json.dumps({q['code']:q['revision'] for q in questions}),json.dumps({x['stable_code']:x['published_revision'] for x in advice}),json.dumps(engine),json.dumps(view),view['schema_version'],str(attempt_id)))
+        cur.execute('INSERT INTO assessment.assessment_results(assessment_id,rules_version,question_set_version,skill_content_versions,engine_snapshot,view_snapshot,snapshot_schema_version,idempotency_key) VALUES (%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s,%s)',(attempt_id,engine['rules_version'],fingerprint,json.dumps({q['code']:q['revision'] for q in questions}),json.dumps(engine),json.dumps(view),view['schema_version'],str(attempt_id)))
         cur.execute("UPDATE assessment.assessments SET status='completed',completed_at=now(),update_version=update_version+1 WHERE id=%s",(attempt_id,))
         return _serialize(cur,_attempt(cur,child['id'],attempt_id),row['age_months'])

@@ -6,7 +6,7 @@ import json
 import re
 from uuid import UUID
 from psycopg2 import errors
-from ..content import (AGES, DOMAINS, VARIANTS, fail, one, lock_set,
+from ..content import (AGES, DOMAINS, fail, one, lock_set,
                        validate_media, _validate_payload, blockers)
 
 
@@ -84,7 +84,7 @@ def update_question_set(conn,actor,set_id,body):
     return get_question_set(conn,set_id)
 
 def list_content(conn,question_set_id=None,kind=None,active_only=False):
-    clauses=[]; params=[]
+    clauses=["ci.kind='skill'"]; params=[]
     if question_set_id: clauses.append('ci.question_set_id=%s'); params.append(question_set_id)
     if kind: clauses.append('ci.kind=%s'); params.append(kind)
     if active_only: clauses.append('ci.is_active AND ci.deleted_at IS NULL')
@@ -129,15 +129,11 @@ def create_content_revision(conn,actor,item_id,body):
             if item['deleted_at']: fail('Khôi phục nội dung trước khi sửa',409)
             parent=editable_parent(cur,item)
             if item['current_revision']!=body.expected_revision: fail('Nội dung đã thay đổi. Tải lại trước khi lưu',409)
-            if item['kind']=='advice' and body.app_domain is not None: fail('Mẫu lời khuyên không gắn lĩnh vực')
             if item['published_revision'] and body.app_domain is not None and body.app_domain!=item['app_domain']:
                 fail('Không đổi lĩnh vực câu đã công bố. Tạo câu mới để giữ đúng lịch sử',409)
             if item['stable_code'].startswith('BLK-'):
                 body.payload['source_name']='app_authored'
-            _validate_payload(body.payload,item['kind'],item['stable_code'])
-            if item['kind']=='advice':
-                old=one(cur,'SELECT payload FROM assessment.content_revisions WHERE content_item_id=%s AND revision=%s',(item_id,item['current_revision']))['payload']
-                if body.payload.get('action_kind')!=old.get('action_kind'): fail('Không được thay đổi hành động hệ thống của mẫu lời khuyên')
+            _validate_payload(body.payload)
             old_content=one(cur,'SELECT payload,source_refs,locale FROM assessment.content_revisions WHERE content_item_id=%s AND revision=%s',(item_id,item['current_revision']))
             revision=item['current_revision']+1
             cur.execute('INSERT INTO assessment.content_revisions(content_item_id,revision,locale,payload,source_refs,created_by) VALUES (%s,%s,%s,%s::jsonb,%s::jsonb,%s)',(item_id,revision,parent['locale'] if parent else old_content['locale'],json.dumps(body.payload),json.dumps(body.source_refs),actor_id(actor)))
@@ -249,11 +245,6 @@ def lifecycle(conn,actor,entity,entity_id,action,active=None):
                     if not children: fail('Bật ít nhất một câu đã công bố trước khi bật bộ',409)
                     for child in children:
                         if not child['published_revision'] or blockers(cur,child,child['published_revision']): fail('Có câu chưa đủ điều kiện sử dụng',409)
-                    cur.execute("SELECT * FROM assessment.content_items WHERE kind='advice' AND deleted_at IS NULL AND is_active")
-                    advice=cur.fetchall()
-                    if {a['stable_code'] for a in advice}!=set(VARIANTS): fail('Cần đủ 6 mẫu lời khuyên đã công bố và bật sử dụng',409)
-                    for a in advice:
-                        if not a['published_revision'] or blockers(cur,a,a['published_revision']): fail('Mẫu lời khuyên chưa đủ điều kiện sử dụng',409)
                 elif not item['published_revision'] or blockers(cur,item,item['published_revision']): fail('Công bố nội dung hợp lệ trước khi bật sử dụng',409)
             cur.execute(f'UPDATE assessment.{table} SET is_active=%s,updated_at=now() WHERE id=%s',(active,entity_id))
         elif action=='delete':
@@ -306,13 +297,6 @@ def release_question_set(conn,actor,set_id):
     with conn,conn.cursor() as cur:
         qs=lock_set(cur,set_id)
         if qs['deleted_at']: fail('Khôi phục bộ trước khi xuất bản',409)
-        cur.execute("SELECT * FROM assessment.content_items WHERE kind='advice' AND deleted_at IS NULL AND is_active ORDER BY id FOR SHARE")
-        advice=cur.fetchall()
-        if {item['stable_code'] for item in advice}!=set(VARIANTS):
-            fail('Hoàn tất và hiển thị đủ 6 mẫu lời khuyên trước khi xuất bản bộ',409)
-        for item in advice:
-            if not item['published_revision'] or blockers(cur,item,item['published_revision']):
-                fail('Có mẫu lời khuyên chưa đủ điều kiện xuất bản',409)
         cur.execute('SELECT id FROM assessment.content_items WHERE question_set_id=%s AND deleted_at IS NULL AND published_revision IS NULL ORDER BY id FOR UPDATE',(set_id,))
         newly_published=[row['id'] for row in cur.fetchall()]
         _publish_question_set(cur,actor,set_id)

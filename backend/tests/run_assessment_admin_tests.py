@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 import psycopg2
 from psycopg2 import sql
@@ -21,11 +22,13 @@ try:
     CREATE TABLE account.users(id uuid PRIMARY KEY);
     CREATE TABLE admin.admin_audit_logs(id bigserial PRIMARY KEY,admin_user_id uuid REFERENCES admin.admin_users(id),
      action text,entity_type text,entity_id text,before_data jsonb,after_data jsonb,created_at timestamptz DEFAULT now());''')
-   for prefix in ('021_',):
+   for prefix in ('021_','029_'):
     cur.execute(next((root/'backend/migrations').glob(prefix+'*.sql')).read_text(encoding='utf-8-sig'))
- env={**os.environ,'ASSESSMENT_TEST_DATABASE_URL':base+name}
+ env={**os.environ,'ASSESSMENT_TEST_DATABASE_URL':base+name,'PYTHONPATH':os.pathsep.join([str(root/'backend'),str(root)])}
  tests=sys.argv[1:] or ['backend/tests/test_assessment_admin.py','backend/tests/test_assessment_mobile.py','backend/tests/test_assessment_live_http.py','backend/tests/test_assessment_openapi.py']
- result=subprocess.run([sys.executable,'-m','pytest',*tests,'-q','-p','no:cacheprovider'],cwd=root,env=env)
+ tests=[str(root/path) if path.startswith('backend/tests/') else path for path in tests]
+ with TemporaryDirectory() as directory:
+  result=subprocess.run([sys.executable,'-m','pytest',*tests,'-q','-p','no:cacheprovider'],cwd=directory,env=env)
  sys.exit(result.returncode)
 finally:
  with admin.cursor() as cur:

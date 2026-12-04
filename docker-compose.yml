@@ -221,6 +221,7 @@ services:
     environment:
       BACKEND_URL: http://backend:8000
       AI_SERVICE_URL: http://ai-service:8001
+      __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: ${__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS:-}
 
 volumes:
   auth_runtime:

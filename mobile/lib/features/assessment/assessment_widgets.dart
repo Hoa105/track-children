@@ -898,8 +898,10 @@ List<Widget> assessmentMedia(Map<String, dynamic> payload) {
       ? [raw]
       : [];
   return [
-    for (final (index, value) in entries.indexed)
-      if (value['type'] == 'image')
+    for (final (index, value) in entries.whereType<Map>().indexed)
+      if (value['type'] == 'image' &&
+          value['url'] is String &&
+          (value['url'] as String).trim().isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 16),
           child: ClipRRect(
@@ -925,7 +927,8 @@ List<Widget> assessmentMedia(Map<String, dynamic> payload) {
             ),
           ),
         )
-      else if (value['type'] == 'youtube')
+      else if (value['type'] == 'youtube' &&
+          RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch('${value['youtube_id']}'))
         Padding(
           padding: const EdgeInsets.only(top: 16),
           child: AssessmentVideoFrame(

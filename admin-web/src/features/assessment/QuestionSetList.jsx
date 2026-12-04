@@ -5,6 +5,7 @@ import { Badge, DataTable, Panel, stopRowClick } from '../../shared/ui.jsx';
 import { AGES, questionSetState, QUESTION_SET_STATES } from './model.js';
 import { ErrorBox, Modal, TransferTools } from './components.jsx';
 import * as api from './assessmentApi.js';
+import AssessmentPreview from './AssessmentPreview.jsx';
 import QuestionSetEditModal from './QuestionSetEditModal.jsx';
 
 export default function QuestionSetList({ onNotify }) {
@@ -15,6 +16,7 @@ export default function QuestionSetList({ onNotify }) {
   const [status, setStatus] = useState('all');
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [preview, setPreview] = useState(false);
   const [pending, setPending] = useState(null);
   async function load() {
     try { setRows(await api.listQuestionSets(admin)); setError(''); }
@@ -51,7 +53,7 @@ export default function QuestionSetList({ onNotify }) {
       <label className="question-set-age-filter">Mốc tuổi<select aria-label="Lọc mốc tuổi" value={age} onChange={event => setAge(event.target.value)}><option value="">Tất cả</option>{AGES.map(months => <option key={months} value={months}>{months} tháng</option>)}</select></label>
       <label className="question-set-age-filter">Trạng thái<select aria-label="Lọc trạng thái bộ" value={status} onChange={event => setStatus(event.target.value)}><option value="all">Tất cả</option><option value="hidden">Ẩn</option><option value="published">Xuất bản</option><option value="deleted">Đã xóa</option><option value="draft">Nháp</option></select></label>
     </div></div>
-    <Panel className="question-set-table" title="Danh sách bộ câu hỏi" subtitle={rows === null ? 'Đang tải…' : `${shown.length} bộ`} action={<div className="question-set-header-actions"><TransferTools admin={admin} kind="skill" filteredSetIds={shown.filter(row => !row.deletedAt).map(row => row.id)} onChanged={load} /><button className="button primary" onClick={() => setCreating(true)}>Thêm bộ</button></div>}>
+    <Panel className="question-set-table" title="Danh sách bộ câu hỏi" subtitle={rows === null ? 'Đang tải…' : `${shown.length} bộ`} action={<div className="question-set-header-actions"><button className="button secondary" onClick={() => setPreview(true)}>Thử kết quả đánh giá</button><TransferTools admin={admin} filteredSetIds={shown.filter(row => !row.deletedAt).map(row => row.id)} onChanged={load} /><button className="button primary" onClick={() => setCreating(true)}>Thêm bộ</button></div>}>
       <DataTable rows={shown} rowKey="id" paginate empty={rows === null ? error ? 'Không tải được danh sách' : 'Đang tải…' : 'Không có bộ phù hợp bộ lọc'} onRowClick={open} columns={[
         { key: 'name', label: 'BỘ CÂU HỎI', render: row => <div className="stack"><button className="link-button question-set-name" onClick={event => { event.stopPropagation(); open(row); }} aria-label={`Mở bộ ${row.ageMonths} tháng`}>{row.ageMonths} tháng</button><small>{row.sourceName || 'Chưa có nguồn nội dung'}</small></div> },
         { key: 'version', label: 'PHIÊN BẢN', render: row => row.version },
@@ -66,6 +68,7 @@ export default function QuestionSetList({ onNotify }) {
       ]} />
       {error && rows === null && <button className="button secondary" onClick={load}>Tải lại</button>}
     </Panel>
+    {preview && <AssessmentPreview admin={admin} onClose={() => setPreview(false)} />}
     {creating && <CreateSet existing={rows || []} onClose={() => setCreating(false)} onSave={async body => { const row = await api.createQuestionSet(admin, body); setCreating(false); onNotify?.('Đã tạo bộ nháp. Thêm câu hỏi trong trang chi tiết.'); open(row); }} />}
     {editing && <QuestionSetEditModal item={editing} onClose={() => setEditing(null)} onSave={async body => {
       await api.updateQuestionSet(admin, editing.id, body);

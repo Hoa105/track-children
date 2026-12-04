@@ -1,0 +1,58 @@
+# Lists are evaluated from top to bottom. Advice and findings_intro use the
+# first match. Reasons, findings and preparation collect all matching entries.
+# A rule matches when all_of entries are active and at least one any_of entry
+# is active, if provided. Preparation is shown when professional advice exists.
+# Update version when published wording or behavior changes.
+version: vi-VN-recommendation-v1
+title: Khuyến cáo
+minimum_counts:
+  not_yet: 1
+  not_observed: 1
+show_when: [not_yet, not_observed, regression_reported, regression_uncertain, caregiver_concern]
+single_count: một
+findings_separator: " và "
+
+reasons:
+  - all_of: [regression_reported]
+    text: Ba mẹ ghi nhận bé không còn làm được một kỹ năng từng có.
+  - all_of: [regression_uncertain]
+    text: Ba mẹ chưa chắc bé có mất kỹ năng từng làm được hay không.
+
+findings:
+  - all_of: [not_yet]
+    text: "{not_yet_count} kỹ năng bé chưa làm được ở mốc hiện tại"
+  - all_of: [caregiver_concern]
+    text: những lo lắng của ba mẹ về sự phát triển của bé
+
+findings_intro:
+  - any_of: [regression_reported, regression_uncertain]
+    text: Kết quả đánh giá cũng ghi nhận {findings}.
+  - text: Kết quả đánh giá ghi nhận {findings}.
+
+professional_advice:
+  - all_of: [regression_reported]
+    text: Ba mẹ nên sớm trao đổi với bác sĩ về những điều đã ghi nhận.
+  - any_of: [not_yet, caregiver_concern]
+    text: Ba mẹ nên trao đổi với bác sĩ hoặc nhân viên y tế có chuyên môn để được tư vấn thêm.
+  - all_of: [regression_uncertain]
+    text: Ba mẹ có thể chia sẻ với bác sĩ những thay đổi đã quan sát được để được hướng dẫn thêm.
+
+observation_advice:
+  - all_of: [not_observed, professional_selected]
+    text: >-
+      Trong lúc sắp xếp trao đổi, ba mẹ có thể tiếp tục quan sát và ghi lại những gì bé thực hiện
+      được với {not_observed_count} kỹ năng còn chưa chắc chắn.
+  - all_of: [not_observed]
+    text: >-
+      Ba mẹ có thể quan sát thêm các kỹ năng chưa chắc chắn khi bé vui chơi hoặc sinh hoạt,
+      rồi ghi lại những gì bé thực hiện được.
+
+preparation_title: Thông tin ba mẹ có thể chuẩn bị khi trao đổi
+preparation:
+  - any_of: [regression_reported, regression_uncertain]
+    text: Những thay đổi ở các kỹ năng bé từng làm được, kèm thời điểm ba mẹ nhận thấy.
+  - all_of: [not_yet]
+    text: Các kỹ năng bé chưa làm được và những gì bé đã làm được trong sinh hoạt.
+  - all_of: [caregiver_concern]
+    text: Những điều gia đình lo lắng, kèm tình huống và thời điểm quan sát.
+  - text: Kết quả đánh giá và các ghi chú liên quan.

@@ -7,7 +7,6 @@ export const createQuestionSet=(a,b)=>request(a,'/question-sets','POST',b);
 export const updateQuestionSet=(a,id,b)=>request(a,`/question-sets/${id}`,'PATCH',b);
 export const listContent=(a,id)=>request(a,`/question-sets/${id}/content?activeOnly=false`);
 export const listSkills=(a)=>request(a,'/content?kind=skill');
-export const listAdvice=(a)=>request(a,'/content?kind=advice');
 export const createContent=(a,id,b)=>request(a,`/question-sets/${id}/content`,'POST',b);
 export const getContent=(a,id)=>request(a,`/content/${id}`);
 export const listRevisions=(a,id)=>request(a,`/content/${id}/revisions`);
@@ -26,8 +25,8 @@ export const exported=(a,setId,kind,setIds)=>{
  setIds?.forEach(id=>query.append('set_ids',id));
  return request(a,`/export?${query}`);
 };
-export const importTemplate=(a,kind='skill')=>request(a,`/import/template?kind=${kind}`);
-export const seedPreview=(a)=>request(a,'/seed-preview');
+export const importTemplate=(a)=>request(a,'/import/template?kind=skill');
+export const seedPreview=(a)=>request(a,'/seed-preview?kind=skill');
 export const importPreview=(a,rows)=>request(a,'/import/preview','POST',{rows});
 export const importCommit=(a,preview)=>request(a,'/import/commit','POST',{rows:preview.rows,fingerprint:preview.fingerprint});
 export const reviewQueue=(a)=>request(a,'/review-queue');

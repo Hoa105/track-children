@@ -36,6 +36,90 @@ Future<void> tap(WidgetTester tester, String text) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('legacy backend shows account details and supported actions', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    AuthService.instance = AuthService(
+      client: MockClient((request) async {
+        final path = request.url.path;
+        calls.add(path);
+        if (path.endsWith('/security')) {
+          return http.Response('{"detail":"Not Found"}', 404);
+        }
+        expect(path, '/api/v1/auth/me');
+        return jsonResponse({'email': 'parent@example.com'});
+      }),
+    );
+
+    await tester.pumpWidget(const MaterialApp(home: SecurityScreen()));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('parent@example.com'), findsOneWidget);
+    expect(find.text('Đổi mật khẩu'), findsOneWidget);
+    expect(find.textContaining('HTTP_404'), findsNothing);
+    expect(find.text('LIÊN KẾT TÀI KHOẢN'), findsNothing);
+    await tap(tester, 'Email');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(calls, ['/api/v1/auth/v2/security', '/api/v1/auth/me']);
+  });
+
+  test(
+    'legacy password change replaces the revoked session by signing in',
+    () async {
+      final calls = <String>[];
+      var logins = 0;
+      final profile = {'id': 'user', 'email': 'parent@example.com'};
+      final service = AuthService(
+        client: MockClient((request) async {
+          final path = request.url.path;
+          calls.add(path);
+          switch (path) {
+            case '/api/v1/auth/login':
+              final body = jsonDecode(request.body) as Map;
+              expect(body['email'], profile['email']);
+              expect(body['password'], logins == 0 ? 'Current!9' : 'Updated!9');
+              expect(body['rememberMe'], false);
+              logins++;
+              return jsonResponse({
+                'accessToken': 'access-$logins',
+                'refreshToken': 'refresh-$logins',
+                'user': profile,
+              });
+            case '/api/v1/auth/v2/password/change':
+              return http.Response('{"detail":"Not Found"}', 404);
+            case '/api/v1/auth/me':
+              return jsonResponse(profile);
+            case '/api/v1/auth/change-password':
+              expect(request.headers['authorization'], 'Bearer access-1');
+              expect(jsonDecode(request.body), {
+                'currentPassword': 'Current!9',
+                'newPassword': 'Updated!9',
+              });
+              return http.Response('', 204);
+            default:
+              fail('Unexpected request $path');
+          }
+        }),
+      );
+      await service.login('parent@example.com', 'Current!9', remember: false);
+      await service.changePassword(
+        currentPassword: 'Current!9',
+        newPassword: 'Updated!9',
+      );
+
+      expect(service.signedIn, true);
+      expect(await service.accessToken(), 'access-2');
+      expect(calls, [
+        '/api/v1/auth/login',
+        '/api/v1/auth/v2/password/change',
+        '/api/v1/auth/me',
+        '/api/v1/auth/change-password',
+        '/api/v1/auth/login',
+      ]);
+    },
+  );
+
   testWidgets('email change requires current proof then new-channel OTP', (
     tester,
   ) async {

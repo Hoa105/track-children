@@ -43,6 +43,7 @@ class ApiAssessmentRepository implements AssessmentRepository {
   final AuthService _auth;
   @override
   bool get isDemo => false;
+
   /// Đường dẫn theo id bé trên máy chủ: bé tạo trên máy (id cục bộ) được đăng ký
   /// trước, như nhật ký / tiêm chủng; trước đây gửi id cục bộ nên máy chủ trả 422.
   Future<String> path(String child, [String suffix = '']) async {
@@ -52,6 +53,7 @@ class ApiAssessmentRepository implements AssessmentRepository {
         : await store.sharingChildId(child);
     return '/children/$id/assessment$suffix';
   }
+
   String get tz => 'tz=${DateTime.now().timeZoneOffset.inMinutes}';
   Future<Map<String, dynamic>> request(
     String method,
@@ -84,14 +86,17 @@ class ApiAssessmentRepository implements AssessmentRepository {
   }
 
   @override
-  Future<Map<String, dynamic>> history(String c, {int? age, int offset = 0}) async =>
-      request(
-        'GET',
-        await path(
-          c,
-          '/assessments?offset=$offset${age == null ? '' : '&age=$age'}',
-        ),
-      );
+  Future<Map<String, dynamic>> history(
+    String c, {
+    int? age,
+    int offset = 0,
+  }) async => request(
+    'GET',
+    await path(
+      c,
+      '/assessments?offset=$offset${age == null ? '' : '&age=$age'}',
+    ),
+  );
   @override
   Future<AssessmentAttempt> start(
     String c,
@@ -126,9 +131,11 @@ class ApiAssessmentRepository implements AssessmentRepository {
   @override
   Future<AssessmentAttempt> complete(String c, AssessmentAttempt a) async =>
       AssessmentAttempt(
-        await request('POST', await path(c, '/assessments/${a.id}/complete?$tz'), {
-          'expected_version': a.version,
-        }),
+        await request(
+          'POST',
+          await path(c, '/assessments/${a.id}/complete?$tz'),
+          {'expected_version': a.version},
+        ),
       );
 }
 
@@ -387,7 +394,6 @@ class DemoAssessmentRepository implements AssessmentRepository {
         k: a.answers.values.where((v) => v == k).length,
     };
     final n = counts['not_yet']!, o = counts['not_observed']!;
-    final contact = n > 0 || a.regression != 'no' || a.concern == 'yes';
     final notes = [
       for (final q in a.questions)
         if (a.answers[q['code']] != 'achieved')
@@ -430,49 +436,11 @@ class DemoAssessmentRepository implements AssessmentRepository {
       },
     ];
     return {
+      'recommendation': null,
       'sections': {
         'overview': {'total': a.questions.length, ...counts},
         'skills_to_note': {'total': notes.length, 'all': notes},
         'overall_comment': {'paragraphs': paragraphs, 'sources': []},
-        'next_steps': {
-          'action_plan': {
-            'actions': [
-              if (contact)
-                {
-                  'id': 'contact',
-                  'body': 'Ba mẹ có thể trao đổi với bác sĩ hoặc nhân viên y tế có chuyên môn về những điều đã ghi nhận trong bài đánh giá.',
-                  'items': [],
-                },
-              if (contact)
-                {
-                  'id': 'prepare',
-                  'body': '',
-                  'items': [
-                    if (n > 0)
-                      'Các kỹ năng bé chưa làm được và thời điểm quan sát.',
-                    if (a.regression == 'yes' || a.regression == 'unsure')
-                      'Những thay đổi về kỹ năng mà gia đình ghi nhận.',
-                    if (a.concern == 'yes')
-                      'Những điều gia đình lo ngại về sự phát triển của bé.',
-                    'Kết quả bài đánh giá này.',
-                  ],
-                },
-              if (o > 0)
-                {
-                  'id': 'observe',
-                  'body': 'Tạo cơ hội quan sát những kỹ năng chưa rõ trong sinh hoạt thường ngày. Không cần chờ quan sát đủ mới trao đổi với bác sĩ nếu có lo ngại.',
-                  'items': [],
-                },
-              if (!contact && o == 0)
-                {
-                  'id': 'continue',
-                  'body': 'Tiếp tục vui chơi, trò chuyện và theo dõi bé; chia sẻ kết quả trong lần khám định kỳ.',
-                  'items': [],
-                },
-            ],
-            'observation_timing': '',
-          },
-        },
       },
     };
   }

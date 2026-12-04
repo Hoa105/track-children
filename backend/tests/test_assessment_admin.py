@@ -8,55 +8,93 @@ from app.features.assessment.admin import service as s, transfer
 from app.features.assessment.admin.schema import AdminContentRevisionCreate, AdminReviewCreate
 
 
-def test_bundled_drafts_have_159_skills_six_fixed_advice_variants():
+def test_bundled_drafts_have_all_159_skills():
     rows,errors=transfer.normalize(transfer.bundled())
     assert not errors, errors
-    assert len(rows)==165
+    assert len(rows)==159
     assert sum(x['kind']=='skill' for x in rows)==159
-    assert {x['stable_code'] for x in rows if x['kind']=='advice'}==set(s.VARIANTS)
     assert {x['age_months'] for x in rows if x['kind']=='skill'}==set(s.AGES)
 
 
-def test_seed_loads_all_bundled_content_and_preserves_edits_on_rerun(db):
+def test_recommendation_migration_preserves_saved_text_and_retires_only_advice(db, actor):
     from pathlib import Path
-    seed=(Path(__file__).resolve().parents[1]/'migrations/022_assessment_sample_data.sql').read_text(encoding='utf-8')
-    seed=seed.replace('BEGIN;','').replace('COMMIT;','')
-    expected={(row['kind'],row['stable_code']):row for row in transfer.bundled()}
-    with db,db.cursor() as cur:
-        cur.execute(seed)
-    with db,db.cursor() as cur:
-        cur.execute('SELECT * FROM assessment.question_sets ORDER BY code')
-        sets=cur.fetchall()
-        assert len(sets)==13  # 12 CDC sets plus the existing demo set.
-        assert {row['age_months'] for row in sets if row['code'].startswith('cdc-')}==set(s.AGES)
-        cur.execute('''SELECT ci.*, cr.payload, cr.source_refs, cr.locale
-            FROM assessment.content_items ci JOIN assessment.content_revisions cr
-            ON cr.content_item_id=ci.id AND cr.revision=1 ORDER BY ci.stable_code''')
-        before=cur.fetchall()
-        assert len(before)==171
-        for row in before:
-            source=expected.get((row['kind'],row['stable_code']))
-            if source:
-                assert row['payload']==source['payload']
-                assert row['source_refs']==source['source_refs']
-                assert row['locale']==source.get('locale','vi-VN')
-                assert not row['is_active'] and row['published_revision'] is None
-        cur.execute("UPDATE assessment.question_sets SET source_name='Edited by admin' WHERE code='cdc-02m-v1'")
-    with db,db.cursor() as cur:
-        cur.execute(seed)
-    with db.cursor() as cur:
-        cur.execute('''SELECT ci.*, cr.payload, cr.source_refs, cr.locale
-            FROM assessment.content_items ci JOIN assessment.content_revisions cr
-            ON cr.content_item_id=ci.id AND cr.revision=1 ORDER BY ci.stable_code''')
-        assert cur.fetchall()==before
-        cur.execute("SELECT source_name FROM assessment.question_sets WHERE code='cdc-02m-v1'")
-        assert cur.fetchone()['source_name']=='Edited by admin'
+    from psycopg2.errors import RaiseException
+    from psycopg2.extras import Json
 
+    migrations = Path(__file__).resolve().parents[1] / 'migrations'
 
-def test_advice_conditions_are_locked():
-    row=next(x for x in transfer.bundled() if x['kind']=='advice')
-    payload=copy.deepcopy(row['payload']);payload['match_condition']='anything'
-    with pytest.raises(HTTPException):s._validate_payload(payload,'advice',row['stable_code'])
+    def statements(name):
+        return (migrations / name).read_text(encoding='utf-8-sig').replace('BEGIN;', '').replace('COMMIT;', '')
+
+    child = uuid4()
+    with db, db.cursor() as cur:
+        # Restore the old schema shape in this disposable database to exercise the upgrade.
+        cur.execute("""
+            ALTER TABLE assessment.content_items
+                DROP CONSTRAINT content_items_skill_only,
+                ALTER COLUMN question_set_id DROP NOT NULL,
+                ALTER COLUMN order_index DROP NOT NULL,
+                ADD CONSTRAINT content_items_kind_check CHECK (kind IN ('skill','advice')),
+                ADD CONSTRAINT content_items_check CHECK (
+                    (kind = 'skill' AND question_set_id IS NOT NULL AND order_index IS NOT NULL)
+                    OR (kind = 'advice' AND question_set_id IS NULL AND order_index IS NULL));
+            ALTER TABLE assessment.assessment_results ADD COLUMN advice_content_versions jsonb NOT NULL;
+        """)
+        cur.execute(statements('022_assessment_sample_data.sql'))
+        cur.execute("SELECT id FROM assessment.content_items WHERE kind='advice' LIMIT 1")
+        retired_id = cur.fetchone()['id']
+        cur.execute("UPDATE assessment.content_items SET published_revision=1,is_active=true WHERE id=%s", (retired_id,))
+        cur.execute("SELECT id FROM assessment.content_items WHERE kind='skill' LIMIT 1")
+        surviving_id = cur.fetchone()['id']
+        for item_id in (retired_id, surviving_id):
+            s.log(cur, actor, 'publish', 'content_item', item_id)
+            cur.execute("""INSERT INTO assessment.content_reviews
+                (content_item_id,revision,review_type,decision,reviewer_id)
+                VALUES (%s,1,'qa','approved',%s)""", (item_id, actor['id']))
+        cur.execute("SELECT id FROM assessment.question_sets ORDER BY code LIMIT 1")
+        set_id = cur.fetchone()['id']
+        cur.execute('INSERT INTO child.children(id) VALUES (%s)', (child,))
+        cur.execute("""INSERT INTO assessment.assessments(child_id,question_set_id,status)
+            VALUES (%s,%s,'completed'),(%s,%s,'completed')
+            RETURNING id""", (child, set_id, child, set_id))
+        reviewed, clear = (row['id'] for row in cur.fetchall())
+        for attempt_id, actions in (
+            (reviewed, [
+                {'id': 'contact', 'body': 'Nội dung đã lưu.'},
+                {'id': 'prepare', 'items': ['Thông tin đã lưu.']},
+                {'id': 'observe', 'body': 'Quan sát đã lưu.'},
+            ]),
+            (clear, [{'id': 'continue', 'body': 'Tiếp tục theo dõi.'}]),
+        ):
+            old = {'sections': {'overview': {'total': 1}, 'next_steps': {'action_plan': {'actions': actions}}},
+                   'question_snapshot': [{'code': 'historic'}], 'advice_content_version': 'legacy'}
+            cur.execute("""INSERT INTO assessment.assessment_results
+                (assessment_id,rules_version,question_set_version,skill_content_versions,advice_content_versions,
+                 engine_snapshot,view_snapshot,snapshot_schema_version)
+                VALUES (%s,'v1','questions','{}','{}',%s,%s,'v1')""",
+                (attempt_id, Json({'advice_mapping_keys': ['OLD'], 'summary': {'total': 1}}), Json(old)))
+
+    with db, db.cursor() as cur:
+        cur.execute(statements('029_assessment_recommendation.sql'))
+        cur.execute("SELECT count(*) AS count FROM assessment.content_items WHERE kind='skill'")
+        assert cur.fetchone()['count'] == 165
+        cur.execute('SELECT content_item_id FROM assessment.content_reviews')
+        assert cur.fetchall() == [{'content_item_id': surviving_id}]
+        cur.execute("SELECT entity_id FROM admin.admin_audit_logs WHERE action='publish'")
+        assert cur.fetchall() == [{'entity_id': str(surviving_id)}]
+        cur.execute('SELECT assessment_id, view_snapshot, engine_snapshot FROM assessment.assessment_results')
+        results = {row['assessment_id']: row for row in cur.fetchall()}
+        migrated = results[reviewed]['view_snapshot']
+        assert migrated['recommendation']['professional_advice'] == 'Nội dung đã lưu.'
+        assert migrated['recommendation']['observation_advice'] == 'Quan sát đã lưu.'
+        assert migrated['recommendation']['preparation'] == ['Thông tin đã lưu.']
+        assert migrated['question_snapshot'] == [{'code': 'historic'}]
+        assert migrated['sections'] == {'overview': {'total': 1}}
+        assert results[reviewed]['engine_snapshot'] == {'summary': {'total': 1}}
+        assert results[clear]['view_snapshot']['recommendation'] is None
+
+    with pytest.raises(RaiseException, match='append-only'), db, db.cursor() as cur:
+        cur.execute('UPDATE assessment.assessment_results SET view_snapshot=view_snapshot WHERE assessment_id=%s', (reviewed,))
 
 
 @pytest.mark.parametrize('url',['https://user:secret@www.cdc.gov/a.png','http://www.cdc.gov/a.png','https://localhost/a.png','https://cdc.gov.attacker.example/a.png','https://127.0.0.1/a.png'])
@@ -107,23 +145,22 @@ def approve(db,actor,item):
 
 
 def test_live_import_idempotency_and_atomic_stale_preview(db,actor):
-    result=seed(db,actor);assert result['created'] in (0,165)
+    result=seed(db,actor);assert result['created'] in (0,159)
     p=transfer.preview(db,transfer.bundled());assert not p['errors']
-    result=transfer.commit(db,actor,p['rows'],p['fingerprint']);assert result=={'created':0,'revised':0,'unchanged':165}
-    advice=s.list_content(db,kind='advice')[0]
-    changed={**advice['payload'],'title':'Tiêu đề kiểm thử mới'}
-    s.create_content_revision(db,actor,advice['id'],AdminContentRevisionCreate(expectedRevision=advice['current_revision'],payload=changed,sourceRefs=advice['source_refs']))
+    result=transfer.commit(db,actor,p['rows'],p['fingerprint']);assert result=={'created':0,'revised':0,'unchanged':159}
+    item=s.list_content(db)[0]
+    changed={**item['payload'],'question_vi':'Nội dung câu hỏi đã được chỉnh sửa.'}
+    s.create_content_revision(db,actor,item['id'],AdminContentRevisionCreate(expectedRevision=item['current_revision'],payload=changed,sourceRefs=item['source_refs']))
     with pytest.raises(HTTPException) as e:transfer.commit(db,actor,p['rows'],p['fingerprint'])
     assert e.value.status_code==409
 
 
 def test_live_reviews_publish_revisions_and_restore_off(db,actor):
-    seed(db,actor)
-    item=s.list_content(db,kind='advice')[0]
+    _,item=small_workspace(db,actor)
     approve(db,actor,item)
     s.publish_content(db,actor,item['id'],item['current_revision'])
     s.lifecycle(db,actor,'content_item',item['id'],'availability',True)
-    payload={**item['payload'],'title':'Bản sửa giữ lịch sử'}
+    payload={**item['payload'],'question_vi':'Bản sửa của câu hỏi giữ lịch sử.'}
     new=s.create_content_revision(db,actor,item['id'],AdminContentRevisionCreate(expectedRevision=item['current_revision'],payload=payload,sourceRefs=item['source_refs']))
     assert new['published_revision']==item['current_revision']
     assert not s.get_gate(db,item['id'])['blockers']
@@ -136,7 +173,7 @@ def test_live_reviews_publish_revisions_and_restore_off(db,actor):
 
 
 def test_legacy_review_history_does_not_block_valid_content(db,actor):
-    seed(db,actor);item=s.list_content(db,kind='advice')[1];approve(db,actor,item)
+    _,item=small_workspace(db,actor);approve(db,actor,item)
     s.create_review(db,actor['id'],actor,item['id'],AdminReviewCreate(revision=item['current_revision'],reviewType='qa',decision='rejected',note='Cần kiểm tra lại'))
     assert item['id'] in {r['content_item_id'] for r in s.list_review_queue(db,review_type='qa')}
     assert s.publish_content(db,actor,item['id'],item['current_revision'])['published_revision']==item['current_revision']
@@ -171,12 +208,15 @@ def test_live_http_editor_and_sandbox_result(db,actor):
         assert response.json()['blockers']
         # API serialization, pin validation and exact reference engine are exercised.
         answers={x['stableCode']:'achieved' for x in rows}
-        for regression,concern,variant in [('no','no','CONTINUE_MONITORING'),('yes','no','CONTACT_REGRESSION_YES'),('unsure','no','CONTACT_REGRESSION_UNSURE'),('no','yes','CONTACT_CONCERN_ONLY')]:
+        for regression,concern,reason in [('no','no',None),('yes','no','từng có'),('unsure','no','chưa chắc'),('no','yes','lo lắng')]:
             response=client.post('/admin/assessment/preview-result',json={'question_set_id':qs['id'],'answers':answers,'regression':regression,'caregiver_concern':concern})
             assert response.status_code==200,response.text
             view=response.json();assert view['release_status']=='sandbox_only'
-            assert view['sections']['next_steps']['auto_play'] is False
-            assert view['sections']['next_steps']['advice_items'][0]['variant_id']==variant
+            recommendation=view['recommendation']
+            if reason is None:
+                assert recommendation is None
+            else:
+                assert reason in ' '.join(recommendation['reasons'])
         enriched={**rows[0]['payload'],'skill_guidance':{'explanation':'Giải thích kỹ năng kiểm thử','support_steps':['Bước hỗ trợ kiểm thử 1','Bước hỗ trợ kiểm thử 2'],'discussion_points':'Ghi nhận kiểm thử'}}
         saved=client.post('/admin/assessment/content/'+rows[0]['id']+'/revisions',json={'expectedRevision':rows[0]['currentRevision'],'payload':enriched,'sourceRefs':rows[0]['sourceRefs']})
         assert saved.status_code==200,saved.text
@@ -185,15 +225,13 @@ def test_live_http_editor_and_sandbox_result(db,actor):
         keys=list(answers);answers[keys[0]]='not_yet';answers[keys[1]]='not_observed'
         response=client.post('/admin/assessment/preview-result',json={'question_set_id':qs['id'],'answers':answers,'regression':'no','caregiver_concern':'no'})
         assert response.status_code==200,response.text
-        view=response.json();assert len(view['sections']['next_steps']['advice_items'])==2
+        view=response.json()
         assert view['sections']['skills_to_note']['total']==2
-        assert set(view['sections'])=={'overview','overall_comment','skills_to_note','next_steps'}
-        assert [step['id'] for step in view['sections']['next_steps']['action_plan']['actions']]==['contact','prepare','observe']
-        assert 'facts' not in view['sections']['next_steps']['action_plan']
-        assert {fact['id'] for fact in view['preview_diagnostics']['reported_signals']}=={'not_yet','not_observed'}
-        assert 'skill_guidance' not in view['sections']['next_steps']
-        assert 'Bước hỗ trợ kiểm thử 1' not in view['sections']['next_steps']['tts_text']
-        assert len(view['preview_diagnostics']['selected_templates'])==2
+        assert set(view['sections'])=={'overview','overall_comment','skills_to_note'}
+        assert view['recommendation']['professional_advice']
+        assert view['recommendation']['observation_advice']
+        assert len(view['recommendation']['preparation'])==2
+        assert 'Bước hỗ trợ kiểm thử 1' not in str(view['recommendation'])
         del answers[keys[0]]
         assert client.post('/admin/assessment/preview-result',json={'question_set_id':qs['id'],'answers':answers,'regression':'no','caregiver_concern':'no'}).status_code==422
         assert client.post('/admin/assessment/question-sets',json={'code':'bad-age','ageMonths':3,'version':'v1','sourceName':'Test'}).status_code==422
@@ -218,7 +256,7 @@ def test_live_http_review_queue_uses_frontend_contract(db,actor):
         response=client.get('/admin/assessment/review-queue')
         assert response.status_code==200,response.text
         rows=response.json()
-        assert len(rows)==165
+        assert len(rows)==159
         question=next(row for row in rows if row['kind']=='skill')
         assert question['contentItemId']
         assert question['stableCode'].startswith('CDC-')
@@ -233,11 +271,6 @@ def test_live_http_set_and_question_can_both_turn_on_and_off(db,actor):
     from app.features.assessment.admin.router import admin_router,admin
     from app.features.assessment.admin.schema import AdminQuestionSetCreate,AdminContentCreate
     from app.core.database import get_db
-    seed(db,actor)
-    for advice in s.list_content(db,kind='advice'):
-        approve(db,actor,advice)
-        s.publish_content(db,actor,advice['id'],advice['current_revision'])
-        s.lifecycle(db,actor,'content_item',advice['id'],'availability',True)
     qs=s.create_question_set(db,actor,AdminQuestionSetCreate(code='blk-test-12',ageMonths=12,version='test-v1',sourceName='Dữ liệu kiểm thử'))
     payload={**next(row['payload'] for row in transfer.bundled() if row['kind']=='skill'),'media':[],'source_name':'app_authored'}
     item=s.create_content(db,actor,qs['id'],AdminContentCreate(kind='skill',stableCode='BLK-12-TEST',sourceDomain='cognitive',appDomain='cognitive',orderIndex=1,payload=payload,sourceRefs=[{'document':'Nội dung kiểm thử giả lập'}]))
@@ -279,16 +312,14 @@ def test_live_release_failure_preserves_draft_and_question_visibility(db,actor):
     assert after['is_active'] is False
     assert [(x['id'],x['published_revision'],x['is_active']) for x in before]==[(x['id'],x['published_revision'],x['is_active']) for x in s.list_content(db,qs['id'])]
 
-@pytest.mark.parametrize('kind',['skill','advice'])
-def test_import_template_matches_fixed_contract_without_mutating_bundled_data(kind):
-    rows=transfer.template(kind)
+def test_import_template_matches_fixed_contract_without_mutating_bundled_data():
+    rows=transfer.template()
     normalized,errors=transfer.normalize(rows)
     assert not errors,errors
     assert len(normalized)==1
-    assert normalized[0]['kind']==kind
-    if kind=='skill':
-        assert rows[0]['stable_code']=='BLK-2-MAU-01'
-        assert transfer.bundled()[0]['stable_code']=='CDC-02-01'
+    assert normalized[0]['kind']=='skill'
+    assert rows[0]['stable_code']=='BLK-2-MAU-01'
+    assert transfer.bundled()[0]['stable_code']=='CDC-02-01'
 
 
 def test_live_template_and_export_respect_kind_scope_and_soft_deletion(db,actor):
@@ -342,115 +373,94 @@ def test_question_release_validates_data_without_reviews_and_preserves_visibilit
     assert unchanged['published_revision']==item['current_revision']
     assert unchanged['is_active'] is True
 
-def test_advice_release_is_atomic_without_reviews_and_preserves_locked_conditions(db,actor):
-    seed(db,actor)
-    item=s.list_content(db,kind='advice')[0]
-    assert not s.get_gate(db,item['id'])['reviews']
-    released=s.release_content(db,actor,item['id'],item['current_revision'])
-    assert released['is_active'] is True and released['published_revision']==item['current_revision']
-    assert released['payload']['match_condition']==item['payload']['match_condition']
-    with pytest.raises(HTTPException):
-        s.create_content_revision(db,actor,item['id'],AdminContentRevisionCreate(expectedRevision=item['current_revision'],payload={**item['payload'],'match_condition':'changed'},sourceRefs=item['source_refs']))
-    revision=s.create_content_revision(db,actor,item['id'],AdminContentRevisionCreate(expectedRevision=item['current_revision'],payload={**item['payload'],'title':'Advice draft updated'},sourceRefs=[]))
-    with pytest.raises(HTTPException):
-        s.release_content(db,actor,item['id'],revision['current_revision'])
-    unchanged=s.get_content(db,item['id'])
-    assert unchanged['is_active'] is True and unchanged['published_revision']==item['current_revision']
-
 @pytest.mark.parametrize('guidance',[None,[],{'explanation':'Legacy draft','support_steps':[]}])
 def test_removed_skill_advice_does_not_block_question_validation(guidance):
     row=copy.deepcopy(next(x for x in transfer.bundled() if x['kind']=='skill'))
     row['payload']['skill_guidance']=guidance
-    s._validate_payload(row['payload'],'skill',row['stable_code'])
+    s._validate_payload(row['payload'])
     assert row['payload']['skill_guidance']==guidance
-
-def test_updated_advice_samples_are_complete_and_keep_selection_rules():
-    rows=[row for row in transfer.bundled() if row['kind']=='advice']
-    assert {row['stable_code'] for row in rows}==set(s.VARIANTS)
-    for row in rows:
-        payload=row['payload']
-        assert len(payload['body_text'])>80
-        assert 'mốc' not in payload['body_text'].casefold()
-        assert payload['editorial_version'].startswith('advice-local-test-v5')
-        assert payload['source_name'].endswith('CDC')
-        assert all(ref.get('url','').startswith('https://www.cdc.gov/') for ref in row['source_refs'])
-        s._validate_payload(payload,'advice',row['stable_code'])
-
-
-def test_local_advice_sample_update_is_versioned_idempotent_and_preserves_publication(db,actor):
-    from scripts.update_assessment_advice_samples import update_samples
-    seed(db,actor)
-    advice=s.list_content(db,kind='advice')[0]
-    custom=s.create_content_revision(db,actor,advice['id'],AdminContentRevisionCreate(expectedRevision=advice['current_revision'],payload={**advice['payload'],'body_text':'Existing local content','custom_field':'keep this'},sourceRefs=advice['source_refs']))
-    s.release_content(db,actor,advice['id'],custom['current_revision'])
-    before=[(row['id'],row['current_revision']) for row in s.list_content(db,kind='skill')]
-    result=update_samples(db,apply=True)
-    assert result['revised']==1 and result['unchanged']==5
-    updated=s.get_content(db,advice['id'])
-    assert updated['current_revision']==custom['current_revision']+1
-    assert updated['published_revision']==custom['current_revision'] and updated['is_active'] is True
-    assert updated['payload']['custom_field']=='keep this'
-    assert [(row['id'],row['current_revision']) for row in s.list_content(db,kind='skill')]==before
-    assert update_samples(db,apply=True)['unchanged']==6
-
-def test_exhaustive_advice_selection_counts_and_followup_answers():
-    from app.features.assessment.admin.advice_audit import audit_advice_cases
-    rows=transfer.bundled()
-    sets=[{'age_months':age,'question_ids':[row['stable_code'] for row in rows if row['kind']=='skill' and row['age_months']==age]} for age in s.AGES]
-    report=audit_advice_cases(sets,[row['payload'] for row in rows if row['kind']=='advice'])
-    assert report['cases']==7950 and report['sets']==12
-    assert len(report['selection_paths'])==10
-    assert len(report['context_patterns'])==24
-    assert report['combined_cases']>0
-
-
-def test_advice_composition_removes_exact_duplicate_paragraphs_and_spoken_sentences():
-    from app.features.assessment.advice_resolver import resolve_advice,VERSION
-    from app.features.assessment.rule_engine import evaluate
-    engine=evaluate(expected_question_ids=['a','b'],answers={'a':'not_yet','b':'not_observed'},regression='no',caregiver_concern='no',question_set_age_months=12)
-    rows=[{**row['payload'],'content_version':VERSION} for row in transfer.bundled() if row['kind']=='advice']
-    for row in rows:
-        if row['variant_id']=='CONTACT_NOT_YET':row.update(body_text='Repeated paragraph.\n\nUnique contact paragraph.',tts_text='Repeated sentence. Unique contact sentence.')
-        if row['variant_id']=='OBSERVE_UNCHECKED':row.update(body_text='Repeated paragraph.\n\nUnique observation paragraph.',tts_text='Repeated sentence. Unique observation sentence.')
-    result=resolve_advice(step1_result=engine,regression='no',caregiver_concern='no',advice_rows=rows)
-    assert sum(row['body_text'].count('Repeated paragraph.') for row in result['advice_items'])==1
-    assert 'Unique observation paragraph.' in result['advice_items'][1]['body_text']
-    assert result['tts_short_text'].count('Repeated sentence.')==1
-    assert 'Unique contact sentence.' in result['tts_short_text'] and 'Unique observation sentence.' in result['tts_short_text']
-
-def test_advice_preparation_fields_require_text():
-    item=next(row for row in transfer.bundled() if row['stable_code']=='CONTACT_NOT_YET')
-    payload=copy.deepcopy(item['payload']);payload['preparation_text']=5
-    with pytest.raises(HTTPException):s._validate_payload(payload,'advice',item['stable_code'])
 
 @pytest.mark.parametrize('mode',['all_achieved','not_yet','not_observed','mixed'])
 @pytest.mark.parametrize('regression',['no','yes','unsure'])
 @pytest.mark.parametrize('concern',['no','yes'])
-def test_action_plan_preserves_all_signals_and_orders_unique_actions(mode,regression,concern):
-    from app.features.assessment.advice_resolver import resolve_advice,VERSION
-    from app.features.assessment.rule_engine import evaluate
-    patterns={'all_achieved':['achieved','achieved'],'not_yet':['not_yet','achieved'],'not_observed':['not_observed','achieved'],'mixed':['not_yet','not_observed']}
-    answers=dict(zip(['q1','q2'],patterns[mode]));n='not_yet' in answers.values();o='not_observed' in answers.values()
-    engine=evaluate(expected_question_ids=['q1','q2'],answers=answers,regression=regression,caregiver_concern=concern,question_set_age_months=12)
-    rows=[{**row['payload'],'content_version':VERSION} for row in transfer.bundled() if row['kind']=='advice']
-    by_id={row['variant_id']:row for row in rows}
-    result=resolve_advice(step1_result=engine,regression=regression,caregiver_concern=concern,advice_rows=rows)
-    plan=result['action_plan'];contact=bool(n or regression!='no' or concern=='yes')
-    expected_actions=(['contact','prepare'] if contact else [])+(['observe'] if o else [])+(['continue'] if not contact and not o else [])
-    assert [action['id'] for action in plan['actions']]==expected_actions
-    expected_facts=({'not_yet'} if n else set())|({'not_observed'} if o else set())|({'all_achieved'} if not n and not o else set())|({'regression_'+regression} if regression!='no' else set())|({'caregiver_concern'} if concern=='yes' else set())
-    assert {fact['id'] for fact in plan['facts']}==expected_facts
-    prep=next((action['items'] for action in plan['actions'] if action['id']=='prepare'),[])
-    if n:assert by_id['CONTACT_NOT_YET']['preparation_text'] in prep
-    if concern=='yes':assert by_id['CONTACT_CONCERN_ONLY']['preparation_text'] in prep
-    if regression!='no':assert by_id['CONTACT_REGRESSION_YES' if regression=='yes' else 'CONTACT_REGRESSION_UNSURE']['preparation_text'] in prep
-    assert len(prep)==len(set(prep))
-    assert bool(plan['observation_timing'])==(contact and o)
-    for action in plan['actions']:
-        assert 'mốc' not in action['body'].lower()
-        if action['id']=='observe':assert 'bác sĩ' not in action['body']
-    assert result['tts_short_text']==plan['tts_text']
-    assert all(fact['text'] not in plan['tts_text'] for fact in plan['facts'])
+def test_recommendation_is_composed_from_all_relevant_inputs(mode,regression,concern):
+    from app.features.assessment.recommendation import build_recommendation, VERSION
+    n,o={'all_achieved':(0,0),'not_yet':(2,0),'not_observed':(0,2),'mixed':(1,1)}[mode]
+    view=build_recommendation(not_yet=n,not_observed=o,regression=regression,concern=concern)
+    contact=bool(n or regression!='no' or concern=='yes')
+    if not (contact or o):
+        assert view is None
+        return
+    assert view['version']==VERSION
+    assert bool(view['professional_advice'])==contact
+    assert bool(view['observation_advice'])==bool(o)
+    assert len(view['preparation'])==((regression!='no')+bool(n)+(concern=='yes')+1 if contact else 0)
+    assert len(view['preparation'])==len(set(view['preparation']))
+    reasons=' '.join(view['reasons'])
+    assert ('lo lắng' in reasons)==(concern=='yes')
+    assert ('chưa làm được' in reasons)==bool(n)
+    if n==2:
+        assert '2 kỹ năng' in reasons
+    if regression=='yes':
+        assert 'không còn làm được' in view['reasons'][0]
+        assert 'nên sớm trao đổi' in view['professional_advice']
+    if regression=='unsure':
+        assert 'chưa chắc bé có mất' in view['reasons'][0]
+    if regression!='no' and (n or concern=='yes'):
+        assert view['reasons'][1].startswith('Kết quả đánh giá cũng ghi nhận')
+    if contact and o:
+        assert view['observation_advice'].startswith('Trong lúc sắp xếp trao đổi')
+
+
+def test_recommendation_config_controls_visibility_priority_and_content(tmp_path, monkeypatch):
+    from pathlib import Path
+    import yaml
+    from app.features.assessment import recommendation
+
+    path = Path(recommendation.__file__).with_name('recommendation.vi-VN.yaml')
+    data = yaml.safe_load(path.read_text(encoding='utf-8'))
+    data['version'] = 'vi-VN-recommendation-v2'
+    data['show_when'] = ['regression_reported', 'not_yet']
+    data['minimum_counts']['not_yet'] = 2
+    data['professional_advice'].insert(0, {
+        'all_of': ['regression_reported', 'not_yet'],
+        'text': 'Nội dung riêng cho {not_yet_count} kỹ năng.',
+    })
+    path = tmp_path / path.name
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding='utf-8')
+    monkeypatch.setattr(recommendation, '_CONFIG', recommendation._load_config(path))
+
+    mixed = recommendation.build_recommendation(not_yet=2, not_observed=1, regression='yes', concern='yes')
+    assert mixed['version'] == 'vi-VN-recommendation-v2'
+    assert mixed['professional_advice'] == 'Nội dung riêng cho 2 kỹ năng.'
+    assert mixed['observation_advice'] == (
+        'Trong lúc sắp xếp trao đổi, ba mẹ có thể tiếp tục quan sát và ghi lại những gì bé thực hiện '
+        'được với một kỹ năng còn chưa chắc chắn.'
+    )
+    assert recommendation.build_recommendation(not_yet=0, not_observed=1, regression='no', concern='no') is None
+    assert recommendation.build_recommendation(not_yet=1, not_observed=0, regression='no', concern='no') is None
+
+
+@pytest.mark.parametrize(('rule', 'message'), [
+    ({'all_of': ['unknown_signal'], 'text': 'Nội dung.'}, 'unknown_signal'),
+    ({'all_of': ['not_yet'], 'text': 'Nội dung {not_yet_count.__class__}.'}, 'unsupported placeholder'),
+    ({'all_of': ['not_yet'], 'text': 'Nội dung {findings}.'}, 'unsupported placeholder'),
+    ({'text': 'Nội dung.'}, 'unconditional rule last'),
+])
+def test_invalid_recommendation_config_is_rejected_at_load(tmp_path, rule, message):
+    from pathlib import Path
+    import yaml
+    from pydantic import ValidationError
+    from app.features.assessment import recommendation
+
+    path = Path(recommendation.__file__).with_name('recommendation.vi-VN.yaml')
+    data = yaml.safe_load(path.read_text(encoding='utf-8'))
+    data['professional_advice'].insert(0, rule)
+    path = tmp_path / path.name
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding='utf-8')
+    with pytest.raises(ValidationError, match=message):
+        recommendation._load_config(path)
+
 
 @pytest.mark.parametrize('mode',['all_achieved','not_yet','all_not_yet','not_observed','mixed','all_unobserved'])
 @pytest.mark.parametrize('regression',['no','yes','unsure'])
@@ -494,11 +504,10 @@ def test_overall_commentary_is_descriptive_source_based_and_keeps_all_parent_sig
     assert all(word not in comment['tts_text'] for word in ['nguy cơ cao','bé bị chậm','phát triển bình thường'])
 
 
-def small_workspace(db,actor,with_advice=False):
+def small_workspace(db,actor):
     rows=transfer.template('skill')
     rows[0]['payload']['media']=[]
     rows[0]['set_source_name']='Nguồn bộ kiểm thử'
-    if with_advice: rows += [copy.deepcopy(x) for x in transfer.bundled() if x['kind']=='advice']
     checked=transfer.preview(db,rows)
     assert not checked['errors'],checked['errors']
     transfer.commit(db,actor,checked['rows'],checked['fingerprint'])
@@ -625,7 +634,7 @@ def test_preview_http_validates_inputs_and_missing_or_deleted_sets_without_write
     from fastapi.testclient import TestClient
     from app.features.assessment.admin.router import admin_router,admin
     from app.core.database import get_db
-    qs,item=small_workspace(db,actor,with_advice=True)
+    qs,item=small_workspace(db,actor)
     app=FastAPI();app.include_router(admin_router);app.dependency_overrides[admin]=lambda:actor
     def connection():yield db
     app.dependency_overrides[get_db]=connection
@@ -637,11 +646,10 @@ def test_preview_http_validates_inputs_and_missing_or_deleted_sets_without_write
         assert client.post('/admin/assessment/preview-result',json={**body,'regression':'invalid'}).status_code==422
         assert client.post('/admin/assessment/preview-result',json={**body,'answers':{item['stable_code']:'invalid'}}).status_code==422
         assert client.get('/admin/assessment/question-sets/'+str(uuid4())+'/content').status_code==404
-        advice=s.list_content(db,kind='advice')[0]
-        s.delete_content(db,actor,advice['id'])
-        absent=client.post('/admin/assessment/preview-result',json=body)
-        assert absent.status_code==422 and '6 mẫu' in absent.json()['detail']
-        s.restore_content(db,actor,advice['id'])
+        questions=client.get('/admin/assessment/seed-preview?kind=skill')
+        assert questions.status_code==200
+        assert len(questions.json()['rows'])==159
+        assert {row['kind'] for row in questions.json()['rows']}=={'skill'}
         empty=client.post('/admin/assessment/question-sets',json={'code':'empty-set','ageMonths':2,'version':'empty-v1','sourceName':'Nguồn thử'})
         assert empty.status_code==201
         no_questions=client.post('/admin/assessment/preview-result',json={**body,'question_set_id':empty.json()['id'],'answers':{}})
@@ -674,12 +682,6 @@ def test_import_and_revision_preserve_set_locale(db,actor):
     assert s.list_content_revisions(db,edited['id'])[0]['locale']=='en-US'
     created=s.create_content(db,actor,qs['id'],AdminContentCreate(stableCode='BLK-2-LOCALE',appDomain='fine_motor',orderIndex=99,payload=item['payload']))
     assert s.list_content_revisions(db,created['id'])[0]['locale']=='en-US'
-
-
-@pytest.mark.parametrize('change',[{'order_index':1},{'app_domain':'cognitive'},{'set_code':'not-allowed'}])
-def test_import_advice_cannot_acquire_question_metadata(change):
-    row=transfer.template('advice')[0];row.update(change)
-    assert transfer.normalize([row])[1]
 
 
 def test_unchanged_incomplete_legacy_draft_can_roundtrip_but_cannot_publish_or_change(db,actor):
