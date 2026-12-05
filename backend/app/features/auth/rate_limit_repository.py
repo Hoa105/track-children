@@ -1,24 +1,13 @@
 """Storage for fixed-window limiter counters in SQLite or PostgreSQL."""
 
 from contextlib import contextmanager
-from dataclasses import dataclass, field
 from pathlib import Path
 import sqlite3
-from typing import ClassVar
 
 from psycopg.types.json import Jsonb
 
-from app.features.auth.entities import AuthTransaction
-
-
-@dataclass(frozen=True, slots=True)
-class RateLimitCounter:
-    table: ClassVar[str] = "counters"
-    primary_key: ClassVar[tuple[str, ...]] = ("key",)
-
-    key: str = field(repr=False)
-    attempts: int = 1
-    resets_at: float | None = None
+from app.features.auth.entities import AuthTransaction, LimiterTransactions
+from app.features.auth.rate_limit_entities import ExpiredRateLimitCounters, RateLimitCounter
 
 
 @contextmanager
@@ -29,8 +18,8 @@ def sqlite_transaction(path: Path):
         try:
             db.execute("""CREATE TABLE IF NOT EXISTS counters
                 (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, resets_at REAL NOT NULL)""")
-            db.execute('CREATE INDEX IF NOT EXISTS counters_expiry ON counters(resets_at)')
-            db.execute('BEGIN IMMEDIATE')
+            db.execute("CREATE INDEX IF NOT EXISTS counters_expiry ON counters(resets_at)")
+            db.execute("BEGIN IMMEDIATE")
             yield db
             db.commit()
         except BaseException:
@@ -40,8 +29,8 @@ def sqlite_transaction(path: Path):
         db.close()
 
 
-def sqlite_purge(db, cutoff):
-    db.execute('DELETE FROM counters WHERE resets_at <= ?', (cutoff,))
+def sqlite_purge(db, target: ExpiredRateLimitCounters):
+    db.execute("DELETE FROM counters WHERE resets_at <= ?", (target.resets_at,))
 
 
 def sqlite_increment(db, entry: RateLimitCounter):
@@ -50,15 +39,18 @@ def sqlite_increment(db, entry: RateLimitCounter):
            ON CONFLICT(key) DO UPDATE SET attempts=attempts+1""",
         (entry.key, entry.attempts, entry.resets_at),
     )
-    return db.execute('SELECT attempts,resets_at FROM counters WHERE key=?', (entry.key,)).fetchone()
+    return db.execute("SELECT attempts,resets_at FROM counters WHERE key=?", (entry.key,)).fetchone()
 
 
 def sqlite_clear(db, entry: RateLimitCounter):
-    db.execute('DELETE FROM counters WHERE key=?', (entry.key,))
+    db.execute("DELETE FROM counters WHERE key=?", (entry.key,))
 
 
-def postgres_purge(db):
-    db.execute("DELETE FROM account.auth_transactions WHERE metadata->>'limiter'='true' AND expires_at<=now()")
+def postgres_purge(db, target: LimiterTransactions):
+    db.execute(
+        "DELETE FROM account.auth_transactions WHERE metadata->>'limiter'=%s::text AND expires_at<=now()",
+        (target.limiter,),
+    )
 
 
 def postgres_increment(db, entry: AuthTransaction, now, max_count):
@@ -71,8 +63,16 @@ def postgres_increment(db, entry: AuthTransaction, now, max_count):
            expires_at=CASE WHEN account.auth_transactions.expires_at<=%s
              THEN EXCLUDED.expires_at ELSE account.auth_transactions.expires_at END
            RETURNING metadata,expires_at""",
-        (entry.purpose, entry.secret_hash, Jsonb(entry.metadata), entry.expires_at,
-         entry.created_at, now, max_count, now),
+        (
+            entry.purpose,
+            entry.secret_hash,
+            Jsonb(entry.metadata),
+            entry.expires_at,
+            entry.created_at,
+            now,
+            max_count,
+            now,
+        ),
     ).fetchone()
 
 

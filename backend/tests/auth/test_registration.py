@@ -47,7 +47,7 @@ def env(database, monkeypatch, tmp_path):
     for key,value in {'database_url':database,'auth_secret':'test-registration-secret-1234567890123456789',
         'legal_documents_path':str(path),'email_webhook_url':'https://example.com/email',
         'email_webhook_token':'test','sms_webhook_url':'https://example.com/sms','sms_webhook_token':'test',
-        'auth_otp_preview':False,'email_provider':'webhook',
+        'auth_otp_preview':False,'auth_v2_enabled':False,'email_provider':'webhook',
         'auth_rate_limit_path':str(tmp_path/'rate-limits.sqlite3')}.items():
         monkeypatch.setattr(settings,key,value)
     sent=[]

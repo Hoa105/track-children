@@ -11,7 +11,6 @@ LOCAL_TZ = dt.timezone(dt.timedelta(hours=7))  # from/to là ngày theo giờ Vi
 
 
 
-
 def _window(repo, cur, date_from: dt.date | None, date_to: dt.date | None):
     """[start, end); không chọn ngày bắt đầu thì lấy từ người dùng đầu tiên."""
     now = dt.datetime.now(LOCAL_TZ)
@@ -44,34 +43,9 @@ def dashboard(conn: Connection, date_from: dt.date | None, date_to: dt.date | No
         totals = repo.totals(cur, window)
         series = {name: _series(repo, cur, name, start, end) for name in repo.SERIES_NAMES}
 
-        cur.execute(
-            """
-            SELECT r.id, r.user_id, u.display_name, u.email, u.phone, r.reason,
-                   r.requested_at, r.scheduled_at,
-                   (SELECT count(*) FROM child.children c
-                    WHERE c.owner_user_id = r.user_id AND c.deleted_at IS NULL)::int AS owned_children
-            FROM account.data_deletion_requests r
-            JOIN account.users u ON u.id = r.user_id
-            WHERE r.status = 'pending' AND r.requested_at >= %(start)s AND r.requested_at < %(end)s
-            ORDER BY r.scheduled_at NULLS LAST, r.requested_at
-            """,
-            window,
-        )
-        deletions = cur.fetchall()
+        deletions = repo.pending_deletions(cur, window)
 
-        cur.execute(
-            """
-            SELECT u.id, u.display_name, u.email, u.phone, u.status, u.created_at,
-                   (SELECT count(*) FROM child.children c
-                    WHERE c.owner_user_id = u.id AND c.deleted_at IS NULL)::int AS owned_children
-            FROM account.users u
-            WHERE u.status <> 'deleted' AND u.created_at >= %(start)s AND u.created_at < %(end)s
-            ORDER BY u.created_at DESC
-            LIMIT 5
-            """,
-            window,
-        )
-        newest = cur.fetchall()
+        newest = repo.newest_users(cur, window)
 
     started = totals["assessments_started"]
     return {

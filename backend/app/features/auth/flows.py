@@ -115,13 +115,13 @@ def signup_complete(db,data,ip):
     try:
         with db.transaction():
             user = accounts.insert_verified_phone_user(db, AccountUser(
-                       phone=row['target'],
-                       password_hash=sec.password_hasher.hash(data.password),
-                       display_name=data.displayName,
-                       default_relationship=data.defaultRelationship,
-                       consented_at=sec.now(),
-                       phone_verified_at=sec.now(),
-                   ))
+                phone=row['target'],
+                password_hash=sec.password_hasher.hash(data.password),
+                display_name=data.displayName,
+                default_relationship=data.defaultRelationship,
+                consented_at=sec.now(),
+                phone_verified_at=sec.now(),
+            ))
             receipt(db,user,row,documents)
             tx.mark_completed(db,row,data,user['id'])
             result = new_session(db,user,data.device,data.rememberMe,ip)
@@ -134,9 +134,9 @@ def consume_apple_challenge(db,data):
     if data.provider != 'apple':
         return None
     used = identities.remember_challenge(db, SocialChallengeUse(
-               token_hash=sec.secret_hash(data.challenge),
-               expires_at=sec.now() + timedelta(minutes=10),
-           ))
+        token_hash=sec.secret_hash(data.challenge),
+        expires_at=sec.now() + timedelta(minutes=10),
+    ))
     return None if used else failure(401,'SOCIAL_TOKEN_INVALID')
 
 
@@ -206,12 +206,12 @@ def social_complete(db,data,ip):
     try:
         with db.transaction():
             user = accounts.insert_social_user(db, AccountUser(
-                       email=row['target'],
-                       display_name=data.displayName,
-                       default_relationship=data.defaultRelationship,
-                       consented_at=sec.now(),
-                       email_verified_at=sec.now() if meta['trustedEmail'] else None,
-                   ))
+                email=row['target'],
+                display_name=data.displayName,
+                default_relationship=data.defaultRelationship,
+                consented_at=sec.now(),
+                email_verified_at=sec.now() if meta['trustedEmail'] else None,
+            ))
             identities.insert(db, SocialIdentity(provider=meta['provider'], subject=meta['subject'], user_id=user['id']))
             receipt(db,user,row,documents)
             tx.mark_completed(db,row,data,user['id'])

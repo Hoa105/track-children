@@ -37,7 +37,7 @@ class SharingService:
         self._require_owner(child_id, user_id)
         with self._conn.cursor() as cur:
             members = self._repository.list_members(cur, child_id)
-            invitations = self._repository.list_pending_invitations(cur, child_id)
+            invitations = self._repository.find_pending_invitations(cur, child_id)
             remaining_slots = max(0, MAX_SHARED_SLOTS - self._repository.count_used_slots(cur, child_id))
         return {"members": members, "invitations": invitations, "remainingSlots": remaining_slots}
 
@@ -121,7 +121,7 @@ class SharingService:
 
     def list_incoming_invitations(self, user_id: UUID) -> dict:
         with self._conn.cursor() as cur:
-            invitations = self._repository.list_incoming_invitations(cur, user_id)
+            invitations = self._repository.find_incoming_invitations(cur, user_id)
         return {"invitations": invitations}
 
 

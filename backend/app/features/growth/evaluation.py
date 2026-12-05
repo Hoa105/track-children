@@ -2,20 +2,21 @@
 
 import calendar
 from datetime import date
-import json
 import math
 from pathlib import Path
+
+import yaml
 
 from . import anthro_client
 
 TEXT_PATH = (
     Path(__file__).resolve().parents[3]
-    / "data/growth/GROWTH-PARENT-ASSESSMENT-TEXT.vi.json"
+    / "data/growth/growth-parent-assessment-text.vi.yaml"
 )
 
 
 def load_visual_ranges() -> dict:
-    data = json.loads(TEXT_PATH.read_text(encoding="utf-8"))
+    data = yaml.safe_load(TEXT_PATH.read_text(encoding="utf-8"))
     return data.get("visualRanges", {})
 
 

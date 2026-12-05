@@ -1,4 +1,4 @@
-﻿"""Admin auth policy. Expected failures are values so transaction writes commit."""
+"""Admin auth policy. Expected failures are values so transaction writes commit."""
 from datetime import timedelta
 import re
 import secrets
@@ -15,12 +15,44 @@ from app.features.auth.service import quota
 from app.shared.entities import AdminAuditLog
 
 
-def token_result(db, user, session, raw, *, repository=repo):
+ADMIN_PERMISSIONS = (
+    'report.read',
+    'user.read',
+    'user.lock',
+    'user.recover',
+    'child.stats',
+    'child.support_view',
+    'criteria.write',
+    'assessment.read',
+    'assessment.write',
+    'assessment.review',
+    'assessment.publish',
+    'activity.write',
+    'health.write',
+    'reference.write',
+    'kb.manage',
+    'chatbot.monitor',
+    'community.moderate',
+    'notification.write',
+    'legal.write',
+    'admin.manage',
+    'audit.read',
+)
+
+
+def public_admin(user):
+    # All active admins have the same authorization class. Authorization is
+    # enforced by the backend and is not persisted as role/permission rows.
+    return dict(id=str(user['id']), email=str(user['email']), fullName=user['full_name'],
+                role='admin', roles=['admin'], permissions=list(ADMIN_PERMISSIONS))
+
+
+def token_result(user, session, raw):
     expires = min(session['expires_at'], sec.now() + timedelta(minutes=15))
     return dict(accessToken=sec.access_token(user['id'], session['id'], expires,
                 audience=settings.auth_admin_audience), tokenType='Bearer',
                 expiresIn=max(1, int((expires-sec.now()).total_seconds())),
-                admin=repository.profile(db, user), refreshToken=raw, sessionExpiresAt=session['expires_at'])
+                admin=public_admin(user), refreshToken=raw, sessionExpiresAt=session['expires_at'])
 
 
 def verify_password(db, password, hashed):
@@ -52,7 +84,7 @@ def login(db, data, ip, *, repository=repo):
         expires_at=sec.now()+timedelta(hours=8),
     ))
     repository.touch_login(db, AdminUser(user['id']))
-    return token_result(db,user,session,raw,repository=repository)
+    return token_result(user,session,raw)
 
 
 def refresh(db, raw, *, repository=repo):
@@ -63,16 +95,16 @@ def refresh(db, raw, *, repository=repo):
         return failure(401,'SESSION_EXPIRED')
     replacement = secrets.token_urlsafe(48)
     repository.rotate_session(db, AdminSession(id=session['id'], refresh_token_hash=sec.secret_hash(replacement)))
-    return token_result(db,user,session,replacement,repository=repository)
+    return token_result(user,session,replacement)
 
 
 def logout(db, raw, *, repository=repo):
     repository.revoke_cookie(db, AdminSession(refresh_token_hash=sec.secret_hash(raw)))
 
 
-def me(db, request, *, repository=repo):
+def me(db, request):
     user = current_user(request,db,admin=True)
-    return user if isinstance(user,AuthFailure) else repository.profile(db,user)
+    return user if isinstance(user,AuthFailure) else public_admin(user)
 
 
 def update_profile(db, request, data, *, repository=repo):
@@ -90,7 +122,7 @@ def update_profile(db, request, data, *, repository=repo):
             'profile.update', 'admin_user', str(user['id']), admin_user_id=user['id'],
             before_data=before, after_data={'fullName': user['full_name']},
         ))
-    return repository.profile(db, user)
+    return public_admin(user)
 
 
 def change_password(db, request, data, *, repository=repo):

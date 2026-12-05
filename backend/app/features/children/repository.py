@@ -75,3 +75,29 @@ def upsert_local_profile(cur, profile: ChildProfile) -> bool:
          profile.date_of_birth, profile.gender),
     )
     return cur.fetchone() is not None
+
+
+def insert_sample_profile(executor, profile: ChildProfile):
+    executor.execute(
+        """INSERT INTO child.children
+           (id,owner_user_id,full_name,nickname,date_of_birth,gender,
+            gestational_weeks,birth_weight_kg,birth_height_cm,note)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(id) DO NOTHING""",
+        (str(profile.id), str(profile.owner_user_id), profile.full_name, profile.nickname,
+         profile.date_of_birth, profile.gender, profile.gestational_weeks,
+         profile.birth_weight_kg, profile.birth_height_cm, profile.note),
+    )
+
+
+def sample_profile_identity(db, child_id: UUID):
+    return db.execute(
+        "SELECT owner_user_id,date_of_birth FROM child.children WHERE id=%s", (child_id,),
+    ).fetchone()
+
+
+def lock_active_birth_date(db, child_id: UUID):
+    row = db.execute(
+        """SELECT date_of_birth FROM child.children
+           WHERE id=%s AND deleted_at IS NULL FOR SHARE""", (child_id,),
+    ).fetchone()
+    return row["date_of_birth"] if row else None

@@ -85,10 +85,10 @@ def change_password(db,request,data):
     session = accounts.lock_user_session(db, sid)
     previous=user.copy()
     user = accounts.replace_password(db, AccountUser(
-               password_hash=sec.password_hasher.hash(data.newPassword),
-               password_changed_at=sec.now(),
-               id=user['id'],
-           ))
+        password_hash=sec.password_hasher.hash(data.newPassword),
+        password_changed_at=sec.now(),
+        id=user['id'],
+    ))
     revoke_all(db,user['id'])
     changed(db,user['id'])
     enqueue(db,previous,'password_changed')
@@ -155,10 +155,10 @@ def setup_password(db,request,data):
         return failure(403,'VERIFIED_IDENTIFIER_REQUIRED')
     session = accounts.get_user_session(db, sid)
     user = accounts.replace_password(db, AccountUser(
-               password_hash=sec.password_hasher.hash(data.newPassword),
-               password_changed_at=sec.now(),
-               id=user['id'],
-           ))
+        password_hash=sec.password_hasher.hash(data.newPassword),
+        password_changed_at=sec.now(),
+        id=user['id'],
+    ))
     tx.consume(db,row)
     records.merge_metadata(db, AuthTransaction(metadata={'applied': True}, id=row['id']))
     changed(db,user['id'],row['id'])

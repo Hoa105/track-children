@@ -147,3 +147,9 @@ def delete_favorite(cur, favorite: ActivityFavorite):
         "DELETE FROM activity.activity_favorites WHERE user_id = %s AND activity_id = %s",
         (str(favorite.user_id), str(favorite.activity_id)),
     )
+
+
+def kdst_item(cur, activity_id: UUID) -> str | None:
+    cur.execute("SELECT kdst_item FROM activity.activities WHERE id = %s", (str(activity_id),))
+    row = cur.fetchone()
+    return row["kdst_item"] if row else None

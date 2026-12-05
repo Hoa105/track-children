@@ -15,6 +15,7 @@ from psycopg2.extensions import connection as Connection
 from pydantic import ValidationError
 
 from app.core.config import settings
+from app.features.activities import repository as activities_repository
 from app.features.diary_ai import criteria
 from app.features.diary_ai.schema import ActivityInfo
 from app.shared.clients import ai_service
@@ -47,7 +48,7 @@ def check_video(video: UploadFile) -> None:
         raise HTTPException(413, f"Video vượt quá {settings.ai_video_max_mb} MB")
 
 
-def kdst_item_for(conn: Connection, activity_id: str) -> str | None:
+def kdst_item_for(conn: Connection, activity_id: str, *, repository=activities_repository) -> str | None:
     """Bài K-DST gắn với hoạt động (activity.activities.kdst_item). Hoạt động có sẵn trên
     mobile (id dạng g0-9) không nằm trong DB → None."""
     try:
@@ -55,9 +56,7 @@ def kdst_item_for(conn: Connection, activity_id: str) -> str | None:
     except ValueError:
         return None
     with conn.cursor() as cur:
-        cur.execute("SELECT kdst_item FROM activity.activities WHERE id = %s", (str(activity_uuid),))
-        row = cur.fetchone()
-    return row["kdst_item"] if row else None
+        return repository.kdst_item(cur, activity_uuid)
 
 
 def build_meta(

@@ -17,10 +17,10 @@ from app.shared.entities import AdminAuditLog
 @pytest.fixture
 def policy(monkeypatch):
     monkeypatch.setattr(settings,'auth_secret','admin-unit-secret-12345678901234567890')
-    user=dict(id=uuid4(),is_active=True,password_hash='argon-hash',full_name='Test Admin')
+    user=dict(id=uuid4(),is_active=True,password_hash='argon-hash',full_name='Test Admin',email='admin@example.com')
     session=dict(id=uuid4(),expires_at=sec.now()+timedelta(hours=8),revoked_at=None)
     mocks={}
-    for name,value in {'lock_by_email':user,'create_session':session,'profile':{'id':str(user['id'])},
+    for name,value in {'lock_by_email':user,'create_session':session,
         'set_password':None,'lock_refresh_user':user,'lock_refresh_session':session,
         'rotate_session':None,'touch_login':None,'lock_user':user,'revoke_all':None,'audit_account_change':None}.items():
         mocks[name]=Mock(return_value=value)
@@ -38,9 +38,9 @@ def data():return AdminLogin(email='admin@example.com',password='AdminPassword12
 
 def test_profile_exposes_the_permissions_enforced_for_every_active_admin():
     user = dict(id=uuid4(), email='admin@example.com', full_name='Admin')
-    profile = repo.profile(None, user)
+    profile = service.public_admin(user)
     assert profile['role'] == 'admin' and profile['roles'] == ['admin']
-    assert profile['permissions'] == list(repo.ADMIN_PERMISSIONS)
+    assert profile['permissions'] == list(service.ADMIN_PERMISSIONS)
     assert {'user.read', 'health.write', 'admin.manage'} <= set(profile['permissions'])
 
 

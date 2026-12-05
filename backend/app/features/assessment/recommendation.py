@@ -77,7 +77,8 @@ def _load_config(path: Path) -> RecommendationConfig:
     return RecommendationConfig.model_validate(yaml.safe_load(path.read_text(encoding='utf-8')))
 
 
-_CONFIG = _load_config(Path(__file__).with_name('recommendation.vi-VN.yaml'))
+CONFIG_PATH = Path(__file__).resolve().parents[3] / 'data' / 'assessment' / 'recommendation.vi-VN.yaml'
+_CONFIG = _load_config(CONFIG_PATH)
 VERSION = _CONFIG.version
 
 

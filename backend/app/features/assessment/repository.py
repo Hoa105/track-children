@@ -75,7 +75,7 @@ def published_set(cur, age):
     return cur.fetchone()
 
 
-def drafts(cur, child_id):
+def in_progress_attempts(cur, child_id):
     cur.execute(
         """SELECT a.id, qs.age_months FROM assessment.assessments a
            JOIN assessment.question_sets qs ON qs.id = a.question_set_id

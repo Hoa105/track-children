@@ -22,6 +22,7 @@ def boundary(monkeypatch):
     identity = {
         "id": uid,
         "status": "active",
+        "last_login_at": security.now(),
         "session_revoked": None,
         "session_expiry": security.now() + timedelta(hours=1),
     }
@@ -45,9 +46,9 @@ def boundary(monkeypatch):
     )
     monkeypatch.setattr(vaccination, "require_child_access", lambda *args: None)
     monkeypatch.setattr(
-        vaccination.service, "list_child_vaccinations", lambda *args: []
+        vaccination.service, "list_child_vaccinations", lambda *args, **kwargs: []
     )
-    monkeypatch.setattr(vaccination.service, "admin_list_vaccines", lambda *args: [])
+    monkeypatch.setattr(vaccination.service, "admin_list_vaccines", lambda *args, **kwargs: [])
     previous = app.dependency_overrides.copy()
     app.dependency_overrides[get_db] = lambda: object()
 

@@ -4,34 +4,6 @@ from app.features.auth.entities import AdminSession, AdminUser
 from app.shared.entities import AdminAuditLog
 
 
-# The current auth design has one authorization class for every active admin.
-# Keep the concrete permission codes in the login/profile payload so clients do
-# not have to guess that an empty list means full access.
-ADMIN_PERMISSIONS = (
-    'report.read',
-    'user.read',
-    'user.lock',
-    'user.recover',
-    'child.stats',
-    'child.support_view',
-    'criteria.write',
-    'assessment.read',
-    'assessment.write',
-    'assessment.review',
-    'assessment.publish',
-    'activity.write',
-    'health.write',
-    'reference.write',
-    'kb.manage',
-    'chatbot.monitor',
-    'community.moderate',
-    'notification.write',
-    'legal.write',
-    'admin.manage',
-    'audit.read',
-)
-
-
 def lock_by_email(db, email):
     return db.execute('SELECT * FROM admin.admin_users WHERE email=%s FOR UPDATE', (email,)).fetchone()
 
@@ -100,13 +72,6 @@ def revoke_cookie(db, entry: AdminSession):
 def revoke_all(db, entry: AdminSession):
     db.execute('UPDATE admin.admin_sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE admin_user_id=%s',
                (entry.admin_user_id,))
-
-
-def profile(db, user):
-    # All active admins have the same authorization class. Authorization is
-    # enforced by the backend and is not persisted as role/permission rows.
-    return dict(id=str(user['id']), email=str(user['email']), fullName=user['full_name'],
-                role='admin', roles=['admin'], permissions=list(ADMIN_PERMISSIONS))
 
 
 def find_access_identity(db, parameters):

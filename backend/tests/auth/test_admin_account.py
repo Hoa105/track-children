@@ -10,6 +10,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from app.core import security as sec
+from app.features.auth.admin.service import ADMIN_PERMISSIONS
 from app.features.auth.admin import repository
 from app.main import app
 from .test_registration import database
@@ -78,7 +79,7 @@ def test_profile_update_targets_jwt_owner_only_and_requires_no_management_role(a
     other=db.execute('''INSERT INTO admin.admin_users(email,password_hash,full_name)
         VALUES ('other@example.com',%s,'Other Admin') RETURNING *''',(user['password_hash'],)).fetchone()
     response=client.patch('/admin/auth/me',headers=auth,json={'fullName':'My New Name'})
-    assert response.status_code==200 and set(response.json()['permissions'])==set(repository.ADMIN_PERMISSIONS)
+    assert response.status_code==200 and set(response.json()['permissions'])==set(ADMIN_PERMISSIONS)
     assert db.execute('SELECT full_name FROM admin.admin_users WHERE id=%s',(other['id'],)).fetchone()['full_name']=='Other Admin'
 
 

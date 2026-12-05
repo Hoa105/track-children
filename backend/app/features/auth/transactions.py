@@ -84,16 +84,16 @@ def create(db, purpose, *, user_id=None, session_id=None, target=None, channel=N
             raise ValueError('Auth transaction session owner mismatch')
     token = secrets.token_urlsafe(48)
     row = records.insert_transaction(db, AuthTransaction(
-              purpose=purpose,
-              user_id=user_id,
-              session_id=session_id,
-              target=target,
-              channel=channel,
-              secret_hash=sec.secret_hash(token),
-              metadata=metadata or {},
-              expires_at=sec.now() + timedelta(minutes=minutes),
-              created_at=sec.now(),
-          ))
+        purpose=purpose,
+        user_id=user_id,
+        session_id=session_id,
+        target=target,
+        channel=channel,
+        secret_hash=sec.secret_hash(token),
+        metadata=metadata or {},
+        expires_at=sec.now() + timedelta(minutes=minutes),
+        created_at=sec.now(),
+    ))
     return row, token
 
 
@@ -173,11 +173,11 @@ def send(db, row, token, ip, *, ip_is_hash=False):
     if not preview and not sms.send_code(row['channel'],row['target'],raw):
         return failure(503,'OTP_DELIVERY_UNAVAILABLE')
     row = records.set_delivery_code(db, AuthTransaction(
-              code_hash=hash_code(raw, row['id']),
-              expires_at=sec.now() + timedelta(minutes=5),
-              resend_at=sec.now() + timedelta(seconds=60),
-              id=row['id'],
-          ))
+        code_hash=hash_code(raw, row['id']),
+        expires_at=sec.now() + timedelta(minutes=5),
+        resend_at=sec.now() + timedelta(seconds=60),
+        id=row['id'],
+    ))
     result = ticket(row,token) if token is not None else {'expiresAt':row['expires_at'],'resendAvailableAt':row['resend_at']}
     result['deliveryStatus'] = 'preview' if preview else 'sent'
     if preview:
@@ -201,11 +201,11 @@ def verify(db, row, code):
         return failure(400 if left else 429,'OTP_INVALID' if left else 'OTP_ATTEMPTS_EXCEEDED',details={'attemptsRemaining':left})
     metadata={**row['metadata'],'verifiedCodeHash':row['code_hash']}
     return records.verify_code(db, AuthTransaction(
-               verified_at=sec.now(),
-               metadata=metadata,
-               expires_at=sec.now() + timedelta(minutes=10),
-               id=row['id'],
-           ))
+        verified_at=sec.now(),
+        metadata=metadata,
+        expires_at=sec.now() + timedelta(minutes=10),
+        id=row['id'],
+    ))
 
 
 def invalidate_other(db, user_id, exclude=None):

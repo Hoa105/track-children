@@ -2,22 +2,17 @@
 
 from datetime import datetime, time, timezone
 from functools import lru_cache
-import json
-from pathlib import Path
+
+import yaml
+
 from . import service, repository as repo, evaluation, pairing
 from .errors import GrowthError
 from .entities import GrowthEvaluationsForChild, GrowthMeasurement, GrowthRemindersForMetric
 from app.core.database import transaction
 
-TEXT_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "data/growth/GROWTH-PARENT-ASSESSMENT-TEXT.vi.json"
-)
-
-
 @lru_cache(maxsize=2)
 def _load_parent_text(modified_ns):
-    document = json.loads(TEXT_PATH.read_text(encoding="utf-8"))
+    document = yaml.safe_load(evaluation.TEXT_PATH.read_text(encoding="utf-8"))
     if document.get("schemaVersion") != "1":
         raise ValueError("Unsupported parent assessment text schema")
     if not all(isinstance(document.get(key), dict) for key in ("bmi", "head", "visualRanges")):
@@ -66,8 +61,8 @@ def _load_parent_text(modified_ns):
 
 
 def load_parent_text():
-    """Reload parent-facing text when the JSON file changes."""
-    return _load_parent_text(TEXT_PATH.stat().st_mtime_ns)
+    """Reload parent-facing text when the YAML file changes."""
+    return _load_parent_text(evaluation.TEXT_PATH.stat().st_mtime_ns)
 
 
 REASON_TEXT = {

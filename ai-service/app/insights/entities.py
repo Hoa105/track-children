@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import ClassVar
+from typing import ClassVar, Literal
 from uuid import UUID
 
 
@@ -98,3 +98,10 @@ class StaleInsights:
     table: ClassVar[str] = DiaryVideoInsight.table
 
     older_than: timedelta
+
+
+@dataclass(frozen=True, slots=True)
+class InsightClaim:
+    table: ClassVar[str] = DiaryVideoInsight.table
+
+    status: Literal["running"] = "running"

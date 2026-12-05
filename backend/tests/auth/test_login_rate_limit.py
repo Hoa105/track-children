@@ -10,6 +10,7 @@ from app.features.auth import rate_limit, service
 
 
 def worker(path):
+    settings.auth_rate_limit_backend = 'sqlite'
     settings.auth_rate_limit_path = path
     return rate_limit.consume('shared', 5, 900)
 
@@ -17,6 +18,7 @@ def worker(path):
 @pytest.fixture
 def cache(tmp_path, monkeypatch):
     path = str(tmp_path/'rate.sqlite3')
+    monkeypatch.setattr(settings, 'auth_rate_limit_backend', 'sqlite')
     monkeypatch.setattr(settings, 'auth_rate_limit_path', path)
     return path
 

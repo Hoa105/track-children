@@ -132,3 +132,13 @@ def clear_snooze(db, target: GrowthRemindersForMetric):
         f"UPDATE {target.table} SET snoozed_until=NULL WHERE child_id=%s AND metric=%s",
         (target.child_id, target.metric),
     )
+
+
+def insert_sample_measurement(db, entry: GrowthMeasurement) -> int:
+    return db.execute(
+        """INSERT INTO growth.measurements
+           (id,child_id,metric,value,measure_position,measured_at,measured_on,note)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+        (entry.id, entry.child_id, entry.metric, entry.value, entry.measure_position,
+         entry.measured_at, entry.measured_on, entry.note),
+    ).rowcount

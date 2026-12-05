@@ -128,6 +128,20 @@ class AuthRefreshHistory:
 
 
 @dataclass(frozen=True, slots=True)
+class ExpiredRefreshHistory:
+    table: ClassVar[str] = AuthRefreshHistory.table
+
+    expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class LimiterTransactions:
+    table: ClassVar[str] = AuthTransaction.table
+
+    limiter: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class SocialIdentity:
     table: ClassVar[str] = "account.social_identities"
     primary_key: ClassVar[tuple[str, ...]] = ("provider", "subject")
@@ -152,6 +166,20 @@ class ExpiredSocialChallenges:
     table: ClassVar[str] = SocialChallengeUse.table
 
     expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class KnownDeviceRetention:
+    table: ClassVar[str] = AccountUser.table
+
+    cutoff: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class DeletedAccountConsentRetention:
+    table: ClassVar[str] = AuthConsentReceipt.table
+
+    as_of: datetime
 
 
 @dataclass(frozen=True, slots=True)

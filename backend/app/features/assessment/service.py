@@ -7,6 +7,7 @@ from enum import Enum, auto
 
 from . import content, repository
 from .entities import Assessment, AssessmentAnswer, AssessmentQuestion, AssessmentResult
+from .schemas import AssessmentAttempt
 from .result_presenter import build_result_view_model
 from .rule_engine import AGE_MONTHS, add_calendar_months, evaluate
 
@@ -42,25 +43,25 @@ def _attempt(repo, cur, child_id, attempt_id, *, lock=False):
     return found
 
 
-def _serialize(repo, cur, attempt, age, current_age):
+def _serialize(repo, cur, attempt, age, current_age) -> AssessmentAttempt:
     answers = repo.answers(cur, attempt.id)
     result = repo.result_view(cur, attempt.id)
     questions = (result["question_snapshot"] if result is not None
                  else repo.questions(cur, attempt.id))
-    return {
-        "id": attempt.id,
-        "age_months": age,
-        "status": attempt.status,
-        "started_at": attempt.started_at,
-        "completed_at": attempt.completed_at,
-        "version": attempt.update_version,
-        "answers": answers,
-        "regression": attempt.regression_response,
-        "caregiver_concern": attempt.caregiver_concern,
-        "editable": attempt.status == "in_progress" and age == current_age,
-        "questions": questions,
-        "result": result,
-    }
+    return AssessmentAttempt(
+        id=attempt.id,
+        age_months=age,
+        status=attempt.status,
+        started_at=attempt.started_at,
+        completed_at=attempt.completed_at,
+        version=attempt.update_version,
+        answers=answers,
+        regression=attempt.regression_response,
+        caregiver_concern=attempt.caregiver_concern,
+        editable=attempt.status == "in_progress" and age == current_age,
+        questions=questions,
+        result=result,
+    )
 
 
 def overview(conn, child, offset=420, *, repo=repository):
@@ -71,7 +72,7 @@ def overview(conn, child, offset=420, *, repo=repository):
     with conn.cursor() as cur:
         weeks = repo.gestational_weeks(cur, child_id)
         question_set = repo.published_set(cur, age)
-        drafts = repo.drafts(cur, child_id)
+        drafts = repo.in_progress_attempts(cur, child_id)
         draft = next((item for item in drafts if item["age_months"] == age), None)
         completed = repo.completed_attempts(cur, child_id)
         return {
@@ -95,7 +96,7 @@ def overview(conn, child, offset=420, *, repo=repository):
         }
 
 
-def load(conn, child, attempt_id, offset=420, *, repo=repository):
+def load(conn, child, attempt_id, offset=420, *, repo=repository) -> AssessmentAttempt:
     with conn.cursor() as cur:
         attempt, age = _attempt(repo, cur, child["id"], attempt_id)
         return _serialize(repo, cur, attempt, age, age_for(child["date_of_birth"], today(offset)))
@@ -107,7 +108,7 @@ def history(conn, child, age=None, offset=0, limit=20, *, repo=repository):
         return {"items": rows[:limit], "has_more": len(rows) > limit}
 
 
-def start(conn, child, user_id, attempt_id, guidance=False, offset=420, *, repo=repository):
+def start(conn, child, user_id, attempt_id, guidance=False, offset=420, *, repo=repository) -> AssessmentAttempt:
     child_id = child["id"]
     birth = child["date_of_birth"]
     with conn, conn.cursor() as cur:
@@ -160,7 +161,7 @@ def _require_editable(attempt, age, child, offset):
         raise AssessmentError(AssessmentErrorKind.CONFLICT, "Bé đã sang mốc mới. Bài cũ được giữ để xem; hãy bắt đầu bài ở mốc hiện tại")
 
 
-def save(conn, child, attempt_id, body, offset=420, *, repo=repository):
+def save(conn, child, attempt_id, body, offset=420, *, repo=repository) -> AssessmentAttempt:
     child_id = child["id"]
     with conn, conn.cursor() as cur:
         attempt, age = _attempt(repo, cur, child_id, attempt_id, lock=True)
@@ -176,7 +177,7 @@ def save(conn, child, attempt_id, body, offset=420, *, repo=repository):
         return _serialize(repo, cur, *_attempt(repo, cur, child_id, attempt_id), age)
 
 
-def complete(conn, child, attempt_id, version, offset=420, *, repo=repository):
+def complete(conn, child, attempt_id, version, offset=420, *, repo=repository) -> AssessmentAttempt:
     child_id = child["id"]
     with conn, conn.cursor() as cur:
         attempt, age = _attempt(repo, cur, child_id, attempt_id, lock=True)
@@ -187,10 +188,10 @@ def complete(conn, child, attempt_id, version, offset=420, *, repo=repository):
         if attempt.update_version != version:
             raise AssessmentError(AssessmentErrorKind.CONFLICT, "Bài đã thay đổi. Tải lại trước khi hoàn thành")
         current = _serialize(repo, cur, attempt, age, age)
-        questions = current["questions"]
+        questions = current.questions
         regression = attempt.regression_response
         concern = attempt.caregiver_concern
-        if len(current["answers"]) != len(questions) or not regression or not concern:
+        if len(current.answers) != len(questions) or not regression or not concern:
             raise AssessmentError(AssessmentErrorKind.INVALID, "Trả lời đủ các kỹ năng và hai câu hỏi bổ sung trước khi xem kết quả")
 
         fingerprint = hashlib.sha256(
@@ -198,7 +199,7 @@ def complete(conn, child, attempt_id, version, offset=420, *, repo=repository):
         ).hexdigest()
         engine = evaluate(
             expected_question_ids=[item["code"] for item in questions],
-            answers=current["answers"],
+            answers=current.answers,
             regression=regression,
             caregiver_concern=concern,
             question_set_age_months=age,

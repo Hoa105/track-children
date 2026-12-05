@@ -121,13 +121,13 @@ def register(db, data, ip):
     try:
         with db.transaction():
             user = accounts.insert_pending_user(db, AccountUser(
-                       email=email,
-                       phone=data.phone,
-                       password_hash=sec.password_hasher.hash(data.password),
-                       display_name=data.displayName,
-                       default_relationship=data.defaultRelationship,
-                       consented_at=sec.now(),
-                   ))
+                email=email,
+                phone=data.phone,
+                password_hash=sec.password_hasher.hash(data.password),
+                display_name=data.displayName,
+                default_relationship=data.defaultRelationship,
+                consented_at=sec.now(),
+            ))
             result, delivery = issue(db,user)
             if isinstance(result, AuthFailure):
                 accounts.delete_pending_user(db, AccountUser(id=user['id']))

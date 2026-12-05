@@ -14,7 +14,8 @@ from fastapi.testclient import TestClient
 from app.core import security as sec
 from app.core.config import settings
 from app.features.auth import rate_limit
-from app.features.auth.admin import repository, service
+from app.features.auth.admin.service import ADMIN_PERMISSIONS
+from app.features.auth.admin import service
 from app.features.auth.admin.schemas import AdminLogin
 from app.main import app
 from .test_registration import database
@@ -255,7 +256,7 @@ def test_active_admin_has_complete_unique_permissions(admin_env):
     client,db,user=admin_env
     data=login(client).json()['admin']
     assert data['roles']==['admin'] and data['role']=='admin'
-    assert set(data['permissions'])==set(repository.ADMIN_PERMISSIONS)
+    assert set(data['permissions'])==set(ADMIN_PERMISSIONS)
     assert len(data['permissions'])==len(set(data['permissions']))
     db.execute('UPDATE admin.admin_users SET is_active=false WHERE id=%s',(user['id'],))
     error(login(client),403,'ACCOUNT_UNAVAILABLE')

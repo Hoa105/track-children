@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import pytest
 
-from app.insights.entities import DiaryVideoInsight
+from app.insights.entities import DiaryVideoInsight, InsightClaim
 from app.schemas.insight import NewInsight
 
 
@@ -34,11 +34,11 @@ class MemoryInsightStore:
     def get_many(self, insight_ids):
         return [dict(self.rows[i]) for i in insight_ids if i in self.rows]
 
-    def claim_next(self):
+    def claim_next(self, claim: InsightClaim = InsightClaim()):
         now = dt.datetime.now(dt.timezone.utc)
         for row in sorted(self.rows.values(), key=lambda r: r["created_at"]):
             if row["status"] == "pending" and row["run_after"] <= now:
-                row.update(status="running", attempts=row["attempts"] + 1)
+                row.update(status=claim.status, attempts=row["attempts"] + 1)
                 return dict(row)
         return None
 

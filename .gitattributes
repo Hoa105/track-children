@@ -1,0 +1,2 @@
+# Preserve the verified bytes referenced by the password blocklist manifest.
+/backend/data/auth/common-passwords.txt text eol=lf

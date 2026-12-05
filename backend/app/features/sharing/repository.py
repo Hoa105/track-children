@@ -57,7 +57,7 @@ def list_members(cur, child_id: UUID) -> list[dict]:
     return cur.fetchall()
 
 
-def list_pending_invitations(cur, child_id: UUID) -> list[dict]:
+def find_pending_invitations(cur, child_id: UUID) -> list[dict]:
     cur.execute(
         """SELECT id,invitee_email,invitee_phone,relationship,proposed_permissions,
                   status,expires_at,created_at
@@ -75,6 +75,22 @@ def lock_active_member(cur, child_id: UUID, member_id: UUID) -> bool:
         (str(member_id), str(child_id)),
     )
     return cur.fetchone() is not None
+
+
+def insert_sample_member(db, member: ChildMember) -> None:
+    db.execute(
+        """INSERT INTO child.child_members(id,child_id,user_id,relationship)
+           VALUES (%s,%s,%s,%s) ON CONFLICT(child_id,user_id) DO NOTHING""",
+        (member.id, member.child_id, member.user_id, member.relationship),
+    )
+
+
+def insert_sample_permission(db, permission: ChildMemberPermission) -> None:
+    db.execute(
+        """INSERT INTO child.child_member_permissions(member_id,data_scope,access_level)
+           VALUES (%s,%s,%s) ON CONFLICT DO NOTHING""",
+        (permission.member_id, permission.data_scope, permission.access_level),
+    )
 
 
 def upsert_permission(cur, permission: ChildMemberPermission) -> None:
@@ -177,7 +193,7 @@ def lock_pending_invitation(cur, invitation_id: UUID, user_id: UUID) -> ChildInv
     return _invitation_from_row(row) if row else None
 
 
-def list_incoming_invitations(cur, user_id: UUID) -> list[dict]:
+def find_incoming_invitations(cur, user_id: UUID) -> list[dict]:
     cur.execute(
         f"""SELECT i.id, i.child_id, c.full_name AS child_name,
                    inviter.display_name AS inviter_name, i.relationship,

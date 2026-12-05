@@ -9,7 +9,7 @@ import threading
 import time
 
 from app.insights import service
-from app.insights.entities import StaleInsights
+from app.insights.entities import InsightClaim, StaleInsights
 from app.insights.repository import InsightStore
 from app.llm.client import VideoAnalyzer
 
@@ -38,7 +38,7 @@ class InsightWorker:
 
     def run_once(self) -> bool:
         """Xử lý tối đa một job. True nếu đã xử lý (gọi tiếp ngay)."""
-        job = self.store.claim_next()
+        job = self.store.claim_next(InsightClaim())
         if job is None:
             return False
         service.process(job, self.store, self.analyzer, self.options)

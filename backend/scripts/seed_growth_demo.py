@@ -3,6 +3,7 @@
 import calendar
 import json
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from uuid import NAMESPACE_URL, uuid5
 
 import httpx
@@ -10,6 +11,14 @@ from psycopg.rows import dict_row
 import psycopg
 from app.core.config import settings
 from app.core.security import password_hasher
+from app.features.auth import repository as accounts_repository
+from app.features.auth.entities import AccountUser
+from app.features.children import repository as profiles_repository
+from app.features.children.entities import ChildProfile
+from app.features.growth import repository as growth_repository
+from app.features.growth.entities import GrowthMeasurement
+from app.features.sharing import repository as sharing_repository
+from app.features.sharing.entities import ChildMember, ChildMemberPermission
 
 PASSWORD = "BeLonKhon2026!"
 
@@ -43,47 +52,29 @@ def main():
     inserted = 0
     with psycopg.connect(settings.database_url, row_factory=dict_row) as db:
         for uid, email, name, relationship in accounts:
-            existing = db.execute(
-                "SELECT id FROM account.users WHERE email=%s", (email,)
-            ).fetchone()
+            existing = accounts_repository.find_id_by_email(db, email)
             if existing and existing["id"] != uid:
                 raise RuntimeError(
                     "Fixture email belongs to another account; refusing overwrite"
                 )
-            db.execute(
-                """INSERT INTO account.users(id,email,password_hash,display_name,
-                default_relationship,status,email_verified_at,consented_at)
-                VALUES (%s,%s,%s,%s,%s,'active',now(),now()) ON CONFLICT(id) DO NOTHING""",
-                (uid, email, password_hasher.hash(PASSWORD), name, relationship),
-            )
+            accounts_repository.insert_sample_user(db, AccountUser(
+                id=uid, email=email, password_hash=password_hasher.hash(PASSWORD),
+                display_name=name, default_relationship=relationship, status="active",
+            ))
         for cid, name, birth, gender, end in children:
-            db.execute(
-                """INSERT INTO child.children(id,owner_user_id,full_name,nickname,
-                date_of_birth,gender,birth_weight_kg,birth_height_cm,note)
-                VALUES (%s,%s,%s,%s,%s,%s,3.2,49,'Synthetic local growth fixture; not clinical data')
-                ON CONFLICT(id) DO NOTHING""",
-                (cid, owner, name, name.split()[0], birth, gender),
-            )
-            current = db.execute(
-                "SELECT owner_user_id,date_of_birth FROM child.children WHERE id=%s",
-                (cid,),
-            ).fetchone()
+            profiles_repository.insert_sample_profile(db, ChildProfile(
+                cid, owner, name, birth, gender, nickname=name.split()[0],
+                birth_weight_kg=Decimal("3.2"), birth_height_cm=Decimal("49"),
+                note="Synthetic local growth fixture; not clinical data",
+            ))
+            current = profiles_repository.sample_profile_identity(db, cid)
             if current["owner_user_id"] != owner or current["date_of_birth"] != birth:
                 raise RuntimeError(
                     "Fixture profile was edited; refusing to append incompatible data"
                 )
             member = ident(str(cid) + "viewer")
-            db.execute(
-                """INSERT INTO child.child_members(id,child_id,user_id,relationship)
-                VALUES (%s,%s,%s,'father') ON CONFLICT(child_id,user_id) DO NOTHING""",
-                (member, cid, viewer),
-            )
-            for scope in ("growth",):
-                db.execute(
-                    """INSERT INTO child.child_member_permissions(member_id,data_scope,access_level)
-                    VALUES (%s,%s,'view') ON CONFLICT DO NOTHING""",
-                    (member, scope),
-                )
+            sharing_repository.insert_sample_member(db, ChildMember(cid, viewer, "father", id=member))
+            sharing_repository.insert_sample_permission(db, ChildMemberPermission(member, "growth", "view"))
             for month in sorted(
                 set(
                     [0, 1, 2, 3, 4, 6, 8, 9, 10, 12, 14, 15, 16, 18, 20, 21]
@@ -123,23 +114,12 @@ def main():
                 ]:
                     mid = ident(str(cid) + str(day) + metric)
                     # Stable IDs make reruns idempotent, including soft-deleted fixture rows.
-                    inserted += db.execute(
-                        """INSERT INTO growth.measurements
-                        (id,child_id,metric,value,measured_on,measured_at,measure_position,note)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,'Synthetic local fixture')
-                        ON CONFLICT DO NOTHING""",
-                        (
-                            mid,
-                            cid,
-                            metric,
-                            value,
-                            day,
-                            datetime(
-                                day.year, day.month, day.day, 2, tzinfo=timezone.utc
-                            ),
-                            position if metric == "height" else None,
-                        ),
-                    ).rowcount
+                    inserted += growth_repository.insert_sample_measurement(db, GrowthMeasurement(
+                        child_id=cid, metric=metric, value=Decimal(str(value)), measured_on=day,
+                        measured_at=datetime(day.year, day.month, day.day, 2, tzinfo=timezone.utc),
+                        measure_position=position if metric == "height" else None,
+                        created_by=None, note="Synthetic local fixture", id=mid,
+                    ))
     # Exercise the real server/auth/R path and populate persistent derived caches.
     with httpx.Client(base_url="http://127.0.0.1:8000", timeout=60) as client:
         result = client.post(

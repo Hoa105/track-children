@@ -9,6 +9,9 @@ import calendar
 import datetime as dt
 from decimal import Decimal
 from uuid import UUID, NAMESPACE_URL, uuid5
+from app.features.children.repository import lock_active_birth_date
+from app.features.growth.entities import GrowthMeasurement
+from app.features.growth.repository import insert_sample_measurement
 
 
 # month, kg, cm (length before 24 months, standing height thereafter), head cm
@@ -62,23 +65,16 @@ def seed(db, child_id: UUID, today: dt.date | None = None) -> int:
     today = today or dt.datetime.now(LOCAL_TIMEZONE).date()
     inserted = 0
     with db.transaction():
-        child = db.execute(
-            """SELECT date_of_birth FROM child.children
-               WHERE id = %s AND deleted_at IS NULL FOR SHARE""", (child_id,)
-        ).fetchone()
-        if child is None:
+        born = lock_active_birth_date(db, child_id)
+        if born is None:
             raise ValueError("Child does not exist or is deleted; pass an existing local demo child UUID")
-        born = child["date_of_birth"]
         if born > today:
             raise ValueError("Child date of birth is in the future")
-        for row in sample_rows(child_id, born, today):
-            result = db.execute(
-                """INSERT INTO growth.measurements
-                   (id, child_id, metric, value, measure_position, measured_at, measured_on, note)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                   ON CONFLICT DO NOTHING""", row
+        for ident, _, metric, value, position, measured_at, measured_on, note in sample_rows(child_id, born, today):
+            entry = GrowthMeasurement(
+                child_id, metric, value, measured_on, measured_at, position, None, note, id=UUID(ident),
             )
-            inserted += result.rowcount
+            inserted += insert_sample_measurement(db, entry)
     return inserted
 
 

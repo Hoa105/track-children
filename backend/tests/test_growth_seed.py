@@ -17,10 +17,10 @@ def test_calendar_month_end_and_no_future_measurements():
 
 def test_positions_daily_uniqueness_and_stable_ids():
     rows = list(sample_rows(CHILD, dt.date(2020, 1, 1), dt.date(2026, 10, 29)))
-    assert len(rows) == 39
+    assert len(rows) == 42
     assert len({(r[1], r[2], r[6]) for r in rows}) == len(rows)
     assert rows == list(sample_rows(CHILD, dt.date(2020, 1, 1), dt.date(2026, 10, 29)))
-    assert max(r[6] for r in rows) < dt.date(2025, 1, 1)
+    assert max(r[6] for r in rows) == dt.date(2025, 7, 1)
     for row in rows:
         assert row[3] > 0
         expected = ("lying" if row[6] < dt.date(2022, 1, 1) else "standing")

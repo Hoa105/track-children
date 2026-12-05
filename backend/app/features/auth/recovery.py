@@ -74,10 +74,10 @@ def start(db,data,ip):
     # Return identical public state before any outbound provider call. A task
     # runs for both eligible and dummy requests, after the response is sent.
     row=records.set_recovery_code(db, AuthTransaction(
-            code_hash=sec.secret_hash(__import__('secrets').token_urlsafe(32)),
-            resend_at=sec.now() + timedelta(seconds=60),
-            id=row['id'],
-        ))
+        code_hash=sec.secret_hash(__import__('secrets').token_urlsafe(32)),
+        resend_at=sec.now() + timedelta(seconds=60),
+        id=row['id'],
+    ))
     return {**tx.ticket(row,token),'message':MESSAGE}
 
 

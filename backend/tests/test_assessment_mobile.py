@@ -24,28 +24,28 @@ def workspace(db,actor,monkeypatch):
     return {'id':child,'date_of_birth':dt.date(2025,11,15),'access':'edit'},user,qs,item
 
 def answer(db,child,a,value='achieved'):
-    return m.save(db,child,a['id'],SaveBody(expected_version=a['version'],answers={q['code']:value for q in a['questions']},regression='no',caregiver_concern='no'))
+    return m.save(db,child,a.id,SaveBody(expected_version=a.version,answers={q['code']:value for q in a.questions},regression='no',caregiver_concern='no'))
 
 def test_parent_flow_pins_content_saves_completes_and_freezes_history(db,actor,workspace,monkeypatch):
     from app.features.assessment import recommendation
 
     child,user,qs,item=workspace
     attempt_id=uuid4();a=m.start(db,child,user,attempt_id)
-    assert a['answers']=={} and a['regression'] is None and a['caregiver_concern'] is None
-    assert m.start(db,child,user,uuid4())['id']==attempt_id
-    a=answer(db,child,a,'not_yet');done=m.complete(db,child,a['id'],a['version'])
-    assert done['status']=='completed' and done['result']['release_status']=='published'
-    assert 'preview_diagnostics' not in done['result']
-    assert done['result']['recommendation']['title']=='Khuyến cáo'
+    assert a.answers=={} and a.regression is None and a.caregiver_concern is None
+    assert m.start(db,child,user,uuid4()).id==attempt_id
+    a=answer(db,child,a,'not_yet');done=m.complete(db,child,a.id,a.version)
+    assert done.status=='completed' and done.result['release_status']=='published'
+    assert 'preview_diagnostics' not in done.result
+    assert done.result['recommendation']['title']=='Khuyến cáo'
     monkeypatch.setattr(recommendation, '_CONFIG', recommendation._CONFIG.model_copy(update={
         'title': 'Khuyến cáo đã cập nhật',
         'version': 'vi-VN-recommendation-v2',
     }))
-    assert m.complete(db,child,a['id'],1)['result']==done['result']
+    assert m.complete(db,child,a.id,1).result==done.result
     admin.create_content_revision(db,actor,item['id'],__import__('app.features.assessment.admin.schema',fromlist=['AdminContentRevisionCreate']).AdminContentRevisionCreate(expectedRevision=1,payload={**item['payload'],'question_vi':'Updated question text after completion'},sourceRefs=item['source_refs']))
     admin.delete_content(db,actor,item['id'])
-    loaded=m.load(db,child,a['id'])
-    assert loaded['result']==done['result'] and loaded['questions']==done['questions']
+    loaded=m.load(db,child,a.id)
+    assert loaded.result==done.result and loaded.questions==done.questions
     assert m.history(db,child)['items'][0]['summary']['not_yet']==1
     assert m.overview(db,child)['completed_milestones']==[2]
     with pytest.raises(m.AssessmentError):answer(db,child,loaded)
@@ -55,7 +55,7 @@ def test_current_milestone_never_requires_old_attempt(db,workspace,monkeypatch):
     monkeypatch.setattr(m,'today',lambda offset=420:dt.date(2026,3,15))
     state=m.overview(db,child)
     assert state['age_months']==4 and state['draft'] is None and len(state['past_drafts'])==1
-    assert not m.load(db,child,a['id'])['editable']
+    assert not m.load(db,child,a.id).editable
     with pytest.raises(m.AssessmentError) as rejected:answer(db,child,a)
     assert rejected.value.kind is m.AssessmentErrorKind.CONFLICT
     # A missing published new set cannot make the API silently open an old set.
@@ -64,20 +64,20 @@ def test_current_milestone_never_requires_old_attempt(db,workspace,monkeypatch):
 
 def test_incomplete_and_stale_requests_leave_no_result_then_valid_request_freezes_recommendation(db,workspace):
     child,user,qs,item=workspace;a=m.start(db,child,user,uuid4())
-    with pytest.raises(m.AssessmentError):m.complete(db,child,a['id'],1)
+    with pytest.raises(m.AssessmentError):m.complete(db,child,a.id,1)
     a=answer(db,child,a,'not_yet')
-    with pytest.raises(m.AssessmentError):m.save(db,child,a['id'],SaveBody(expected_version=1,answers={}))
-    with pytest.raises(m.AssessmentError):m.save(db,child,a['id'],SaveBody(expected_version=a['version'],answers={'outside':'achieved'}))
-    assert m.load(db,child,a['id'])['status']=='in_progress'
+    with pytest.raises(m.AssessmentError):m.save(db,child,a.id,SaveBody(expected_version=1,answers={}))
+    with pytest.raises(m.AssessmentError):m.save(db,child,a.id,SaveBody(expected_version=a.version,answers={'outside':'achieved'}))
+    assert m.load(db,child,a.id).status=='in_progress'
     with db.cursor() as cur:
-        cur.execute('SELECT count(*) AS count FROM assessment.assessment_results WHERE assessment_id=%s',(a['id'],))
+        cur.execute('SELECT count(*) AS count FROM assessment.assessment_results WHERE assessment_id=%s',(a.id,))
         assert cur.fetchone()['count']==0
-    done=m.complete(db,child,a['id'],a['version'])
-    assert done['status']=='completed'
-    recommendation=done['result']['recommendation']
+    done=m.complete(db,child,a.id,a.version)
+    assert done.status=='completed'
+    recommendation=done.result['recommendation']
     assert recommendation['reasons']==['Kết quả đánh giá ghi nhận một kỹ năng bé chưa làm được ở mốc hiện tại.']
     with db.cursor() as cur:
-        cur.execute('SELECT view_snapshot FROM assessment.assessment_results WHERE assessment_id=%s',(a['id'],))
+        cur.execute('SELECT view_snapshot FROM assessment.assessment_results WHERE assessment_id=%s',(a.id,))
         assert cur.fetchone()['view_snapshot']['recommendation']==recommendation
 
 def test_child_access_is_enforced_for_every_parent_endpoint(db,workspace):
@@ -99,7 +99,7 @@ def test_preterm_requires_explicit_guidance_and_no_auto_correction(db,workspace)
     with db,db.cursor() as cur:cur.execute('UPDATE child.children SET gestational_weeks=32 WHERE id=%s',(child['id'],))
     assert m.overview(db,child)['guidance_required']
     with pytest.raises(m.AssessmentError):m.start(db,child,user,uuid4())
-    assert m.start(db,child,user,uuid4(),guidance=True)['age_months']==2
+    assert m.start(db,child,user,uuid4(),guidance=True).age_months==2
 
 @pytest.mark.parametrize('day,expected',[(dt.date(2026,1,14),None),(dt.date(2026,1,15),2),(dt.date(2026,3,14),2),(dt.date(2026,3,15),4),(dt.date(2030,11,15),60),(dt.date(2030,12,14),60),(dt.date(2030,12,15),None)])
 def test_open_window_uses_calendar_milestones_and_full_sixtieth_month(day,expected):

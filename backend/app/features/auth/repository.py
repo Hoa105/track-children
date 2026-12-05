@@ -3,19 +3,16 @@
 from app.features.auth.entities import (
     AccountUser,
     AuthRefreshHistory,
+    DataDeletionRequest,
     UserSession,
     VerifiedContact,
 )
 
 from psycopg.types.json import Jsonb
-from app.features.auth.entities import (
-    AccountUser,
-    UserSession,
-    VerifiedContact,
+from app.features.notifications.entities import (
+    DeviceTokensForSession,
+    DeviceTokensForUser,
 )
-from app.features.notifications.entities import DeviceTokensForUser
-from app.features.notifications.entities import DeviceTokensForSession
-from app.features.auth.entities import DataDeletionRequest
 
 
 from app.features.auth.admin.repository import (
@@ -38,8 +35,14 @@ def create_session(db, entry: UserSession):
         """INSERT INTO account.user_sessions
         (user_id,refresh_token_hash,platform,expires_at,created_at,remember_me)
         VALUES (%s,%s,%s,%s,%s,%s) RETURNING *""",
-        (entry.user_id, entry.refresh_token_hash, entry.platform, entry.expires_at,
-         entry.created_at, entry.remember_me),
+        (
+            entry.user_id,
+            entry.refresh_token_hash,
+            entry.platform,
+            entry.expires_at,
+            entry.created_at,
+            entry.remember_me,
+        ),
     ).fetchone()
 
 
@@ -64,16 +67,8 @@ def disable_session_devices(db, target: DeviceTokensForSession):
     )
 
 
-def lock_user(db, parameters):
-    return db.execute(
-        "SELECT * FROM account.users WHERE id=%s FOR UPDATE", parameters
-    ).fetchone()
-
-
 def lock_user_by_email(db, parameters):
-    return db.execute(
-        "SELECT * FROM account.users WHERE email=%s FOR UPDATE", parameters
-    ).fetchone()
+    return db.execute("SELECT * FROM account.users WHERE email=%s FOR UPDATE", parameters).fetchone()
 
 
 def reset_login_attempts(db, entry: AccountUser):
@@ -87,18 +82,6 @@ def find_session_reference(db, parameters):
     return db.execute(
         "SELECT user_id,id FROM account.user_sessions WHERE refresh_token_hash=%s",
         parameters,
-    ).fetchone()
-
-
-def lock_session_user(db, parameters):
-    return db.execute(
-        "SELECT * FROM account.users WHERE id=%s FOR UPDATE", parameters
-    ).fetchone()
-
-
-def lock_session(db, parameters):
-    return db.execute(
-        "SELECT * FROM account.user_sessions WHERE id=%s FOR UPDATE", parameters
     ).fetchone()
 
 
@@ -130,33 +113,36 @@ def record_failed_login(db, entry: AccountUser):
 
 
 def lock_user_by_phone(db, parameters):
-    return db.execute(
-        "SELECT * FROM account.users WHERE phone=%s FOR UPDATE", parameters
-    ).fetchone()
+    return db.execute("SELECT * FROM account.users WHERE phone=%s FOR UPDATE", parameters).fetchone()
 
 
 def session_owner(db, session_id):
-    return db.execute('SELECT user_id FROM account.user_sessions WHERE id=%s', (session_id,)).fetchone()
+    return db.execute("SELECT user_id FROM account.user_sessions WHERE id=%s", (session_id,)).fetchone()
 
 
 def user_status(db, user_id):
-    return db.execute('SELECT status FROM account.users WHERE id=%s', (user_id,)).fetchone()
+    return db.execute("SELECT status FROM account.users WHERE id=%s", (user_id,)).fetchone()
 
 
 def lock_known_devices(db, user_id):
-    return db.execute('SELECT auth_known_devices FROM account.users WHERE id=%s FOR UPDATE', (user_id,)).fetchone()
+    return db.execute(
+        "SELECT auth_known_devices FROM account.users WHERE id=%s FOR UPDATE", (user_id,)
+    ).fetchone()
 
 
 def save_known_devices(db, entry: AccountUser):
-    db.execute('UPDATE account.users SET auth_known_devices=%s WHERE id=%s', (Jsonb(entry.auth_known_devices), entry.id))
+    db.execute(
+        "UPDATE account.users SET auth_known_devices=%s WHERE id=%s",
+        (Jsonb(entry.auth_known_devices), entry.id),
+    )
 
 
 def lock_operation(db, key):
-    db.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (key,))
+    db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (key,))
 
 
 def find_id_by_phone(db, phone):
-    return db.execute('SELECT id FROM account.users WHERE phone=%s', (phone,)).fetchone()
+    return db.execute("SELECT id FROM account.users WHERE phone=%s", (phone,)).fetchone()
 
 
 def insert_verified_phone_user(db, entry: AccountUser):
@@ -178,7 +164,7 @@ def insert_verified_phone_user(db, entry: AccountUser):
 
 
 def find_id_by_email(db, email):
-    return db.execute('SELECT id FROM account.users WHERE email=%s', (email,)).fetchone()
+    return db.execute("SELECT id FROM account.users WHERE email=%s", (email,)).fetchone()
 
 
 def insert_social_user(db, entry: AccountUser):
@@ -199,54 +185,56 @@ def insert_social_user(db, entry: AccountUser):
 
 
 def lock_account(db, user_id):
-    return db.execute('SELECT * FROM account.users WHERE id=%s FOR UPDATE', (user_id,)).fetchone()
+    return db.execute("SELECT * FROM account.users WHERE id=%s FOR UPDATE", (user_id,)).fetchone()
 
 
 def revoke_account_sessions(db, entry: UserSession):
     db.execute(
-        'UPDATE account.user_sessions SET revoked_at=COALESCE(revoked_at,%s) WHERE user_id=%s',
+        "UPDATE account.user_sessions SET revoked_at=COALESCE(revoked_at,%s) WHERE user_id=%s",
         (entry.revoked_at, entry.user_id),
     )
 
 
 def disable_user_devices(db, entry: DeviceTokensForUser):
-    db.execute('UPDATE account.device_tokens SET is_active=false WHERE user_id=%s', (entry.user_id,))
+    db.execute("UPDATE account.device_tokens SET is_active=false WHERE user_id=%s", (entry.user_id,))
 
 
 def lock_user_session(db, session_id):
-    return db.execute('SELECT * FROM account.user_sessions WHERE id=%s FOR UPDATE', (session_id,)).fetchone()
+    return db.execute(
+        "SELECT * FROM account.user_sessions WHERE id=%s FOR UPDATE", (session_id,)
+    ).fetchone()
 
 
 def replace_password(db, entry: AccountUser):
     return db.execute(
-        'UPDATE account.users SET password_hash=%s,password_changed_at=%s WHERE id=%s RETURNING *',
+        "UPDATE account.users SET password_hash=%s,password_changed_at=%s WHERE id=%s RETURNING *",
         (entry.password_hash, entry.password_changed_at, entry.id),
     ).fetchone()
 
 
 def get_user_session(db, session_id):
-    return db.execute('SELECT * FROM account.user_sessions WHERE id=%s', (session_id,)).fetchone()
+    return db.execute("SELECT * FROM account.user_sessions WHERE id=%s", (session_id,)).fetchone()
 
 
 def update_verified_contact(db, entry: VerifiedContact, field):
     if field not in {"email", "phone"}:
         raise ValueError("Unsupported identifier field")
     return db.execute(
-        f'UPDATE account.users SET {field}=%s,{field}_verified_at=%s WHERE id=%s RETURNING *',
+        f"UPDATE account.users SET {field}=%s,{field}_verified_at=%s WHERE id=%s RETURNING *",
         (entry.value, entry.verified_at, entry.user_id),
     ).fetchone()
 
 
 def revoke_other_sessions(db, entry: UserSession):
     db.execute(
-        'UPDATE account.user_sessions SET revoked_at=COALESCE(revoked_at,%s) WHERE user_id=%s AND id<>%s',
+        "UPDATE account.user_sessions SET revoked_at=COALESCE(revoked_at,%s) WHERE user_id=%s AND id<>%s",
         (entry.revoked_at, entry.user_id, entry.id),
     )
 
 
 def rotate_user_session(db, entry: UserSession):
     return db.execute(
-        'UPDATE account.user_sessions SET refresh_token_hash=%s WHERE id=%s RETURNING *',
+        "UPDATE account.user_sessions SET refresh_token_hash=%s WHERE id=%s RETURNING *",
         (entry.refresh_token_hash, entry.id),
     ).fetchone()
 
@@ -254,38 +242,43 @@ def rotate_user_session(db, entry: UserSession):
 def find_account_by_identifier(db, identifier, field):
     if field not in {"email", "phone"}:
         raise ValueError("Unsupported identifier field")
-    return db.execute(f'SELECT * FROM account.users WHERE {field}=%s', (identifier,)).fetchone()
+    return db.execute(f"SELECT * FROM account.users WHERE {field}=%s", (identifier,)).fetchone()
 
 
 def lock_account_id(db, user_id):
-    db.execute('SELECT id FROM account.users WHERE id=%s FOR UPDATE', (user_id,))
+    db.execute("SELECT id FROM account.users WHERE id=%s FOR UPDATE", (user_id,))
 
 
 def get_account(db, user_id):
-    return db.execute('SELECT * FROM account.users WHERE id=%s', (user_id,)).fetchone()
+    return db.execute("SELECT * FROM account.users WHERE id=%s", (user_id,)).fetchone()
 
 
 def email_verification(db, user_id):
-    return db.execute('SELECT email,email_verified_at FROM account.users WHERE id=%s', (user_id,)).fetchone()
+    return db.execute(
+        "SELECT email,email_verified_at FROM account.users WHERE id=%s", (user_id,)
+    ).fetchone()
 
 
 def overwrite_other_revocations(db, entry: UserSession):
-    db.execute('UPDATE account.user_sessions SET revoked_at=%s WHERE user_id=%s AND id<>%s', (entry.revoked_at, entry.user_id, entry.id))
+    db.execute(
+        "UPDATE account.user_sessions SET revoked_at=%s WHERE user_id=%s AND id<>%s",
+        (entry.revoked_at, entry.user_id, entry.id),
+    )
 
 
 def lock_child_ownership(db):
-    db.execute('LOCK TABLE child.children IN SHARE ROW EXCLUSIVE MODE NOWAIT')
+    db.execute("LOCK TABLE child.children IN SHARE ROW EXCLUSIVE MODE NOWAIT")
 
 
 def find_owned_child(db, user_id):
     return db.execute(
-        'SELECT id FROM child.children WHERE owner_user_id=%s AND deleted_at IS NULL LIMIT 1',
+        "SELECT id FROM child.children WHERE owner_user_id=%s AND deleted_at IS NULL LIMIT 1",
         (user_id,),
     ).fetchone()
 
 
 def anonymize_account(db, entry: AccountUser):
-    db.execute('SELECT account.anonymize_user(%s)', (entry.id,))
+    db.execute("SELECT account.anonymize_user(%s)", (entry.id,))
 
 
 def finish_account_deletion(db, entry: AccountUser):
@@ -296,19 +289,21 @@ def finish_account_deletion(db, entry: AccountUser):
 
 
 def set_email_verification(db, entry: AccountUser):
-    db.execute('UPDATE account.users SET email_verified_at=%s WHERE id=%s', (entry.email_verified_at, entry.id))
+    db.execute(
+        "UPDATE account.users SET email_verified_at=%s WHERE id=%s", (entry.email_verified_at, entry.id)
+    )
 
 
 def revoke_older_sessions(db, entry: UserSession):
     db.execute(
-        'UPDATE account.user_sessions SET revoked_at=COALESCE(revoked_at,%s) WHERE user_id=%s AND created_at<=%s',
+        "UPDATE account.user_sessions SET revoked_at=COALESCE(revoked_at,%s) WHERE user_id=%s AND created_at<=%s",
         (entry.revoked_at, entry.user_id, entry.created_at),
     )
 
 
 def disable_revoked_devices(db, entry: DeviceTokensForUser):
     db.execute(
-        'UPDATE account.device_tokens SET is_active=false WHERE user_id=%s AND session_id IN (SELECT id FROM account.user_sessions WHERE user_id=%s AND revoked_at IS NOT NULL)',
+        "UPDATE account.device_tokens SET is_active=false WHERE user_id=%s AND session_id IN (SELECT id FROM account.user_sessions WHERE user_id=%s AND revoked_at IS NOT NULL)",
         (entry.user_id, entry.user_id),
     )
 
@@ -335,12 +330,14 @@ def find_refresh_reference(db, token_hash):
 
 
 def get_refresh_use(db, token_hash):
-    return db.execute('SELECT used_at FROM account.auth_refresh_history WHERE token_hash=%s', (token_hash,)).fetchone()
+    return db.execute(
+        "SELECT used_at FROM account.auth_refresh_history WHERE token_hash=%s", (token_hash,)
+    ).fetchone()
 
 
 def insert_refresh_history(db, entry: AuthRefreshHistory):
     db.execute(
-        'INSERT INTO account.auth_refresh_history(token_hash,session_id,expires_at,used_at) VALUES (%s,%s,%s,%s)',
+        "INSERT INTO account.auth_refresh_history(token_hash,session_id,expires_at,used_at) VALUES (%s,%s,%s,%s)",
         (entry.token_hash, entry.session_id, entry.expires_at, entry.used_at),
     )
 
@@ -358,7 +355,7 @@ def update_account_profile(db, entry: AccountUser):
 
 
 def replace_legacy_password(db, entry: AccountUser):
-    db.execute('UPDATE account.users SET password_hash=%s WHERE id=%s', (entry.password_hash, entry.id))
+    db.execute("UPDATE account.users SET password_hash=%s WHERE id=%s", (entry.password_hash, entry.id))
 
 
 def lock_registration_issuance(db):
@@ -366,7 +363,9 @@ def lock_registration_issuance(db):
 
 
 def lock_by_contact(db, email, phone):
-    return db.execute('SELECT * FROM account.users WHERE email=%s OR phone=%s FOR UPDATE', (email, phone)).fetchone()
+    return db.execute(
+        "SELECT * FROM account.users WHERE email=%s OR phone=%s FOR UPDATE", (email, phone)
+    ).fetchone()
 
 
 def insert_pending_user(db, entry: AccountUser):
@@ -388,7 +387,7 @@ def insert_pending_user(db, entry: AccountUser):
 
 
 def delete_pending_user(db, entry: AccountUser):
-    db.execute('DELETE FROM account.users WHERE id=%s', (entry.id,))
+    db.execute("DELETE FROM account.users WHERE id=%s", (entry.id,))
 
 
 def activate_verified_contact(db, entry: VerifiedContact, column):
@@ -401,7 +400,10 @@ def activate_verified_contact(db, entry: VerifiedContact, column):
 
 
 def set_password_change_date(db, entry: AccountUser):
-    db.execute('UPDATE account.users SET password_changed_at=%s WHERE id=%s', (entry.password_changed_at, entry.id))
+    db.execute(
+        "UPDATE account.users SET password_changed_at=%s WHERE id=%s",
+        (entry.password_changed_at, entry.id),
+    )
 
 
 def clear_known_devices(db, entry: AccountUser):
@@ -410,7 +412,7 @@ def clear_known_devices(db, entry: AccountUser):
 
 def backdate_verified_email(db, entry: AccountUser):
     db.execute(
-        'UPDATE account.users SET email_verified_at=%s WHERE id=%s AND email_verified_at IS NOT NULL',
+        "UPDATE account.users SET email_verified_at=%s WHERE id=%s AND email_verified_at IS NOT NULL",
         (entry.email_verified_at, entry.id),
     )
 
@@ -428,3 +430,23 @@ def owned_child_count(db, user_id):
         "SELECT count(*) AS n FROM child.children WHERE owner_user_id=%s AND deleted_at IS NULL",
         (user_id,),
     ).fetchone()["n"]
+
+
+def insert_sample_user(executor, entry: AccountUser):
+    executor.execute(
+        """INSERT INTO account.users
+           (id,email,password_hash,display_name,default_relationship,status,consented_at,email_verified_at)
+           VALUES (%s,%s,%s,%s,%s,%s,now(),now()) ON CONFLICT (id) DO NOTHING""",
+        (
+            str(entry.id),
+            entry.email,
+            entry.password_hash,
+            entry.display_name,
+            entry.default_relationship,
+            entry.status,
+        ),
+    )
+
+
+def install_local_auth_samples(db, template: AccountUser):
+    db.execute("SELECT account.seed_local_auth_samples(%s)", (template.password_hash,))

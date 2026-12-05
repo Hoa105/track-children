@@ -1,49 +1,46 @@
 """Retention queries for authentication records."""
 
-from dataclasses import dataclass
-from datetime import datetime
-from typing import ClassVar
-
-from app.features.auth.entities import AccountUser, AuthConsentReceipt, AuthTransaction, LegacyAuthCode
-
-
-@dataclass(frozen=True, slots=True)
-class KnownDeviceRetention:
-    table: ClassVar[str] = AccountUser.table
-
-    cutoff: datetime
+from app.features.auth.entities import (
+    AccountUser,
+    AuthTransaction,
+    DeletedAccountConsentRetention,
+    ExpiredRefreshHistory,
+    ExpiredSocialChallenges,
+    KnownDeviceRetention,
+    LegacyAuthCode,
+    UserSession,
+)
 
 
-@dataclass(frozen=True, slots=True)
-class DeletedAccountConsentRetention:
-    table: ClassVar[str] = AuthConsentReceipt.table
-
-    as_of: datetime
+def transaction_time(db):
+    return db.execute("SELECT now() AS value").fetchone()["value"]
 
 
-def delete_legacy_codes(db, table: str):
-    if table == LegacyAuthCode.table:
-        db.execute("DELETE FROM account.auth_codes WHERE expires_at < now() - interval '1 day'")
-    elif table == AuthTransaction.table:
+def delete_legacy_codes(db, target: LegacyAuthCode | AuthTransaction):
+    if isinstance(target, LegacyAuthCode):
+        db.execute(
+            "DELETE FROM account.auth_codes WHERE expires_at < %s::timestamptz - interval '1 day'",
+            (target.expires_at,),
+        )
+    else:
         db.execute(
             """DELETE FROM account.auth_transactions
                WHERE purpose IN ('legacy_verify_contact','legacy_reset_password')
-                 AND expires_at < now() - interval '1 day'"""
+                 AND expires_at < %s::timestamptz - interval '1 day'""",
+            (target.expires_at,),
         )
-    else:
-        raise ValueError("Unsupported legacy authentication storage")
 
 
-def delete_expired_sessions(db):
-    db.execute("DELETE FROM account.user_sessions WHERE expires_at <= now()")
+def delete_expired_sessions(db, target: UserSession):
+    db.execute("DELETE FROM account.user_sessions WHERE expires_at <= %s", (target.expires_at,))
 
 
-def delete_expired_social_challenges(db):
-    db.execute("DELETE FROM account.social_challenge_uses WHERE expires_at <= now()")
+def delete_expired_social_challenges(db, target: ExpiredSocialChallenges):
+    db.execute("DELETE FROM account.social_challenge_uses WHERE expires_at <= %s", (target.expires_at,))
 
 
-def delete_expired_refresh_history(db):
-    db.execute("DELETE FROM account.auth_refresh_history WHERE expires_at <= now()")
+def delete_expired_refresh_history(db, target: ExpiredRefreshHistory):
+    db.execute("DELETE FROM account.auth_refresh_history WHERE expires_at <= %s", (target.expires_at,))
 
 
 def prune_known_devices(db, target: KnownDeviceRetention):
@@ -68,10 +65,11 @@ def prune_deleted_account_consents(db, target: DeletedAccountConsentRetention):
     )
 
 
-def clear_deleted_account_devices(db):
+def clear_account_devices(db, target: AccountUser):
     db.execute(
         """UPDATE account.users SET auth_known_devices='[]'::jsonb
-           WHERE status='deleted' AND auth_known_devices<>'[]'::jsonb"""
+           WHERE status=%s AND auth_known_devices<>'[]'::jsonb""",
+        (target.status,),
     )
 
 

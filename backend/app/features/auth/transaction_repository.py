@@ -1,14 +1,11 @@
 """SQL persistence for authentication transactions and consent."""
 
 from app.features.auth.entities import (
+    AuthConsentReceipt,
     AuthTransaction,
 )
 
 from psycopg.types.json import Jsonb
-from app.features.auth.entities import (
-    AuthConsentReceipt,
-    AuthTransaction,
-)
 
 
 def insert_consent(db, entry: AuthConsentReceipt):
@@ -43,15 +40,22 @@ def insert_transaction(db, entry: AuthTransaction):
 
 
 def lock_transaction(db, transaction_id):
-    return db.execute('SELECT * FROM account.auth_transactions WHERE id=%s FOR UPDATE', (transaction_id,)).fetchone()
+    return db.execute(
+        "SELECT * FROM account.auth_transactions WHERE id=%s FOR UPDATE", (transaction_id,)
+    ).fetchone()
 
 
 def consume(db, entry: AuthTransaction):
-    db.execute('UPDATE account.auth_transactions SET consumed_at=%s WHERE id=%s', (entry.consumed_at, entry.id))
+    db.execute(
+        "UPDATE account.auth_transactions SET consumed_at=%s WHERE id=%s", (entry.consumed_at, entry.id)
+    )
 
 
 def complete(db, entry: AuthTransaction):
-    db.execute('UPDATE account.auth_transactions SET metadata=%s,consumed_at=%s WHERE id=%s', (Jsonb(entry.metadata), entry.consumed_at, entry.id))
+    db.execute(
+        "UPDATE account.auth_transactions SET metadata=%s,consumed_at=%s WHERE id=%s",
+        (Jsonb(entry.metadata), entry.consumed_at, entry.id),
+    )
 
 
 def set_delivery_code(db, entry: AuthTransaction):
@@ -66,7 +70,7 @@ def set_delivery_code(db, entry: AuthTransaction):
 
 def record_failed_code(db, entry: AuthTransaction):
     db.execute(
-        'UPDATE account.auth_transactions SET attempt_count=attempt_count+1,metadata=%s WHERE id=%s',
+        "UPDATE account.auth_transactions SET attempt_count=attempt_count+1,metadata=%s WHERE id=%s",
         (Jsonb(entry.metadata), entry.id),
     )
 
@@ -104,11 +108,16 @@ def invalidate_other_signups(db, entry: AuthTransaction):
 
 
 def transaction_target(db, transaction_id):
-    return db.execute('SELECT target FROM account.auth_transactions WHERE id=%s', (transaction_id,)).fetchone()
+    return db.execute(
+        "SELECT target FROM account.auth_transactions WHERE id=%s", (transaction_id,)
+    ).fetchone()
 
 
 def merge_metadata(db, entry: AuthTransaction):
-    db.execute('UPDATE account.auth_transactions SET metadata=metadata || %s WHERE id=%s', (Jsonb(entry.metadata), entry.id))
+    db.execute(
+        "UPDATE account.auth_transactions SET metadata=metadata || %s WHERE id=%s",
+        (Jsonb(entry.metadata), entry.id),
+    )
 
 
 def latest_security_change(db, user_id):
@@ -143,11 +152,15 @@ def set_recovery_code(db, entry: AuthTransaction):
 
 
 def transaction_owner(db, transaction_id):
-    return db.execute('SELECT user_id FROM account.auth_transactions WHERE id=%s', (transaction_id,)).fetchone()
+    return db.execute(
+        "SELECT user_id FROM account.auth_transactions WHERE id=%s", (transaction_id,)
+    ).fetchone()
 
 
 def try_lock_transaction(db, transaction_id):
-    return db.execute('SELECT * FROM account.auth_transactions WHERE id=%s FOR UPDATE SKIP LOCKED', (transaction_id,)).fetchone()
+    return db.execute(
+        "SELECT * FROM account.auth_transactions WHERE id=%s FOR UPDATE SKIP LOCKED", (transaction_id,)
+    ).fetchone()
 
 
 def set_recovery_delivery(db, entry: AuthTransaction):
@@ -158,7 +171,9 @@ def set_recovery_delivery(db, entry: AuthTransaction):
 
 
 def extend_expiry(db, entry: AuthTransaction):
-    db.execute('UPDATE account.auth_transactions SET expires_at=%s WHERE id=%s', (entry.expires_at, entry.id))
+    db.execute(
+        "UPDATE account.auth_transactions SET expires_at=%s WHERE id=%s", (entry.expires_at, entry.id)
+    )
 
 
 def invalidate_older_recoveries(db, entry: AuthTransaction):
@@ -186,7 +201,10 @@ def pending_recovery_jobs(db, now, limit):
 
 
 def replace_metadata(db, entry: AuthTransaction):
-    return db.execute('UPDATE account.auth_transactions SET metadata=%s WHERE id=%s RETURNING *', (Jsonb(entry.metadata), entry.id)).fetchone()
+    return db.execute(
+        "UPDATE account.auth_transactions SET metadata=%s WHERE id=%s RETURNING *",
+        (Jsonb(entry.metadata), entry.id),
+    ).fetchone()
 
 
 def latest_relay_event(db, user_id, target_hash):
@@ -230,11 +248,13 @@ def set_notice(db, entry: AuthTransaction):
 
 
 def delete_for_account(db, entry: AuthTransaction):
-    db.execute('DELETE FROM account.auth_transactions WHERE user_id=%s', (entry.user_id,))
+    db.execute("DELETE FROM account.auth_transactions WHERE user_id=%s", (entry.user_id,))
 
 
 def find_event(db, secret_hash):
-    return db.execute('SELECT 1 FROM account.auth_transactions WHERE secret_hash=%s', (secret_hash,)).fetchone()
+    return db.execute(
+        "SELECT 1 FROM account.auth_transactions WHERE secret_hash=%s", (secret_hash,)
+    ).fetchone()
 
 
 def latest_apple_event(db, user_id):
@@ -246,14 +266,14 @@ def latest_apple_event(db, user_id):
 
 def complete_apple_event(db, entry: AuthTransaction):
     db.execute(
-        'UPDATE account.auth_transactions SET secret_hash=%s,consumed_at=%s WHERE id=%s',
+        "UPDATE account.auth_transactions SET secret_hash=%s,consumed_at=%s WHERE id=%s",
         (entry.secret_hash, entry.consumed_at, entry.id),
     )
 
 
 def invalidate_older_for_account(db, entry: AuthTransaction):
     db.execute(
-        'UPDATE account.auth_transactions SET invalidated_at=%s WHERE user_id=%s AND consumed_at IS NULL AND created_at<=%s',
+        "UPDATE account.auth_transactions SET invalidated_at=%s WHERE user_id=%s AND consumed_at IS NULL AND created_at<=%s",
         (entry.invalidated_at, entry.user_id, entry.created_at),
     )
 

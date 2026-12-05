@@ -24,21 +24,21 @@ def insert(db, user_id, channel, target, code_id, code_hash, expires_at):
     table, purpose = storage(db)
     if table == AuthTransaction.table:
         return legacy.insert_compact_code(db, AuthTransaction(
-                   id=code_id,
-                   user_id=user_id,
-                   purpose=purpose,
-                   channel=channel,
-                   target=target,
-                   code_hash=code_hash,
-                   expires_at=expires_at,
-                   secret_hash=sec.secret_hash(secrets.token_urlsafe(48)),
-               ))
+            id=code_id,
+            user_id=user_id,
+            purpose=purpose,
+            channel=channel,
+            target=target,
+            code_hash=code_hash,
+            expires_at=expires_at,
+            secret_hash=sec.secret_hash(secrets.token_urlsafe(48)),
+        ))
     return legacy.insert_legacy_code(db, LegacyAuthCode(
-               id=code_id,
-               user_id=user_id,
-               purpose=purpose,
-               channel=channel,
-               target=target,
-               code_hash=code_hash,
-               expires_at=expires_at,
-           ))
+        id=code_id,
+        user_id=user_id,
+        purpose=purpose,
+        channel=channel,
+        target=target,
+        code_hash=code_hash,
+        expires_at=expires_at,
+    ))

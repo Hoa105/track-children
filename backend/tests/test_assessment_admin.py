@@ -413,11 +413,10 @@ def test_recommendation_is_composed_from_all_relevant_inputs(mode,regression,con
 
 
 def test_recommendation_config_controls_visibility_priority_and_content(tmp_path, monkeypatch):
-    from pathlib import Path
     import yaml
     from app.features.assessment import recommendation
 
-    path = Path(recommendation.__file__).with_name('recommendation.vi-VN.yaml')
+    path = recommendation.CONFIG_PATH
     data = yaml.safe_load(path.read_text(encoding='utf-8'))
     data['version'] = 'vi-VN-recommendation-v2'
     data['show_when'] = ['regression_reported', 'not_yet']
@@ -448,12 +447,11 @@ def test_recommendation_config_controls_visibility_priority_and_content(tmp_path
     ({'text': 'Nội dung.'}, 'unconditional rule last'),
 ])
 def test_invalid_recommendation_config_is_rejected_at_load(tmp_path, rule, message):
-    from pathlib import Path
     import yaml
     from pydantic import ValidationError
     from app.features.assessment import recommendation
 
-    path = Path(recommendation.__file__).with_name('recommendation.vi-VN.yaml')
+    path = recommendation.CONFIG_PATH
     data = yaml.safe_load(path.read_text(encoding='utf-8'))
     data['professional_advice'].insert(0, rule)
     path = tmp_path / path.name

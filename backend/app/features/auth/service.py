@@ -19,7 +19,6 @@ from app.features.auth.registration import register, verify, resend
 from app.core import security as sec
 from app.core.config import settings
 
-from app.features.auth import repository as accounts
 from app.features.auth.entities import (
     AccountUser,
     AuthRefreshHistory,
@@ -186,11 +185,11 @@ def session_by_token(db, raw):
     hashed = sec.secret_hash(raw)
     found = repository.find_session_reference(db, (hashed,))
     if not found and settings.auth_v2_enabled:
-        found=accounts.find_session_in_history(db, hashed)
+        found=repository.find_session_in_history(db, hashed)
     if not found:
         return None
-    u = repository.lock_user(db, (found["user_id"],))
-    s = repository.lock_session(db, (found["id"],))
+    u = repository.lock_account(db, found["user_id"])
+    s = repository.lock_user_session(db, found["id"])
     return (u, s) if s else None
 
 
@@ -219,28 +218,28 @@ def rotating_refresh(db,raw):
     import hmac
     import hashlib
     hashed=sec.secret_hash(raw)
-    reference=accounts.find_refresh_reference(db, hashed)
+    reference=repository.find_refresh_reference(db, hashed)
     if not reference:
         return failure(401,'REFRESH_TOKEN_INVALID')
-    user=repository.lock_user(db,(reference['user_id'],))
-    session=repository.lock_session(db,(reference['id'],))
+    user=repository.lock_account(db,reference['user_id'])
+    session=repository.lock_user_session(db,reference['id'])
     if not session or session['revoked_at'] or user['status']!='active' or session['expires_at']<=sec.now():
         return failure(401,'SESSION_REVOKED')
     next_raw=hmac.new(settings.auth_secret.encode(),('refresh:'+str(session['id'])+':'+raw).encode(),hashlib.sha256).hexdigest()
     if session['refresh_token_hash'] != hashed:
-        previous=accounts.get_refresh_use(db, hashed)
+        previous=repository.get_refresh_use(db, hashed)
         if (previous and sec.now()-previous['used_at'] <= timedelta(seconds=5)
                 and session['refresh_token_hash']==sec.secret_hash(next_raw)):
             return token_result(session,next_raw)
         revoke(db,session['id'])
         return failure(401,'REFRESH_TOKEN_REUSED')
-    accounts.insert_refresh_history(db, AuthRefreshHistory(
+    repository.insert_refresh_history(db, AuthRefreshHistory(
         token_hash=hashed,
         session_id=session['id'],
         expires_at=session['expires_at'],
         used_at=sec.now(),
     ))
-    session=accounts.rotate_user_session(db, UserSession(refresh_token_hash=sec.secret_hash(next_raw), id=session['id']))
+    session=repository.rotate_user_session(db, UserSession(refresh_token_hash=sec.secret_hash(next_raw), id=session['id']))
     return token_result(session,next_raw)
 
 
@@ -254,18 +253,18 @@ def _lock_user(db, request: Request):
     user = current_user(request, db)
     if isinstance(user, AuthFailure):
         return user
-    return accounts.lock_account(db, user['id'])
+    return repository.lock_account(db, user['id'])
 
 
 def update_profile(db, request: Request, data):
     user = _lock_user(db, request)
     if isinstance(user, AuthFailure):
         return user
-    updated = accounts.update_account_profile(db, AccountUser(
-                  display_name=data.displayName,
-                  default_relationship=data.defaultRelationship,
-                  id=user['id'],
-              ))
+    updated = repository.update_account_profile(db, AccountUser(
+        display_name=data.displayName,
+        default_relationship=data.defaultRelationship,
+        id=user['id'],
+    ))
     return public_user(updated)
 
 
@@ -275,8 +274,8 @@ def change_password(db, request: Request, data):
         return user
     if not user["password_hash"] or not sec.verify_password(data.currentPassword, user["password_hash"]):
         return failure(401, "INVALID_CREDENTIALS")
-    accounts.replace_legacy_password(db, AccountUser(password_hash=sec.password_hasher.hash(data.newPassword), id=user['id']))
+    repository.replace_legacy_password(db, AccountUser(password_hash=sec.password_hasher.hash(data.newPassword), id=user['id']))
     # A password change invalidates every refresh session, including the one
     # used by this request. The client must sign in again afterwards.
-    accounts.revoke_account_sessions(db, UserSession(revoked_at=sec.now(), user_id=user['id']))
+    repository.revoke_account_sessions(db, UserSession(revoked_at=sec.now(), user_id=user['id']))
     return None

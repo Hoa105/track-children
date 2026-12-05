@@ -25,6 +25,10 @@ def browser_request(request: Request):
 router = APIRouter(prefix='/admin/auth',tags=['Admin Auth'],dependencies=[Depends(browser_request)])
 
 
+def get_admin_repository():
+    return repository
+
+
 def clear_cookie(response):
     response.delete_cookie(COOKIE,path=COOKIE_PATH,httponly=True,
                            secure=settings.app_env != 'local',samesite='strict')
@@ -43,16 +47,16 @@ def session_response(result):
 
 
 @router.post('/login')
-def login(data: AdminLogin, request: Request):
+def login(data: AdminLogin, request: Request, repo=Depends(get_admin_repository)):
     with transaction() as db:
-        result = service.login(db,data,client_ip(request))
+        result = service.login(db,data,client_ip(request),repository=repo)
     return session_response(result)
 
 
 @router.post('/refresh')
-def refresh(request: Request):
+def refresh(request: Request, repo=Depends(get_admin_repository)):
     with transaction() as db:
-        result = service.refresh(db,request.cookies.get(COOKIE,''))
+        result = service.refresh(db,request.cookies.get(COOKIE,''),repository=repo)
     response = session_response(result)
     return clear_cookie(response) if isinstance(result,AuthFailure) else response
 
@@ -65,23 +69,23 @@ def me(request: Request):
 
 
 @router.patch('/me')
-def update_profile(data: AdminProfileUpdate, request: Request):
+def update_profile(data: AdminProfileUpdate, request: Request, repo=Depends(get_admin_repository)):
     with transaction() as db:
-        result = service.update_profile(db, request, data)
+        result = service.update_profile(db, request, data, repository=repo)
     return output(result)
 
 
 @router.post('/logout',status_code=204)
-def logout(request: Request):
+def logout(request: Request, repo=Depends(get_admin_repository)):
     with transaction() as db:
-        service.logout(db,request.cookies.get(COOKIE,''))
+        service.logout(db,request.cookies.get(COOKIE,''),repository=repo)
     return clear_cookie(Response(status_code=204,headers={'Cache-Control':'no-store'}))
 
 
 @router.post('/change-password',status_code=204)
-def change_password(data: AdminPasswordChange, request: Request):
+def change_password(data: AdminPasswordChange, request: Request, repo=Depends(get_admin_repository)):
     with transaction() as db:
-        result = service.change_password(db,request,data)
+        result = service.change_password(db,request,data,repository=repo)
     if isinstance(result,AuthFailure):
         return output(result)
     return clear_cookie(Response(status_code=204,headers={'Cache-Control':'no-store'}))

@@ -7,10 +7,16 @@ trước khi có đăng nhập thật. Chạy lại an toàn:
 """
 
 import datetime as dt
+from decimal import Decimal
+from uuid import UUID
 
 import psycopg2
 
 from app.core.config import settings
+from app.features.auth import repository as accounts
+from app.features.auth.entities import AccountUser
+from app.features.children import repository as profiles
+from app.features.children.entities import ChildProfile
 
 # Mật khẩu demo của mobile (TreXanh123) — hash bcrypt chỉ để thỏa NOT NULL, chưa dùng để đăng nhập
 _PASSWORD_HASH = "$2b$12$demo.only.not.a.real.hash.for.login.xxxxxxxxxxxxxxxxxx"
@@ -40,27 +46,16 @@ def _months_ago(today: dt.date, months: int) -> dt.date:
 def seed(today: dt.date | None = None) -> None:
     today = today or dt.date.today()
     with psycopg2.connect(settings.database_url) as conn, conn.cursor() as cur:
-        for user_id, email, name, username, relationship in PARENTS:
-            cur.execute(
-                """
-                INSERT INTO account.users
-                  (id, email, password_hash, display_name, default_relationship,
-                   status, consented_at, email_verified_at)
-                VALUES (%s, %s, %s, %s, %s, 'active', now(), now())
-                ON CONFLICT (id) DO NOTHING
-                """,
-                (user_id, email, _PASSWORD_HASH, name, RELATIONSHIP_CODES[relationship]),
-            )
+        for user_id, email, name, _, relationship in PARENTS:
+            accounts.insert_sample_user(cur, AccountUser(
+                id=UUID(user_id), email=email, password_hash=_PASSWORD_HASH, display_name=name,
+                default_relationship=RELATIONSHIP_CODES[relationship], status="active",
+            ))
         for child_id, owner, name, gender, months in CHILDREN:
-            cur.execute(
-                """
-                INSERT INTO child.children
-                  (id, owner_user_id, full_name, date_of_birth, gender, gestational_weeks, birth_weight_kg)
-                VALUES (%s, %s, %s, %s, %s, 40, 3.2)
-                ON CONFLICT (id) DO NOTHING
-                """,
-                (child_id, owner, name, _months_ago(today, months), gender),
-            )
+            profiles.insert_sample_profile(cur, ChildProfile(
+                UUID(child_id), UUID(owner), name, _months_ago(today, months), gender,
+                gestational_weeks=40, birth_weight_kg=Decimal("3.2"),
+            ))
     print(f"Seeded {len(PARENTS)} parents and {len(CHILDREN)} children.")
 
 

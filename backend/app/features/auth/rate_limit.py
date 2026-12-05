@@ -12,8 +12,8 @@ from app.core.config import settings
 from app.core.database import transaction
 from app.core.security import secret_hash
 from app.features.auth import rate_limit_repository as repository
-from app.features.auth.entities import AuthTransaction
-from app.features.auth.rate_limit_repository import RateLimitCounter
+from app.features.auth.entities import AuthTransaction, LimiterTransactions
+from app.features.auth.rate_limit_entities import ExpiredRateLimitCounters, RateLimitCounter
 
 
 def connection():
@@ -28,7 +28,7 @@ def consume(key, limit, seconds, *, repo=repository):
         return postgres_consume(key, limit, seconds, repo=repo)
     now = time.time()
     with connection() as db:
-        repo.sqlite_purge(db, now)
+        repo.sqlite_purge(db, ExpiredRateLimitCounters(now))
         attempts, reset = repo.sqlite_increment(db, RateLimitCounter(key, resets_at=now + seconds))
         return max(1, math.ceil(reset - now)) if attempts > limit else None
 
@@ -43,10 +43,10 @@ def clear(key, *, repo=repository):
 def purge(*, repo=repository):
     if settings.auth_rate_limit_backend == 'postgres':
         with transaction() as db:
-            repo.postgres_purge(db)
+            repo.postgres_purge(db, LimiterTransactions())
         return
     with connection() as db:
-        repo.sqlite_purge(db, time.time())
+        repo.sqlite_purge(db, ExpiredRateLimitCounters(time.time()))
 
 
 def postgres_consume(key, limit, seconds, *, repo=repository):

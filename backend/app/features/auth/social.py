@@ -141,9 +141,9 @@ def register(db, data, claims):
     accounts.lock_operation(db, 'social:' + provider + ':' + subject)
     if provider == 'apple':
         used = identities.remember_challenge(db, SocialChallengeUse(
-                   token_hash=sec.secret_hash(data.challenge),
-                   expires_at=sec.now() + timedelta(minutes=10),
-               ))
+            token_hash=sec.secret_hash(data.challenge),
+            expires_at=sec.now() + timedelta(minutes=10),
+        ))
         if not used:
             return failure(401, 'SOCIAL_TOKEN_INVALID')
         identities.remove_expired_challenges(db, ExpiredSocialChallenges(expires_at=sec.now()))
@@ -163,12 +163,12 @@ def register(db, data, claims):
             with db.transaction():
                 name = (str(claims.get('name') or data.displayName).strip() or 'Phụ huynh')[:150]
                 user = accounts.insert_social_user(db, AccountUser(
-                           email=email,
-                           display_name=name,
-                           default_relationship=data.defaultRelationship,
-                           consented_at=sec.now(),
-                           email_verified_at=sec.now(),
-                       ))
+                    email=email,
+                    display_name=name,
+                    default_relationship=data.defaultRelationship,
+                    consented_at=sec.now(),
+                    email_verified_at=sec.now(),
+                ))
                 identities.insert(db, SocialIdentity(provider=provider, subject=subject, user_id=user['id']))
         except psycopg.errors.UniqueViolation:
             return failure(409, 'SOCIAL_ACCOUNT_CONFLICT')

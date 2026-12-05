@@ -6,11 +6,6 @@ from app.features.auth.entities import (
     SocialIdentity,
 )
 
-from app.features.auth.entities import (
-    SocialChallengeUse,
-    SocialIdentity,
-)
-
 
 def remember_challenge(db, entry: SocialChallengeUse):
     return db.execute(
@@ -34,42 +29,47 @@ def find_user_by_identity(db, provider, subject):
 
 def insert(db, entry: SocialIdentity):
     db.execute(
-        'INSERT INTO account.social_identities(provider,subject,user_id) VALUES (%s,%s,%s)',
+        "INSERT INTO account.social_identities(provider,subject,user_id) VALUES (%s,%s,%s)",
         (entry.provider, entry.subject, entry.user_id),
     )
 
 
 def identity_owner(db, provider, subject):
     return db.execute(
-        'SELECT user_id FROM account.social_identities WHERE provider=%s AND subject=%s',
+        "SELECT user_id FROM account.social_identities WHERE provider=%s AND subject=%s",
         (provider, subject),
     ).fetchone()
 
 
 def provider_history(db, user_id):
-    return db.execute('SELECT provider,created_at FROM account.social_identities WHERE user_id=%s', (user_id,)).fetchall()
+    return db.execute(
+        "SELECT provider,created_at FROM account.social_identities WHERE user_id=%s", (user_id,)
+    ).fetchall()
 
 
 def get_user_identity(db, provider, subject, user_id):
     return db.execute(
-        'SELECT * FROM account.social_identities WHERE provider=%s AND subject=%s AND user_id=%s',
+        "SELECT * FROM account.social_identities WHERE provider=%s AND subject=%s AND user_id=%s",
         (provider, subject, user_id),
     ).fetchone()
 
 
 def identity_subject(db, user_id, provider):
     return db.execute(
-        'SELECT subject FROM account.social_identities WHERE user_id=%s AND provider=%s',
+        "SELECT subject FROM account.social_identities WHERE user_id=%s AND provider=%s",
         (user_id, provider),
     ).fetchone()
 
 
 def list_for_user(db, user_id):
-    return db.execute('SELECT * FROM account.social_identities WHERE user_id=%s', (user_id,)).fetchall()
+    return db.execute("SELECT * FROM account.social_identities WHERE user_id=%s", (user_id,)).fetchall()
 
 
 def delete_for_provider(db, entry: SocialIdentity):
-    db.execute('DELETE FROM account.social_identities WHERE user_id=%s AND provider=%s', (entry.user_id, entry.provider))
+    db.execute(
+        "DELETE FROM account.social_identities WHERE user_id=%s AND provider=%s",
+        (entry.user_id, entry.provider),
+    )
 
 
 def apple_subject(db, user_id):
@@ -80,7 +80,7 @@ def apple_subject(db, user_id):
 
 
 def delete_for_account(db, entry: SocialIdentity):
-    db.execute('DELETE FROM account.social_identities WHERE user_id=%s', (entry.user_id,))
+    db.execute("DELETE FROM account.social_identities WHERE user_id=%s", (entry.user_id,))
 
 
 def lock_apple_account(db, subject):
@@ -94,11 +94,14 @@ def lock_apple_account(db, subject):
 
 
 def remove_expired_challenges(db, entry: ExpiredSocialChallenges):
-    db.execute('DELETE FROM account.social_challenge_uses WHERE expires_at < %s', (entry.expires_at,))
+    db.execute("DELETE FROM account.social_challenge_uses WHERE expires_at < %s", (entry.expires_at,))
 
 
 def backdate_for_account(db, entry: SocialIdentity):
-    db.execute('UPDATE account.social_identities SET created_at=%s WHERE user_id=%s', (entry.created_at, entry.user_id))
+    db.execute(
+        "UPDATE account.social_identities SET created_at=%s WHERE user_id=%s",
+        (entry.created_at, entry.user_id),
+    )
 
 
 def list_providers(db, user_id):

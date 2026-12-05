@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 
 from app.core.db import connect
 from app.insights.entities import (
-    DiaryVideoInsight, InsightCompletion, InsightFailure, InsightRejection,
+    DiaryVideoInsight, InsightClaim, InsightCompletion, InsightFailure, InsightRejection,
     InsightRetry, InsightsForChild, InsightVideoRemoval, StaleInsights,
 )
 
@@ -21,7 +21,7 @@ class InsightStore(Protocol):
     def create(self, entry: DiaryVideoInsight) -> dict: ...
     def get(self, insight_id: UUID) -> dict | None: ...
     def get_many(self, insight_ids: list[UUID]) -> list[dict]: ...
-    def claim_next(self) -> dict | None: ...
+    def claim_next(self, claim: InsightClaim = InsightClaim()) -> dict | None: ...
     def requeue_stale(self, target: StaleInsights) -> int: ...
     def complete(self, outcome: InsightCompletion) -> None: ...
     def reject(self, outcome: InsightRejection) -> None: ...
@@ -70,12 +70,12 @@ class PgInsightStore:
                 (list(insight_ids),),
             ).fetchall()
 
-    def claim_next(self) -> dict | None:
+    def claim_next(self, claim: InsightClaim = InsightClaim()) -> dict | None:
         with self._connect() as conn:
             return conn.execute(
                 f"""
                 UPDATE ai_vision.diary_video_insights
-                SET status = 'running', attempts = attempts + 1, started_at = now()
+                SET status = %s, attempts = attempts + 1, started_at = now()
                 WHERE id = (
                     SELECT id FROM ai_vision.diary_video_insights
                     WHERE status = 'pending' AND run_after <= now()
@@ -84,7 +84,8 @@ class PgInsightStore:
                     LIMIT 1
                 )
                 RETURNING {COLUMNS}
-                """
+                """,
+                (claim.status,),
             ).fetchone()
 
     def requeue_stale(self, target: StaleInsights) -> int:
