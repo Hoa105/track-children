@@ -76,8 +76,10 @@ class ChildSharingScreen extends StatefulWidget {
     this.members,
     this.pending,
     this.childId,
+    this.api,
   });
   final String? childId;
+  final SharingApi? api;
 
   final List<SharingMember>? members;
   final List<String>? pending;
@@ -87,8 +89,10 @@ class ChildSharingScreen extends StatefulWidget {
 }
 
 class _ChildSharingScreenState extends State<ChildSharingScreen> {
-  final _sharingApi = SharingApi();
+  static const _totalSlots = 3;
+  late final _sharingApi = widget.api ?? SharingApi();
   bool _loading = false;
+  int? _serverRemainingSlots;
   late final String? _childId =
       widget.childId ?? DemoStore.instance.child?['id'] as String?;
   late final _members =
@@ -130,6 +134,10 @@ class _ChildSharingScreenState extends State<ChildSharingScreen> {
       (DemoStore.instance.childById(_childId)?['server'] == true ||
           DemoStore.instance.canShareOnServer);
 
+  int? get _remainingSlots => _usesServer
+      ? _serverRemainingSlots
+      : (_totalSlots - _members.length - _pending.length).clamp(0, _totalSlots);
+
   String? _remoteChildId;
 
   /// Id của bé trên máy chủ (bé tạo trên máy được đăng ký ở lần gọi đầu).
@@ -142,7 +150,7 @@ class _ChildSharingScreenState extends State<ChildSharingScreen> {
     if (_usesServer) unawaited(_loadSharing());
   }
 
-  Future<void> _loadSharing() async {
+  Future<bool> _loadSharing() async {
     setState(() => _loading = true);
     try {
       final result = await _sharingApi.fetch(await _serverChildId());
@@ -150,8 +158,9 @@ class _ChildSharingScreenState extends State<ChildSharingScreen> {
         for (final raw in result['members'] as List)
           _memberFromApi(Map<String, dynamic>.from(raw as Map)),
       ];
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
+        _serverRemainingSlots = result['remainingSlots'] as int?;
         _members
           ..clear()
           ..addAll(loaded);
@@ -164,8 +173,10 @@ class _ChildSharingScreenState extends State<ChildSharingScreen> {
           _pendingIds[label] = raw['id'].toString();
         }
       });
+      return true;
     } catch (error) {
       if (mounted) _toast('Chưa tải được quyền chia sẻ: $error');
+      return false;
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -235,6 +246,7 @@ class _ChildSharingScreenState extends State<ChildSharingScreen> {
       if (!mounted) return;
       Navigator.of(context).pop();
       _toast('Đã thu hồi quyền truy cập của ${member.name}.');
+      if (_usesServer) await _loadSharing();
     } catch (_) {
       if (mounted) _toast('Chưa thể thu hồi quyền truy cập. Vui lòng thử lại.');
     }
@@ -289,6 +301,7 @@ class _ChildSharingScreenState extends State<ChildSharingScreen> {
       });
       if (!_usesServer) await _persist();
       _toast('Đã hủy lời mời.');
+      if (_usesServer) await _loadSharing();
     } catch (error) {
       if (mounted) {
         _toast(sharingErrorMessage(error, 'Chưa hủy được lời mời. Vui lòng thử lại.'));
@@ -318,8 +331,12 @@ class _ChildSharingScreenState extends State<ChildSharingScreen> {
   }
 
   Future<void> _invite() async {
-    if (_members.length + _pending.length >= 3) {
-      _toast('Hồ sơ đã đủ 3 vị trí chia sẻ.');
+    if (_usesServer && (_remainingSlots ?? 0) == 0) {
+      final loaded = await _loadSharing();
+      if (!mounted || !loaded) return;
+    }
+    if (_remainingSlots == 0) {
+      _toast('Hồ sơ đã đủ $_totalSlots vị trí chia sẻ.');
       return;
     }
     await Navigator.of(context).push<void>(
@@ -385,15 +402,15 @@ class _ChildSharingScreenState extends State<ChildSharingScreen> {
           ],
           _SharingHeroCard(
             childId: _childId,
-            usedSlots: _members.length + _pending.length,
-            totalSlots: 3,
+            remainingSlots: _remainingSlots,
+            totalSlots: _totalSlots,
           ),
           const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: _invite,
+                  onPressed: _loading ? null : _invite,
                   style: _primaryButtonStyle(),
                   icon: const Icon(Icons.person_add_alt_1_rounded),
                   label: const Text(
@@ -2548,19 +2565,19 @@ class _PermissionItem extends StatelessWidget {
 class _SharingHeroCard extends StatelessWidget {
   const _SharingHeroCard({
     this.childId,
-    required this.usedSlots,
-    this.totalSlots = 3,
+    required this.remainingSlots,
+    required this.totalSlots,
   });
 
   final String? childId;
-  final int usedSlots;
+  final int? remainingSlots;
   final int totalSlots;
 
   @override
   Widget build(BuildContext context) {
     final childData = _demoSharingChild(childId);
     final childName = childData?['full_name'] as String? ?? 'Bé An';
-    final remaining = (totalSlots - usedSlots).clamp(0, totalSlots);
+    final remaining = remainingSlots;
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -2682,11 +2699,13 @@ class _SharingHeroCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Còn $remaining vị trí chia sẻ',
+                    remaining == null
+                        ? 'Chưa có thông tin về số vị trí chia sẻ'
+                        : 'Còn $remaining vị trí chia sẻ',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: remaining > 0
+                      color: remaining != 0
                           ? SharingColors.primary
                           : SharingColors.danger,
                     ),
@@ -2698,7 +2717,8 @@ class _SharingHeroCard extends StatelessWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: List.generate(totalSlots, (index) {
-                    final isFilled = index < usedSlots;
+                    final isFilled =
+                        remaining != null && index < totalSlots - remaining;
                     return Container(
                       margin: const EdgeInsets.only(left: 3),
                       width: 20,

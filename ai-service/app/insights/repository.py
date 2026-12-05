@@ -1,13 +1,15 @@
 """Lưu trữ job / kết quả trong ai_vision.diary_video_insights."""
 
-import datetime as dt
 from typing import Protocol
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
 from app.core.db import connect
-from app.schemas.insight import NewInsight
+from app.insights.entities import (
+    DiaryVideoInsight, InsightCompletion, InsightFailure, InsightRejection,
+    InsightRetry, InsightsForChild, InsightVideoRemoval, StaleInsights,
+)
 
 COLUMNS = """
     id, child_id, requested_by, activity_ref, activity_group, context, video_path,
@@ -16,24 +18,25 @@ COLUMNS = """
 
 
 class InsightStore(Protocol):
-    def create(self, new: NewInsight, video_path: str) -> dict: ...
+    def create(self, entry: DiaryVideoInsight) -> dict: ...
     def get(self, insight_id: UUID) -> dict | None: ...
     def get_many(self, insight_ids: list[UUID]) -> list[dict]: ...
     def claim_next(self) -> dict | None: ...
-    def requeue_stale(self, older_than: dt.timedelta) -> int: ...
-    def complete(self, insight_id: UUID, *, result: dict, evidence: dict | None,
-                 video_seconds: float, model: str, prompt_version: str, usage: dict,
-                 assessment: dict | None = None) -> None: ...
-    def reject(self, insight_id: UUID, message: str, video_seconds: float | None) -> None: ...
-    def retry_later(self, insight_id: UUID, error: str, run_after: dt.datetime) -> None: ...
-    def fail(self, insight_id: UUID, error: str, message: str) -> None: ...
-    def clear_video(self, insight_id: UUID) -> None: ...
-    def delete_for_child(self, child_id: UUID) -> list[str]: ...
+    def requeue_stale(self, target: StaleInsights) -> int: ...
+    def complete(self, outcome: InsightCompletion) -> None: ...
+    def reject(self, outcome: InsightRejection) -> None: ...
+    def retry_later(self, outcome: InsightRetry) -> None: ...
+    def fail(self, outcome: InsightFailure) -> None: ...
+    def clear_video(self, target: InsightVideoRemoval) -> None: ...
+    def delete_for_child(self, target: InsightsForChild) -> list[str]: ...
 
 
 class PgInsightStore:
-    def create(self, new: NewInsight, video_path: str) -> dict:
-        with connect() as conn:
+    def __init__(self, connection_factory=connect):
+        self._connect = connection_factory
+
+    def create(self, entry: DiaryVideoInsight) -> dict:
+        with self._connect() as conn:
             return conn.execute(
                 f"""
                 INSERT INTO ai_vision.diary_video_insights
@@ -43,32 +46,32 @@ class PgInsightStore:
                 RETURNING {COLUMNS}
                 """,
                 (
-                    new.child_id,
-                    new.requested_by,
-                    new.context.activity.id,
-                    new.context.activity.group,
-                    Jsonb(new.context.model_dump(mode="json", by_alias=True)),
-                    video_path,
-                    new.consented_at,
+                    entry.child_id,
+                    entry.requested_by,
+                    entry.activity_ref,
+                    entry.activity_group,
+                    Jsonb(entry.context),
+                    entry.video_path,
+                    entry.consented_at,
                 ),
             ).fetchone()
 
     def get(self, insight_id: UUID) -> dict | None:
-        with connect() as conn:
+        with self._connect() as conn:
             return conn.execute(
                 f"SELECT {COLUMNS} FROM ai_vision.diary_video_insights WHERE id = %s",
                 (insight_id,),
             ).fetchone()
 
     def get_many(self, insight_ids: list[UUID]) -> list[dict]:
-        with connect() as conn:
+        with self._connect() as conn:
             return conn.execute(
                 f"SELECT {COLUMNS} FROM ai_vision.diary_video_insights WHERE id = ANY(%s)",
                 (list(insight_ids),),
             ).fetchall()
 
     def claim_next(self) -> dict | None:
-        with connect() as conn:
+        with self._connect() as conn:
             return conn.execute(
                 f"""
                 UPDATE ai_vision.diary_video_insights
@@ -84,20 +87,19 @@ class PgInsightStore:
                 """
             ).fetchone()
 
-    def requeue_stale(self, older_than: dt.timedelta) -> int:
-        with connect() as conn:
+    def requeue_stale(self, target: StaleInsights) -> int:
+        with self._connect() as conn:
             return conn.execute(
                 """
                 UPDATE ai_vision.diary_video_insights
                 SET status = 'pending', run_after = now()
                 WHERE status = 'running' AND started_at < now() - %s
                 """,
-                (older_than,),
+                (target.older_than,),
             ).rowcount
 
-    def complete(self, insight_id, *, result, evidence, video_seconds, model, prompt_version, usage,
-                 assessment=None):
-        with connect() as conn:
+    def complete(self, outcome: InsightCompletion) -> None:
+        with self._connect() as conn:
             conn.execute(
                 """
                 UPDATE ai_vision.diary_video_insights
@@ -106,58 +108,58 @@ class PgInsightStore:
                     error = NULL, message = NULL, finished_at = now()
                 WHERE id = %s
                 """,
-                (Jsonb(result), Jsonb(evidence) if evidence else None, video_seconds,
-                 model, prompt_version, Jsonb(usage), Jsonb(assessment) if assessment else None,
-                 insight_id),
+                (Jsonb(outcome.result), Jsonb(outcome.evidence) if outcome.evidence else None,
+                 outcome.video_seconds, outcome.llm_model, outcome.prompt_version, Jsonb(outcome.usage),
+                 Jsonb(outcome.kdst_assessment) if outcome.kdst_assessment else None, outcome.id),
             )
 
-    def reject(self, insight_id, message, video_seconds):
-        with connect() as conn:
+    def reject(self, outcome: InsightRejection) -> None:
+        with self._connect() as conn:
             conn.execute(
                 """
                 UPDATE ai_vision.diary_video_insights
                 SET status = 'rejected', message = %s, video_seconds = %s, finished_at = now()
                 WHERE id = %s
                 """,
-                (message, video_seconds, insight_id),
+                (outcome.message, outcome.video_seconds, outcome.id),
             )
 
-    def retry_later(self, insight_id, error, run_after):
-        with connect() as conn:
+    def retry_later(self, outcome: InsightRetry) -> None:
+        with self._connect() as conn:
             conn.execute(
                 """
                 UPDATE ai_vision.diary_video_insights
                 SET status = 'pending', error = %s, run_after = %s
                 WHERE id = %s
                 """,
-                (error, run_after, insight_id),
+                (outcome.error, outcome.run_after, outcome.id),
             )
 
-    def fail(self, insight_id, error, message):
-        with connect() as conn:
+    def fail(self, outcome: InsightFailure) -> None:
+        with self._connect() as conn:
             conn.execute(
                 """
                 UPDATE ai_vision.diary_video_insights
                 SET status = 'failed', error = %s, message = %s, finished_at = now()
                 WHERE id = %s
                 """,
-                (error, message, insight_id),
+                (outcome.error, outcome.message, outcome.id),
             )
 
-    def clear_video(self, insight_id):
-        with connect() as conn:
+    def clear_video(self, target: InsightVideoRemoval) -> None:
+        with self._connect() as conn:
             conn.execute(
                 "UPDATE ai_vision.diary_video_insights SET video_path = NULL WHERE id = %s",
-                (insight_id,),
+                (target.id,),
             )
 
-    def delete_for_child(self, child_id: UUID) -> list[str]:
-        with connect() as conn:
+    def delete_for_child(self, target: InsightsForChild) -> list[str]:
+        with self._connect() as conn:
             rows = conn.execute(
                 """
                 DELETE FROM ai_vision.diary_video_insights WHERE child_id = %s
                 RETURNING video_path
                 """,
-                (child_id,),
+                (target.child_id,),
             ).fetchall()
         return [r["video_path"] for r in rows if r["video_path"]]

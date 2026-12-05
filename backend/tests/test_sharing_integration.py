@@ -2,7 +2,11 @@
 
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import fields
 from pathlib import Path
+from threading import Barrier
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import psycopg2
@@ -14,7 +18,16 @@ from psycopg2.extras import RealDictCursor
 from app.core.database import get_db
 from app.features.auth.dependencies import current_user_id
 from app.features.diary.router import router as diary_router
+from app.features.sharing import repository
+from app.features.sharing.entities import (
+    ChildInvitation, ChildMember, ChildMemberPermission,
+)
+from app.features.sharing.errors import SharingError, SharingErrorKind
 from app.features.sharing.router import router
+from app.features.sharing.schemas import InvitationCreate
+from app.features.sharing.service import SharingService
+from app.shared.change_log_repository import log_change
+from app.shared.entities import ChildDataChangeLog
 
 
 @pytest.fixture(scope="module")
@@ -42,6 +55,7 @@ def database():
 
 class Env:
     def __init__(self, url):
+        self.url = url
         self.conn = psycopg2.connect(url, cursor_factory=RealDictCursor)
         self.owner, self.invitee, self.later, self.outsider = (uuid4() for _ in range(4))
         self.child = uuid4()
@@ -81,7 +95,7 @@ class Env:
     def invite(self, email, **permissions):
         return self.as_(self.owner).post(
             f"/api/v1/children/{self.child}/sharing/invitations",
-            json={"email": email, "relationship": "grandmother", "permissions": permissions},
+            json={"email": email, "relationship": "maternal_grandmother", "permissions": permissions},
         )
 
     def close(self):
@@ -106,12 +120,43 @@ def _incoming(env, user):
     return response.json()["invitations"]
 
 
+@pytest.mark.parametrize(
+    "entity", [ChildInvitation, ChildMember, ChildMemberPermission, ChildDataChangeLog]
+)
+def test_sharing_entities_match_database_columns_and_primary_keys(env, entity):
+    schema, table = entity.table.split(".")
+    with env.conn.cursor() as cur:
+        cur.execute(
+            """SELECT column_name FROM information_schema.columns
+               WHERE table_schema=%s AND table_name=%s""",
+            (schema, table),
+        )
+        assert {row["column_name"] for row in cur.fetchall()} == {
+            field.name for field in fields(entity)
+        }
+        cur.execute(
+            """SELECT k.column_name
+               FROM information_schema.table_constraints t
+               JOIN information_schema.key_column_usage k
+                 USING (constraint_catalog, constraint_schema, constraint_name, table_schema, table_name)
+               WHERE t.table_schema=%s AND t.table_name=%s AND t.constraint_type='PRIMARY KEY'
+               ORDER BY k.ordinal_position""",
+            (schema, table),
+        )
+        assert tuple(row["column_name"] for row in cur.fetchall()) == entity.primary_key
+
+
 def test_invite_accept_and_permissions_apply(env):
-    assert env.invite(env.email[env.invitee], diary="view", growth="edit").status_code == 201
+    created = env.invite(env.email[env.invitee], diary="view", growth="edit")
+    assert created.status_code == 201
+    assert created.json().keys() == {"id", "status", "expires_at", "invite_code"}
+    assert created.json()["status"] == "pending"
 
     incoming = _incoming(env, env.invitee)
     assert len(incoming) == 1
     assert incoming[0]["child_name"] == "Bé Sharing"
+    assert "child_nickname" not in incoming[0]
+    assert "child_date_of_birth" not in incoming[0]
     assert incoming[0]["proposed_permissions"] == {"diary": "view", "growth": "edit"}
     assert _incoming(env, env.outsider) == []
 
@@ -158,9 +203,94 @@ def test_invite_rules(env):
     # Người ngoài không mời được thay chủ hồ sơ
     response = env.as_(env.outsider).post(
         f"/api/v1/children/{env.child}/sharing/invitations",
-        json={"email": "d@example.test", "permissions": {"diary": "view"}},
+        json={"email": "d@example.test", "relationship": "caregiver", "permissions": {"diary": "view"}},
     )
     assert response.status_code == 404
+
+
+def test_concurrent_invites_by_email_and_phone_match_one_account(env):
+    phone = f"+849{env.invitee.int % 10**8:08d}"
+    with env.conn, env.conn.cursor() as cur:
+        cur.execute("UPDATE account.users SET phone=%s WHERE id=%s", (phone, str(env.invitee)))
+    ready = Barrier(2, timeout=10)
+
+    def invite(contact):
+        body = InvitationCreate(relationship="caregiver", permissions={"diary": "view"}, **contact)
+        conn = psycopg2.connect(env.url, cursor_factory=RealDictCursor)
+        try:
+            ready.wait()
+            SharingService(conn, repository, log_change).create_invitation(
+                env.child, env.owner, email=body.email, phone=body.phone,
+                relationship=body.relationship, permissions=body.permissions,
+            )
+            return 201
+        except SharingError as exc:
+            assert exc.kind is SharingErrorKind.CONFLICT
+            return 409
+        finally:
+            conn.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(invite, [{"email": env.email[env.invitee]}, {"phone": phone}]))
+    assert sorted(statuses) == [201, 409]
+    assert len(_incoming(env, env.invitee)) == 1
+
+
+def test_accepting_one_legacy_invitation_closes_the_other(env):
+    email = f"{env.later}@example.test"
+    phone = f"+849{env.later.int % 10**8:08d}"
+    chosen = env.invite(email, diary="view").json()["id"]
+    other = env.as_(env.owner).post(
+        f"/api/v1/children/{env.child}/sharing/invitations",
+        json={"phone": phone, "relationship": "caregiver", "permissions": {"diary": "edit"}},
+    ).json()["id"]
+    env.register_later()
+    with env.conn, env.conn.cursor() as cur:
+        cur.execute("UPDATE account.users SET phone=%s WHERE id=%s", (phone, str(env.later)))
+    assert {item["id"] for item in _incoming(env, env.later)} == {chosen, other}
+
+    assert env.as_(env.later).post(f"/api/v1/sharing/invitations/{chosen}/accept").status_code == 200
+    assert env.as_(env.later).post(f"/api/v1/sharing/invitations/{other}/accept").status_code == 404
+    sharing = env.as_(env.owner).get(f"/api/v1/children/{env.child}/sharing").json()
+    assert sharing["members"][0]["permissions"] == {"diary": "view"}
+    assert sharing["invitations"] == []
+    assert sharing["remainingSlots"] == 2
+
+
+def test_failed_permission_write_rolls_back_membership_and_keeps_invitation(env):
+    invitation = env.invite(env.email[env.invitee], diary="view").json()["id"]
+
+    def write_then_fail(cur, permission):
+        repository.upsert_permission(cur, permission)
+        raise RuntimeError("Simulated failure after permission write")
+
+    failing_repository = Mock(spec=repository, wraps=repository)
+    failing_repository.upsert_permission.side_effect = write_then_fail
+    service = SharingService(env.conn, failing_repository, log_change)
+    with pytest.raises(RuntimeError, match="Simulated failure"):
+        service.accept_invitation(UUID(invitation), env.invitee)
+
+    assert [row["id"] for row in _incoming(env, env.invitee)] == [invitation]
+    sharing = env.as_(env.owner).get(f"/api/v1/children/{env.child}/sharing").json()
+    assert sharing["members"] == []
+    assert env.as_(env.invitee).post(f"/api/v1/sharing/invitations/{invitation}/accept").status_code == 200
+
+
+def test_expired_invitation_no_longer_uses_a_slot(env):
+    expired = env.invite("expired@example.test", diary="view").json()["id"]
+    assert env.invite("second@example.test", diary="view").status_code == 201
+    assert env.invite("third@example.test", diary="view").status_code == 201
+    sharing_path = f"/api/v1/children/{env.child}/sharing"
+    assert env.as_(env.owner).get(sharing_path).json()["remainingSlots"] == 0
+    with env.conn, env.conn.cursor() as cur:
+        cur.execute(
+            "UPDATE child.child_invitations SET expires_at=now() - interval '1 day' WHERE id=%s",
+            (expired,),
+        )
+    sharing = env.as_(env.owner).get(sharing_path).json()
+    assert sharing["remainingSlots"] == 1
+    assert len(sharing["invitations"]) == 2
+    assert env.invite("expired@example.test", diary="view").status_code == 201
 
 
 def test_owner_cancels_and_invitee_declines(env):

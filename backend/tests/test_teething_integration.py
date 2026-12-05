@@ -10,7 +10,7 @@ from uuid import uuid4
 import psycopg2
 from psycopg2.extras import RealDictCursor
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.core.database import get_db
@@ -257,8 +257,8 @@ def test_simultaneous_update_has_one_winner(env):
                 expected_version=row["version"],
             )
             return 200
-        except HTTPException as error:
-            return error.status_code
+        except service.ToothVersionConflict:
+            return 409
         finally:
             conn.close()
 

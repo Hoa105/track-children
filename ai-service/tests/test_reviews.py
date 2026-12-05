@@ -3,6 +3,7 @@ import json
 import uuid
 
 import pytest
+from app.insights.service import submit
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
@@ -59,7 +60,7 @@ def done(store, days_ago, jumps=None, child=CHILD, group="gross_motor", can_asse
     new = new_insight(group=group)
     new.child_id = child
     new.context.activity.id = activity
-    row = store.create(new, "/tmp/clip.mp4")
+    row = submit(new, "/tmp/clip.mp4", store)
     evidence = None
     if jumps is not None:
         evidence = {"available": True, "detectionRatio": 0.9,

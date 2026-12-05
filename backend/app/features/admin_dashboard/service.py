@@ -4,19 +4,15 @@ import datetime as dt
 
 from psycopg2.extensions import connection as Connection
 
+from . import repository
+
 BUCKETS = 10  # số cột của biểu đồ nhỏ trên mỗi thẻ
 LOCAL_TZ = dt.timezone(dt.timedelta(hours=7))  # from/to là ngày theo giờ Việt Nam (không có DST)
 
-# (tên, bảng, cột thời gian, điều kiện) — chuỗi cố định, không nhận từ người dùng
-_SERIES = {
-    "users": ("account.users", "created_at", "status <> 'deleted'"),
-    "children": ("child.children", "created_at", "deleted_at IS NULL"),
-    "assessments": ("assessment.assessments", "completed_at", "status = 'completed'"),
-    "diary": ("diary.diary_entries", "created_at", "deleted_at IS NULL"),
-}
 
 
-def _window(cur, date_from: dt.date | None, date_to: dt.date | None):
+
+def _window(repo, cur, date_from: dt.date | None, date_to: dt.date | None):
     """[start, end); không chọn ngày bắt đầu thì lấy từ người dùng đầu tiên."""
     now = dt.datetime.now(LOCAL_TZ)
     end = (
@@ -27,57 +23,26 @@ def _window(cur, date_from: dt.date | None, date_to: dt.date | None):
     if date_from:
         start = dt.datetime.combine(date_from, dt.time(), LOCAL_TZ)
     else:
-        cur.execute("SELECT min(created_at) AS first FROM account.users")
-        start = cur.fetchone()["first"] or end - dt.timedelta(days=30)
+        start = repo.first_user_created_at(cur) or end - dt.timedelta(days=30)
     if start >= end:
         start = end - dt.timedelta(days=1)
     return start, end
 
 
-def _series(cur, name: str, start: dt.datetime, end: dt.datetime) -> list[int]:
-    table, column, condition = _SERIES[name]
-    cur.execute(
-        f"""
-        SELECT width_bucket(extract(epoch FROM {column}), %(s)s, %(e)s, %(n)s) AS bucket,
-               count(*)::int AS total
-        FROM {table}
-        WHERE {condition} AND {column} >= %(start)s AND {column} < %(end)s
-        GROUP BY bucket
-        """,
-        {"s": start.timestamp(), "e": end.timestamp(), "n": BUCKETS, "start": start, "end": end},
-    )
+def _series(repo, cur, name: str, start: dt.datetime, end: dt.datetime) -> list[int]:
     counts = [0] * BUCKETS
-    for row in cur.fetchall():
+    for row in repo.series_buckets(cur, name, start, end, BUCKETS):
         if 1 <= row["bucket"] <= BUCKETS:
             counts[row["bucket"] - 1] = row["total"]
     return counts
 
 
-def dashboard(conn: Connection, date_from: dt.date | None, date_to: dt.date | None) -> dict:
+def dashboard(conn: Connection, date_from: dt.date | None, date_to: dt.date | None, *, repo=repository) -> dict:
     with conn.cursor() as cur:
-        start, end = _window(cur, date_from, date_to)
+        start, end = _window(repo, cur, date_from, date_to)
         window = {"start": start, "end": end, "since30": dt.datetime.now(LOCAL_TZ) - dt.timedelta(days=30)}
-        cur.execute(
-            """
-            SELECT
-              (SELECT count(*) FROM account.users WHERE status <> 'deleted')::int AS users_total,
-              (SELECT count(*) FROM account.users WHERE status = 'active')::int AS users_active,
-              (SELECT count(*) FROM account.users WHERE status <> 'deleted'
-                 AND created_at >= %(since30)s)::int AS users_new30,
-              (SELECT count(*) FROM child.children WHERE deleted_at IS NULL)::int AS children_total,
-              (SELECT count(*) FROM child.children WHERE deleted_at IS NULL
-                 AND created_at >= %(since30)s)::int AS children_new30,
-              (SELECT count(*) FROM assessment.assessments
-                 WHERE started_at >= %(start)s AND started_at < %(end)s)::int AS assessments_started,
-              (SELECT count(*) FROM assessment.assessments WHERE status = 'completed'
-                 AND started_at >= %(start)s AND started_at < %(end)s)::int AS assessments_started_completed,
-              (SELECT count(DISTINCT child_id) FROM diary.diary_entries WHERE deleted_at IS NULL
-                 AND created_at >= %(start)s AND created_at < %(end)s)::int AS diary_children
-            """,
-            window,
-        )
-        totals = cur.fetchone()
-        series = {name: _series(cur, name, start, end) for name in _SERIES}
+        totals = repo.totals(cur, window)
+        series = {name: _series(repo, cur, name, start, end) for name in repo.SERIES_NAMES}
 
         cur.execute(
             """

@@ -1,4 +1,4 @@
-"""Published content rules and database helpers shared by admin and mobile.
+"""Published content rules shared by admin and mobile.
 
 This module has no dependency on the admin editing or review workflow.
 """
@@ -17,17 +17,6 @@ DOMAINS = ('gross_motor','fine_motor','language_communication','cognitive','soci
 
 def fail(message, code=422):
     raise HTTPException(code, message)
-
-
-def one(cur, sql, params=()):
-    cur.execute(sql,params)
-    row=cur.fetchone()
-    if row is None: fail('Không tìm thấy nội dung',404)
-    return row
-
-
-def lock_set(cur, set_id):
-    return one(cur,'SELECT * FROM assessment.question_sets WHERE id=%s FOR UPDATE',(set_id,))
 
 
 def validate_media(media, strict=False):
@@ -62,10 +51,9 @@ def _validate_payload(payload):
     except ValueError: fail('URL media không hợp lệ')
 
 
-def blockers(cur,item,revision=None):
-    rev=revision or item['current_revision']
+def revision_blockers(item, content):
+    """Validate a loaded revision without accessing the database."""
     result=[]
-    content=one(cur,'SELECT payload,source_refs FROM assessment.content_revisions WHERE content_item_id=%s AND revision=%s',(item['id'],rev))
     payload=content['payload']
     try: _validate_payload(payload)
     except HTTPException as error: result.append(str(error.detail))

@@ -1,12 +1,13 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.routing import APIRoute
 from psycopg2.extensions import connection as Connection
 
 from app.core.database import get_db
 from app.features.auth.dependencies import current_user_id, require_admin
-from app.features.activities import admin_service, service
+from app.features.activities import admin_service, repository, service
 from app.features.activities.schema import (
     ActivityDetail,
     ActivityGroup,
@@ -25,29 +26,48 @@ from app.features.activities.schema import (
 )
 from app.shared.access import require_child_access
 
-router = APIRouter(tags=["activities"])
+class ActivityRoute(APIRoute):
+    def get_route_handler(self):
+        handle = super().get_route_handler()
+
+        async def translate_error(request):
+            try:
+                return await handle(request)
+            except service.ActivityNotFound as error:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy hoạt động") from error
+
+        return translate_error
+
+
+def get_activity_repository():
+    return repository
+
+
+ActivityRepository = Annotated[object, Depends(get_activity_repository)]
+router = APIRouter(tags=["activities"], route_class=ActivityRoute)
 
 
 # ---------------------------------------------------------------------
 # Nội dung: không cần đăng nhập (dùng chung cho mọi phụ huynh)
 # ---------------------------------------------------------------------
 @router.get("/activity-groups", response_model=list[ActivityGroup])
-def get_groups(conn: Connection = Depends(get_db)):
-    return service.list_groups(conn)
+def get_groups(repo: ActivityRepository, conn: Connection = Depends(get_db)):
+    return service.list_groups(conn, repo=repo)
 
 
 @router.get("/activities", response_model=list[ActivitySummary])
 def get_activities(
+    repo: ActivityRepository,
     group: str | None = Query(None, description="activity_groups.code, vd gross_motor"),
     age_months: int | None = Query(None, alias="ageMonths", ge=0, le=72),
     conn: Connection = Depends(get_db),
 ):
-    return service.list_activities(conn, group, age_months)
+    return service.list_activities(conn, group, age_months, repo=repo)
 
 
 @router.get("/activities/{activity_id}", response_model=ActivityDetail)
-def get_activity(activity_id: UUID, conn: Connection = Depends(get_db)):
-    return service.get_activity(conn, activity_id)
+def get_activity(activity_id: UUID, repo: ActivityRepository, conn: Connection = Depends(get_db)):
+    return service.get_activity(conn, activity_id, repo=repo)
 
 
 # ---------------------------------------------------------------------
@@ -56,11 +76,12 @@ def get_activity(activity_id: UUID, conn: Connection = Depends(get_db)):
 @router.get("/children/{child_id}/activity-progress", response_model=list[ActivityProgress])
 def get_progress(
     child_id: UUID,
+    repo: ActivityRepository,
     user_id: UUID = Depends(current_user_id),
     conn: Connection = Depends(get_db),
 ):
     require_child_access(conn, child_id, user_id, service.SCOPE, "view")
-    return service.list_progress(conn, child_id)
+    return service.list_progress(conn, child_id, repo=repo)
 
 
 @router.put(
@@ -70,34 +91,35 @@ def put_progress(
     child_id: UUID,
     activity_id: UUID,
     body: ActivityProgressUpdate,
+    repo: ActivityRepository,
     user_id: UUID = Depends(current_user_id),
     conn: Connection = Depends(get_db),
 ):
     """done=false xóa đánh dấu. Trả về toàn bộ trạng thái của bé."""
     require_child_access(conn, child_id, user_id, service.SCOPE, "edit")
-    return service.set_progress(conn, child_id, activity_id, user_id, body.done)
+    return service.set_progress(conn, child_id, activity_id, user_id, body.done, repo=repo)
 
 
 # ---------------------------------------------------------------------
 # "Yêu thích" theo phụ huynh (không theo bé, không chia sẻ)
 # ---------------------------------------------------------------------
 @router.get("/me/activity-favorites", response_model=list[UUID])
-def get_favorites(user_id: UUID = Depends(current_user_id), conn: Connection = Depends(get_db)):
-    return service.list_favorites(conn, user_id)
+def get_favorites(repo: ActivityRepository, user_id: UUID = Depends(current_user_id), conn: Connection = Depends(get_db)):
+    return service.list_favorites(conn, user_id, repo=repo)
 
 
 @router.put("/me/activity-favorites/{activity_id}", response_model=list[UUID])
 def put_favorite(
-    activity_id: UUID, user_id: UUID = Depends(current_user_id), conn: Connection = Depends(get_db)
+    activity_id: UUID, repo: ActivityRepository, user_id: UUID = Depends(current_user_id), conn: Connection = Depends(get_db)
 ):
-    return service.set_favorite(conn, user_id, activity_id, True)
+    return service.set_favorite(conn, user_id, activity_id, True, repo=repo)
 
 
 @router.delete("/me/activity-favorites/{activity_id}", response_model=list[UUID])
 def delete_favorite(
-    activity_id: UUID, user_id: UUID = Depends(current_user_id), conn: Connection = Depends(get_db)
+    activity_id: UUID, repo: ActivityRepository, user_id: UUID = Depends(current_user_id), conn: Connection = Depends(get_db)
 ):
-    return service.set_favorite(conn, user_id, activity_id, False)
+    return service.set_favorite(conn, user_id, activity_id, False, repo=repo)
 
 
 # ---------------------------------------------------------------------

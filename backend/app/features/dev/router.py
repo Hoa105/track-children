@@ -12,6 +12,7 @@ from pydantic import Field
 from app.core.config import settings
 from app.core.database import get_db
 from app.features.auth.dependencies import require_user
+from app.features.children import service as children
 from app.features.vaccination.schema import CamelModel
 
 router = APIRouter(prefix="/dev", tags=["dev"])
@@ -52,34 +53,13 @@ def put_profile(
 ) -> None:
     """Tạo (hoặc cập nhật tên / ngày sinh) phụ huynh + bé theo uuid do mobile sinh."""
     parent, child = body.parent, body.child
-    if parent.id != UUID(str(user["id"])):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "Profile must belong to authenticated user"
-        )
     try:
-        with conn, conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO child.children (id, owner_user_id, full_name, date_of_birth, gender)
-                VALUES (%(id)s, %(owner)s, %(name)s, %(dob)s, %(gender)s)
-                ON CONFLICT (id) DO UPDATE SET
-                  full_name = EXCLUDED.full_name, date_of_birth = EXCLUDED.date_of_birth,
-                  gender = EXCLUDED.gender
-                WHERE child.children.owner_user_id = EXCLUDED.owner_user_id
-                RETURNING id
-                """,
-                {
-                    "id": str(child.id),
-                    "owner": str(parent.id),
-                    "name": child.full_name,
-                    "dob": child.date_of_birth,
-                    "gender": child.gender,
-                },
-            )
-            if cur.fetchone() is None:
-                raise HTTPException(
-                    status.HTTP_403_FORBIDDEN, "Hồ sơ trẻ thuộc tài khoản khác"
-                )
+        children.save_local_profile(
+            conn, UUID(str(user["id"])), parent.id, child.id,
+            child.full_name, child.date_of_birth, child.gender,
+        )
+    except children.ChildNotOwned as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from error
     except errors.UniqueViolation:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Email đã thuộc tài khoản khác"

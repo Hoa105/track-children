@@ -1,6 +1,7 @@
 """Quản trị kho hoạt động: nhóm, hoạt động, các bước, ảnh (quyền activity.write)."""
 
 import uuid
+from dataclasses import fields, replace
 from pathlib import Path
 from uuid import UUID
 
@@ -17,6 +18,8 @@ from app.features.activities.schema import (
     AdminStepIn,
 )
 from app.shared.audit import audit
+from . import admin_repository as repository
+from .entities import Activity, ActivityGroup, ActivityMedia, ActivityStep
 
 STATIC_DIR = Path(__file__).resolve().parents[3] / "static"
 UPLOAD_PREFIX = "/static/activities/uploads"
@@ -25,11 +28,6 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 _IMAGE_SIGNATURES = ((b"\xff\xd8\xff", ".jpg"), (b"\x89PNG\r\n\x1a\n", ".png"))
 
 _GROUP_COLUMNS = {"code", "name", "description", "emoji", "tint_hex", "detail_kind", "sort_order", "is_active"}
-_ACTIVITY_COLUMNS = {
-    "title", "summary", "content", "group_id", "status", "age_from_months", "age_to_months",
-    "duration_minutes", "materials", "material_items", "goal", "safety_note", "needs_adult",
-    "lyrics", "thumbnail_url", "kdst_item",
-}
 
 
 def _integrity(error: Exception) -> HTTPException:
@@ -43,59 +41,41 @@ def _integrity(error: Exception) -> HTTPException:
 # ---------------------------------------------------------------------
 # Nhóm
 # ---------------------------------------------------------------------
-_GROUP_SELECT = """
-    SELECT g.id, g.code, g.name, g.description, g.emoji, g.tint_hex, g.detail_kind, g.sort_order, g.is_active,
-           count(a.id) AS activity_count,
-           count(a.id) FILTER (WHERE a.status = 'published') AS published_count
-    FROM activity.activity_groups g
-    LEFT JOIN activity.activities a ON a.group_id = g.id
-"""
-
-
-def _group(cur, group_id: int) -> dict:
-    cur.execute(_GROUP_SELECT + " WHERE g.id = %s GROUP BY g.id", (group_id,))
-    row = cur.fetchone()
+def _group(repo, cur, group_id: int) -> dict:
+    row = repo.get_group(cur, group_id)
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy nhóm")
     return row
 
 
-def list_groups(conn: Connection) -> list[dict]:
+def list_groups(conn: Connection, *, repo=repository) -> list[dict]:
     with conn.cursor() as cur:
-        cur.execute(_GROUP_SELECT + " GROUP BY g.id ORDER BY g.sort_order, g.id")
-        return cur.fetchall()
+        return repo.list_groups(cur)
 
 
-def create_group(conn: Connection, role: str, body: AdminGroupCreate) -> dict:
+def create_group(conn: Connection, role: str, body: AdminGroupCreate, *, repo=repository) -> dict:
     data = {k: v for k, v in body.model_dump(exclude_unset=True).items() if k in _GROUP_COLUMNS}
     data["code"], data["name"] = body.code, body.name
     try:
         with conn, conn.cursor() as cur:
-            cur.execute(
-                f"INSERT INTO activity.activity_groups ({', '.join(data)}) "
-                f"VALUES ({', '.join(f'%({k})s' for k in data)}) RETURNING id",
-                data,
-            )
-            group_id = cur.fetchone()["id"]
+            group_id = repo.insert_group(cur, ActivityGroup(**data), data.keys())
             audit(cur, role, "create", "activity_group", group_id, None, data)
-            return _group(cur, group_id)
+            return _group(repo, cur, group_id)
     except (errors.IntegrityError, errors.CheckViolation) as error:
         raise _integrity(error) from None
 
 
-def update_group(conn: Connection, role: str, group_id: int, body: AdminGroupUpdate) -> dict:
+def update_group(conn: Connection, role: str, group_id: int, body: AdminGroupUpdate, *, repo=repository) -> dict:
     changes = body.model_dump(exclude_unset=True)
     try:
         with conn, conn.cursor() as cur:
-            before = _group(cur, group_id)
+            before = _group(repo, cur, group_id)
             if not changes:
                 return before
-            cur.execute(
-                f"UPDATE activity.activity_groups SET {', '.join(f'{k} = %({k})s' for k in changes)}, "
-                "updated_at = now() WHERE id = %(_id)s",
-                {**changes, "_id": group_id},
-            )
-            after = _group(cur, group_id)
+            entry = ActivityGroup(**{field.name: before[field.name] for field in fields(ActivityGroup)
+                                     if field.name in before})
+            repo.update_group(cur, replace(entry, **changes), changes.keys())
+            after = _group(repo, cur, group_id)
             audit(cur, role, "update", "activity_group", group_id, before, after)
             return after
     except (errors.IntegrityError, errors.CheckViolation) as error:
@@ -105,86 +85,45 @@ def update_group(conn: Connection, role: str, group_id: int, body: AdminGroupUpd
 # ---------------------------------------------------------------------
 # Hoạt động
 # ---------------------------------------------------------------------
-def list_activities(conn: Connection) -> list[dict]:
+def list_activities(conn: Connection, *, repo=repository) -> list[dict]:
     """Mọi trạng thái; lọc / tìm ở web (136+ dòng)."""
     with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT a.id, a.title, a.group_id, g.name AS group_name, a.status, a.age_from_months,
-                   a.age_to_months, a.duration_minutes, a.thumbnail_url, a.updated_at,
-                   (SELECT count(*) FROM activity.activity_steps s WHERE s.activity_id = a.id) AS step_count,
-                   (SELECT count(*) FROM activity.activity_media m WHERE m.activity_id = a.id) AS media_count
-            FROM activity.activities a
-            LEFT JOIN activity.activity_groups g ON g.id = a.group_id
-            ORDER BY a.age_from_months, a.age_to_months, a.title
-            """
-        )
-        return cur.fetchall()
+        return repo.list_activities(cur)
 
 
-def _activity(cur, activity_id: UUID) -> dict:
-    cur.execute(
-        """
-        SELECT id, title, summary, content, group_id, status, age_from_months, age_to_months,
-               duration_minutes, materials, coalesce(material_items, '{}') AS material_items, goal,
-               safety_note, needs_adult, lyrics, thumbnail_url, kdst_item, published_at, created_at,
-               updated_at
-        FROM activity.activities WHERE id = %s
-        """,
-        (str(activity_id),),
-    )
-    activity = cur.fetchone()
+def _activity(repo, cur, activity_id: UUID) -> dict:
+    activity = repo.get_activity(cur, activity_id)
     if activity is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy hoạt động")
-    cur.execute(
-        """
-        SELECT step_number AS number, title, instruction, image_url
-        FROM activity.activity_steps WHERE activity_id = %s ORDER BY step_number
-        """,
-        (str(activity_id),),
-    )
-    steps = cur.fetchall()
-    cur.execute(
-        """
-        SELECT id, media_type, url, caption, sort_order
-        FROM activity.activity_media WHERE activity_id = %s ORDER BY sort_order, id
-        """,
-        (str(activity_id),),
-    )
-    return {**activity, "steps": steps, "media": cur.fetchall()}
+    return {**activity, "steps": repo.get_steps(cur, activity_id), "media": repo.get_activity_media(cur, activity_id)}
 
 
-def get_activity(conn: Connection, activity_id: UUID) -> dict:
+def _activity_entity(row: dict) -> Activity:
+    return Activity(**{field.name: row[field.name] for field in fields(Activity) if field.name in row})
+
+
+def get_activity(conn: Connection, activity_id: UUID, *, repo=repository) -> dict:
     with conn.cursor() as cur:
-        return _activity(cur, activity_id)
+        return _activity(repo, cur, activity_id)
 
 
-def create_activity(conn: Connection, role: str, body: AdminActivityCreate) -> dict:
+def create_activity(conn: Connection, role: str, body: AdminActivityCreate, *, repo=repository) -> dict:
     """Tạo bản nháp; soạn nội dung, bước, ảnh rồi mới xuất bản."""
     data = body.model_dump()
     try:
         with conn, conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO activity.activities
-                    (title, group_id, age_from_months, age_to_months, content, activity_type, status, needs_adult)
-                VALUES (%(title)s, %(group_id)s, %(age_from_months)s, %(age_to_months)s, '', 'play', 'draft', true)
-                RETURNING id
-                """,
-                data,
-            )
-            activity_id = cur.fetchone()["id"]
+            activity_id = repo.insert_activity(cur, Activity(**data, needs_adult=True))
             audit(cur, role, "create", "activity", activity_id, None, data)
-            return _activity(cur, activity_id)
+            return _activity(repo, cur, activity_id)
     except (errors.IntegrityError, errors.CheckViolation) as error:
         raise _integrity(error) from None
 
 
-def update_activity(conn: Connection, role: str, activity_id: UUID, body: AdminActivityUpdate) -> dict:
+def update_activity(conn: Connection, role: str, activity_id: UUID, body: AdminActivityUpdate, *, repo=repository) -> dict:
     changes = body.model_dump(exclude_unset=True)
     try:
         with conn, conn.cursor() as cur:
-            before = _activity(cur, activity_id)
+            before = _activity(repo, cur, activity_id)
             if not changes:
                 return before
             ages = (
@@ -197,14 +136,11 @@ def update_activity(conn: Connection, role: str, activity_id: UUID, body: AdminA
             content = changes.get("content", before["content"]) or ""
             if publishing and not content.strip() and not before["steps"]:
                 raise HTTPException(422, "Cần có nội dung hoặc ít nhất 1 bước trước khi xuất bản")
-            assignments = [f"{k} = %({k})s" for k in changes]
-            if publishing and before["published_at"] is None:
-                assignments.append("published_at = now()")
-            cur.execute(
-                f"UPDATE activity.activities SET {', '.join(assignments)}, updated_at = now() WHERE id = %(_id)s",
-                {**changes, "_id": str(activity_id)},
+            repo.update_activity(
+                cur, replace(_activity_entity(before), **changes), changes.keys(),
+                first_publish=publishing and before["published_at"] is None,
             )
-            after = _activity(cur, activity_id)
+            after = _activity(repo, cur, activity_id)
             audit(cur, role, "publish" if publishing else "update", "activity", activity_id,
                   _brief(before), _brief(after))
             return after
@@ -217,7 +153,7 @@ def _brief(activity: dict) -> dict:
     return {k: v for k, v in activity.items() if k not in ("steps", "media")}
 
 
-def replace_steps(conn: Connection, role: str, activity_id: UUID, steps: list[AdminStepIn]) -> dict:
+def replace_steps(conn: Connection, role: str, activity_id: UUID, steps: list[AdminStepIn], *, repo=repository) -> dict:
     """Ghi đè các bước theo thứ tự gửi lên (đánh số 1..n).
 
     Sửa tại chỗ theo số thứ tự thay vì xóa hết rồi thêm lại: diary_entry_steps tham
@@ -225,34 +161,20 @@ def replace_steps(conn: Connection, role: str, activity_id: UUID, steps: list[Ad
     Chỉ các bước thừa ở cuối bị xóa.
     """
     with conn, conn.cursor() as cur:
-        before = _activity(cur, activity_id)
+        before = _activity(repo, cur, activity_id)
         urls = {m["url"] for m in before["media"]}
         if any(s.image_url and s.image_url not in urls for s in steps):
             raise HTTPException(422, "Ảnh của bước phải là ảnh đã tải lên cho hoạt động này")
         for number, step in enumerate(steps, 1):
-            values = (step.title, step.instruction.strip(), step.image_url, str(activity_id), number)
+            entry = ActivityStep(activity_id, number, step.instruction.strip(), step.title, step.image_url)
             if number <= len(before["steps"]):
-                cur.execute(
-                    """
-                    UPDATE activity.activity_steps SET title = %s, instruction = %s, image_url = %s
-                    WHERE activity_id = %s AND step_number = %s
-                    """,
-                    values,
-                )
+                repo.update_step(cur, entry)
             else:
-                cur.execute(
-                    """
-                    INSERT INTO activity.activity_steps (title, instruction, image_url, activity_id, step_number)
-                    VALUES (%s, %s, %s, %s, %s)
-                    """,
-                    values,
-                )
-        cur.execute(
-            "DELETE FROM activity.activity_steps WHERE activity_id = %s AND step_number > %s",
-            (str(activity_id), len(steps)),
-        )
-        cur.execute("UPDATE activity.activities SET updated_at = now() WHERE id = %s", (str(activity_id),))
-        after = _activity(cur, activity_id)
+                repo.insert_step(cur, entry)
+        activity = _activity_entity(before)
+        repo.remove_trailing_steps(cur, activity, len(steps))
+        repo.touch_activity(cur, activity)
+        after = _activity(repo, cur, activity_id)
         audit(cur, role, "update_steps", "activity", activity_id,
               {"steps": before["steps"]}, {"steps": after["steps"]})
         return after
@@ -262,7 +184,7 @@ def replace_steps(conn: Connection, role: str, activity_id: UUID, steps: list[Ad
 # Ảnh
 # ---------------------------------------------------------------------
 async def upload_image(
-    conn: Connection, role: str, activity_id: UUID, file: UploadFile, caption: str | None
+    conn: Connection, role: str, activity_id: UUID, file: UploadFile, caption: str | None, *, repo=repository,
 ) -> dict:
     data = await file.read(MAX_IMAGE_BYTES + 1)
     if len(data) > MAX_IMAGE_BYTES:
@@ -274,77 +196,44 @@ async def upload_image(
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Chỉ nhận ảnh JPG, PNG hoặc WebP")
 
     with conn, conn.cursor() as cur:
-        _activity(cur, activity_id)
+        activity = _activity_entity(_activity(repo, cur, activity_id))
         name = f"{uuid.uuid4().hex}{ext}"
         folder = STATIC_DIR / "activities" / "uploads" / str(activity_id)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / name).write_bytes(data)
         url = f"{UPLOAD_PREFIX}/{activity_id}/{name}"
-        cur.execute(
-            """
-            INSERT INTO activity.activity_media (activity_id, media_type, url, caption, sort_order)
-            SELECT %s, 'image', %s, %s, coalesce(max(sort_order) + 1, 0)
-            FROM activity.activity_media WHERE activity_id = %s
-            RETURNING id
-            """,
-            (str(activity_id), url, caption, str(activity_id)),
-        )
-        media_id = cur.fetchone()["id"]
+        media_id = repo.insert_media(cur, ActivityMedia(activity_id, "image", url, caption))
         # Hoạt động chưa có ảnh đại diện: dùng ảnh đầu tiên
-        cur.execute(
-            "UPDATE activity.activities SET thumbnail_url = coalesce(thumbnail_url, %s), updated_at = now() "
-            "WHERE id = %s",
-            (url, str(activity_id)),
-        )
+        repo.set_default_thumbnail(cur, replace(activity, thumbnail_url=url))
         audit(cur, role, "upload", "activity_media", media_id, None, {"activityId": activity_id, "url": url})
-        return _activity(cur, activity_id)
+        return _activity(repo, cur, activity_id)
 
 
-def _media(cur, media_id: UUID) -> dict:
-    cur.execute("SELECT * FROM activity.activity_media WHERE id = %s", (str(media_id),))
-    media = cur.fetchone()
+def _media(repo, cur, media_id: UUID) -> dict:
+    media = repo.get_media(cur, media_id)
     if media is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy ảnh")
     return media
 
 
-def update_media(conn: Connection, role: str, media_id: UUID, body: AdminMediaUpdate) -> dict:
+def update_media(conn: Connection, role: str, media_id: UUID, body: AdminMediaUpdate, *, repo=repository) -> dict:
     changes = body.model_dump(exclude_unset=True)
     with conn, conn.cursor() as cur:
-        before = _media(cur, media_id)
+        before = _media(repo, cur, media_id)
         if changes:
-            cur.execute(
-                f"UPDATE activity.activity_media SET {', '.join(f'{k} = %({k})s' for k in changes)} "
-                "WHERE id = %(_id)s",
-                {**changes, "_id": str(media_id)},
-            )
+            repo.update_media(cur, replace(ActivityMedia(**before), **changes), changes.keys())
             audit(cur, role, "update", "activity_media", media_id, before, changes)
-        return _activity(cur, before["activity_id"])
+        return _activity(repo, cur, before["activity_id"])
 
 
-def delete_media(conn: Connection, role: str, media_id: UUID) -> dict:
+def delete_media(conn: Connection, role: str, media_id: UUID, *, repo=repository) -> dict:
     """Xóa ảnh; gỡ khỏi ảnh đại diện / các bước. File chỉ bị xóa nếu do admin tải lên."""
     with conn, conn.cursor() as cur:
-        media = _media(cur, media_id)
+        media = _media(repo, cur, media_id)
         activity_id, url = media["activity_id"], media["url"]
-        cur.execute("DELETE FROM activity.activity_media WHERE id = %s", (str(media_id),))
-        cur.execute(
-            "UPDATE activity.activity_steps SET image_url = NULL WHERE activity_id = %s AND image_url = %s",
-            (str(activity_id), url),
-        )
-        cur.execute(
-            """
-            UPDATE activity.activities a SET updated_at = now(),
-                thumbnail_url = CASE WHEN a.thumbnail_url = %(url)s THEN
-                    (SELECT m.url FROM activity.activity_media m WHERE m.activity_id = a.id
-                     ORDER BY m.sort_order, m.id LIMIT 1)
-                    ELSE a.thumbnail_url END
-            WHERE a.id = %(id)s
-            """,
-            {"url": url, "id": str(activity_id)},
-        )
+        repo.delete_media(cur, ActivityMedia(**media))
         audit(cur, role, "delete", "activity_media", media_id, dict(media), None)
-        result = _activity(cur, activity_id)
+        result = _activity(repo, cur, activity_id)
     if url.startswith(UPLOAD_PREFIX + "/"):
         (STATIC_DIR / url.removeprefix("/static/")).unlink(missing_ok=True)
     return result

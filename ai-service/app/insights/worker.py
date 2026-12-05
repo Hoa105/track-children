@@ -9,6 +9,7 @@ import threading
 import time
 
 from app.insights import service
+from app.insights.entities import StaleInsights
 from app.insights.repository import InsightStore
 from app.llm.client import VideoAnalyzer
 
@@ -45,7 +46,7 @@ class InsightWorker:
 
     def requeue_stale(self) -> None:
         try:
-            requeued = self.store.requeue_stale(self.stale_after)
+            requeued = self.store.requeue_stale(StaleInsights(self.stale_after))
             if requeued:
                 log.warning("Requeued %d stale video insight jobs", requeued)
         except Exception:  # noqa: BLE001

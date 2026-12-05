@@ -1,24 +1,20 @@
 """Chạy với PostgreSQL local đã migrate (scripts/migrate.ps1); không có DB thì bỏ qua."""
 
 import datetime as dt
-from uuid import uuid4
-
-import jwt
-
 import psycopg2
 import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
-from app.core import security
 from app.main import app
 from app.seed import demo
+from tests.jwt_auth import JwtAuth
 
 MOTHER, FATHER = demo.PARENTS[0][0], demo.PARENTS[1][0]
 CHILD = demo.CHILDREN[0][0]  # Bảo An, 8 tháng, của mẹ
 ADMIN = {}
-MODERATOR = {}
-_tokens = {}
+INACTIVE_ADMIN = {}
+_auth: JwtAuth
 
 
 @pytest.fixture(scope="module")
@@ -34,76 +30,22 @@ def db():
 
 @pytest.fixture
 def client(db, monkeypatch):
+    global _auth
     monkeypatch.setattr(settings, "dev_auth", True)
     monkeypatch.setattr(settings, "app_env", "local")
-    monkeypatch.setattr(
-        settings, "auth_secret", "jwt-vaccination-test-secret-at-least-32-chars"
-    )
-    sessions = []
-    admins = []
-
-    def user_headers(user):
-        if user not in _tokens:
-            sid = str(uuid4())
-            expiry = security.now() + dt.timedelta(hours=1)
-            with db, db.cursor() as cur:
-                cur.execute(
-                    "INSERT INTO account.user_sessions (id,user_id,refresh_token_hash,expires_at) VALUES (%s,%s,%s,%s)",
-                    (sid, user, security.secret_hash(sid), expiry),
-                )
-            sessions.append(sid)
-            _tokens[user] = {
-                "Authorization": "Bearer " + security.access_token(user, sid, expiry)
-            }
-        return _tokens[user]
-
-    for role, headers in (("content_manager", ADMIN), ("moderator", MODERATOR)):
-        uid, sid = str(uuid4()), str(uuid4())
-        expiry = security.now() + dt.timedelta(hours=1)
-        with db, db.cursor() as cur:
-            cur.execute(
-                "INSERT INTO admin.admin_users (id,email,password_hash,full_name) VALUES (%s,%s,'!test','JWT test')",
-                (uid, uid + "@example.test"),
-            )
-            cur.execute(
-                "INSERT INTO admin.admin_user_roles SELECT %s,id FROM admin.roles WHERE code=%s",
-                (uid, role),
-            )
-            cur.execute(
-                "INSERT INTO admin.admin_sessions (id,admin_user_id,refresh_token_hash,expires_at) VALUES (%s,%s,%s,%s)",
-                (sid, uid, security.secret_hash(sid), expiry),
-            )
-        admins.append(uid)
-        headers.clear()
-        headers["Authorization"] = "Bearer " + jwt.encode(
-            {
-                "sub": uid,
-                "sid": sid,
-                "iat": security.now(),
-                "exp": expiry,
-                "iss": settings.auth_issuer,
-                "aud": settings.auth_admin_audience,
-            },
-            settings.auth_secret,
-            algorithm="HS256",
-        )
-    _tokens.clear()
-    monkeypatch.setattr(
-        __import__(__name__, fromlist=["as_user"]), "as_user", user_headers
-    )
+    _auth = JwtAuth(db, monkeypatch)
+    ADMIN.clear()
+    ADMIN.update(_auth.admin())
+    INACTIVE_ADMIN.clear()
+    INACTIVE_ADMIN.update(_auth.admin())
+    with db, db.cursor() as cur:
+        cur.execute("UPDATE admin.admin_users SET is_active=false WHERE id=%s", (_auth.admins[-1],))
     with db, db.cursor() as cur:
         cur.execute(
             "DELETE FROM health.child_vaccinations WHERE child_id = %s", (CHILD,)
         )
     yield TestClient(app)
-    _tokens.clear()
-    with db, db.cursor() as cur:
-        cur.execute(
-            "DELETE FROM account.user_sessions WHERE id = ANY(%s::uuid[])", (sessions,)
-        )
-        cur.execute(
-            "DELETE FROM admin.admin_users WHERE id = ANY(%s::uuid[])", (admins,)
-        )
+    _auth.close()
     with db, db.cursor() as cur:
         cur.execute(
             "DELETE FROM health.child_vaccinations WHERE child_id = %s", (CHILD,)
@@ -117,7 +59,7 @@ def client(db, monkeypatch):
 
 
 def as_user(user: str) -> dict:
-    return _tokens[user]
+    return _auth.user(user)
 
 
 def test_schedule_contains_tcmr_and_service_vaccines(client):
@@ -314,8 +256,8 @@ def test_child_access(client):
     assert client.get(url, headers=as_user(FATHER)).status_code == 404
 
 
-def test_admin_requires_permission(client):
-    assert client.get("/admin/vaccines", headers=MODERATOR).status_code == 403
+def test_admin_requires_active_account(client):
+    assert client.get("/admin/vaccines", headers=INACTIVE_ADMIN).status_code == 403
     assert client.get("/admin/vaccines", headers=ADMIN).status_code == 200
 
 
@@ -478,7 +420,7 @@ def test_admin_custom_dose_report(client, db):
         assert all("childId" not in item for item in report["items"])
         assert (
             client.get(
-                "/admin/vaccinations/custom-summary", headers=MODERATOR
+                "/admin/vaccinations/custom-summary", headers=INACTIVE_ADMIN
             ).status_code
             == 403
         )
@@ -510,7 +452,7 @@ def test_dev_profiles_register_device_child(client, db):
     }
     with db, db.cursor() as cur:
         cur.execute(
-            "INSERT INTO account.users (id,email,password_hash,full_name,status) VALUES (%s,%s,'!test','JWT parent','active')",
+            "INSERT INTO account.users (id,email,password_hash,display_name,status) VALUES (%s,%s,'!test','JWT parent','active')",
             (parent_id, profile["parent"]["email"]),
         )
     headers = as_user(parent_id)

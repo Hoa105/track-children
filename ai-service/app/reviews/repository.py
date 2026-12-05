@@ -6,6 +6,7 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 
 from app.core.db import connect
+from app.reviews.entities import ProgressReview, ReviewsForChild
 
 COLUMNS = """
     id, child_id, requested_by, activity_ref, activity_group, activity_title, insight_ids,
@@ -14,16 +15,19 @@ COLUMNS = """
 
 
 class ReviewStore(Protocol):
-    def create(self, review: dict) -> dict: ...
+    def create(self, review: ProgressReview) -> dict: ...
     def find(self, child_id: UUID, insight_ids: list[UUID], prompt_version: str) -> dict | None: ...
     def get(self, review_id: UUID) -> dict | None: ...
     def list_for_child(self, child_id: UUID, activity_ref: str | None = None) -> list[dict]: ...
-    def delete_for_child(self, child_id: UUID) -> None: ...
+    def delete_for_child(self, target: ReviewsForChild) -> None: ...
 
 
 class PgReviewStore:
-    def create(self, review: dict) -> dict:
-        with connect() as conn:
+    def __init__(self, connection_factory=connect):
+        self._connect = connection_factory
+
+    def create(self, review: ProgressReview) -> dict:
+        with self._connect() as conn:
             return conn.execute(
                 f"""
                 INSERT INTO ai_vision.progress_reviews
@@ -36,15 +40,24 @@ class PgReviewStore:
                 RETURNING {COLUMNS}
                 """,
                 {
-                    **review,
-                    "result": Jsonb(review["result"]),
-                    "metrics": Jsonb(review["metrics"]),
-                    "usage": Jsonb(review["usage"]),
+                    "child_id": review.child_id,
+                    "requested_by": review.requested_by,
+                    "activity_ref": review.activity_ref,
+                    "activity_group": review.activity_group,
+                    "activity_title": review.activity_title,
+                    "insight_ids": list(review.insight_ids),
+                    "period_from": review.period_from,
+                    "period_to": review.period_to,
+                    "result": Jsonb(review.result),
+                    "metrics": Jsonb(review.metrics),
+                    "llm_model": review.llm_model,
+                    "prompt_version": review.prompt_version,
+                    "usage": Jsonb(review.usage),
                 },
             ).fetchone()
 
     def find(self, child_id, insight_ids, prompt_version):
-        with connect() as conn:
+        with self._connect() as conn:
             return conn.execute(
                 f"""
                 SELECT {COLUMNS} FROM ai_vision.progress_reviews
@@ -55,13 +68,13 @@ class PgReviewStore:
             ).fetchone()
 
     def get(self, review_id):
-        with connect() as conn:
+        with self._connect() as conn:
             return conn.execute(
                 f"SELECT {COLUMNS} FROM ai_vision.progress_reviews WHERE id = %s", (review_id,)
             ).fetchone()
 
     def list_for_child(self, child_id, activity_ref=None):
-        with connect() as conn:
+        with self._connect() as conn:
             return conn.execute(
                 f"""
                 SELECT {COLUMNS} FROM ai_vision.progress_reviews
@@ -71,6 +84,6 @@ class PgReviewStore:
                 (child_id, activity_ref, activity_ref),
             ).fetchall()
 
-    def delete_for_child(self, child_id):
-        with connect() as conn:
-            conn.execute("DELETE FROM ai_vision.progress_reviews WHERE child_id = %s", (child_id,))
+    def delete_for_child(self, target: ReviewsForChild):
+        with self._connect() as conn:
+            conn.execute("DELETE FROM ai_vision.progress_reviews WHERE child_id = %s", (target.child_id,))

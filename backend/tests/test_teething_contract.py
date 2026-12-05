@@ -2,12 +2,11 @@ import datetime as dt
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.features.teething.schemas import ToothRecord, ToothUpsert
 from app.features.teething.router import router
-from app.features.teething.service import upsert_record, user_today
+from app.features.teething.service import InvalidToothRecord, upsert_record, user_today
 
 
 def test_teething_routes_are_in_runtime_openapi():
@@ -36,7 +35,7 @@ def test_primary_fdi_contract_and_date_validation():
         "id": "00000000-0000-4000-8000-000000000101",
         "date_of_birth": dt.date(2026, 1, 1),
     }
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(InvalidToothRecord, match="Ngày mọc không hợp lệ"):
         upsert_record(
             None,
             child,
@@ -45,7 +44,6 @@ def test_primary_fdi_contract_and_date_validation():
             dt.date(2025, 12, 31),
             today=dt.date(2026, 11, 4),
         )
-    assert error.value.status_code == 422
 
 
 def test_user_system_timezone_defines_today():
@@ -113,7 +111,7 @@ def test_note_validation_and_normalization():
 
 
 def test_future_date_rejected_before_database_access():
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(InvalidToothRecord, match="Ngày mọc không hợp lệ"):
         upsert_record(
             None,
             {"date_of_birth": dt.date(2026, 1, 1)},
@@ -122,13 +120,11 @@ def test_future_date_rejected_before_database_access():
             dt.date(2026, 11, 5),
             today=dt.date(2026, 11, 4),
         )
-    assert error.value.status_code == 422
 
 
 @pytest.mark.parametrize("code", ["11", "50", "86", "71x", "", "７１"])
 def test_invalid_code_rejected_by_service(code):
     from app.features.teething.service import delete_record
 
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(InvalidToothRecord, match="Mã răng sữa không hợp lệ"):
         delete_record(None, uuid4(), uuid4(), code)
-    assert error.value.status_code == 422

@@ -29,6 +29,7 @@ from app.features.notifications.rules import (
     assessment_stage,
 )
 from app.features.notifications import service
+from app.features.notifications.repository import ACCESS
 
 
 # ===========================================================================
@@ -197,7 +198,7 @@ class TestMainFlows:
 
         # Test read selected IDs
         query = f"""UPDATE notification.notifications n SET read_at=coalesce(read_at,now())
-          WHERE n.user_id=%s AND (%s OR n.id=ANY(%s::uuid[])) AND {service.ACCESS}"""
+          WHERE n.user_id=%s AND (%s OR n.id=ANY(%s::uuid[])) AND {ACCESS}"""
         cur.execute(query, (user_id, False, [id1, id2]))
 
         assert "read_at=coalesce(read_at,now())" in cur.queries[0]
@@ -328,7 +329,7 @@ class TestHighRiskFlows:
         """H5: RỦI RO RÒ RỈ DỮ LIỆU ĐA NGƯỜI DÙNG (RBAC / Security Breach).
         Xác minh mệnh đề ACCESS bảo vệ quyền xem thông báo trẻ giữa các tài khoản.
         """
-        access_clause = service.ACCESS
+        access_clause = ACCESS
 
         # 1. Trẻ bị xóa (c.deleted_at IS NULL) -> không ai được xem
         assert "c.deleted_at IS NULL" in access_clause

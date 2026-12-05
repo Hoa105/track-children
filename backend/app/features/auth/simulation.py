@@ -14,6 +14,15 @@ from app.core.config import settings
 from app.core import security as sec
 from app.features.auth.errors import failure
 
+from app.features.auth import repository as accounts
+from app.features.auth import identity_repository as identities
+from app.features.auth import transaction_repository as records
+from app.features.auth.entities import (
+    AccountUser,
+    AuthTransaction,
+    SocialIdentity,
+)
+
 _lock=threading.Lock()
 _messages=[]
 
@@ -93,23 +102,25 @@ def scenario(data:Scenario):
     from app.features.auth.presenters import output
     _delivery_fails=data.scenario=='delivery-fails'
     with transaction() as db:
-        user=db.execute('SELECT * FROM account.users WHERE email=%s OR phone=%s FOR UPDATE',(data.identifier,data.identifier)).fetchone()
+        user=accounts.lock_by_contact(db, data.identifier, data.identifier)
         if not user:return {'applied':False,'message':'Chưa có tài khoản test này.'}
         if data.scenario=='apple-revoked':
-            identity=db.execute("SELECT subject FROM account.social_identities WHERE user_id=%s AND provider='apple'",(user['id'],)).fetchone()
+            identity=identities.apple_subject(db, user['id'])
             if not identity:return {'applied':False,'message':'Chưa liên kết Apple giả lập.'}
             event=token({'jti':secrets.token_urlsafe(32),'events':{'type':'consent-revoked','sub':identity['subject'],
                 'event_time':sec.now().timestamp()}},'simulation-apple-event')
             return output(provider_security.apple_event(db,type('Event',(),{'payload':event})()))
-        db.execute("UPDATE account.users SET password_changed_at=%s WHERE id=%s",
-            (sec.now() if data.scenario=='additional' else sec.now()-timedelta(days=2),user['id']))
+        accounts.set_password_change_date(db, AccountUser(
+            password_changed_at=sec.now() if data.scenario == 'additional' else sec.now() - timedelta(days=2),
+            id=user['id'],
+        ))
         if data.scenario=='normal':
-            db.execute("UPDATE account.auth_transactions SET metadata=metadata-'failureTimes' WHERE user_id=%s AND purpose='password_reset'",(user['id'],))
+            records.clear_recovery_failures(db, AuthTransaction(user_id=user['id']))
         if data.scenario=='additional':
-            db.execute("UPDATE account.users SET auth_known_devices='[]'::jsonb WHERE id=%s",(user['id'],))
+            accounts.clear_known_devices(db, AccountUser(id=user['id']))
         # Age existing trusted proofs to exercise the extra-verification branch.
-        db.execute('UPDATE account.social_identities SET created_at=%s WHERE user_id=%s',(sec.now()-timedelta(days=2),user['id']))
-        db.execute('UPDATE account.users SET email_verified_at=%s WHERE id=%s AND email_verified_at IS NOT NULL',(sec.now()-timedelta(days=2),user['id']))
+        identities.backdate_for_account(db, SocialIdentity(created_at=sec.now() - timedelta(days=2), user_id=user['id']))
+        accounts.backdate_verified_email(db, AccountUser(email_verified_at=sec.now() - timedelta(days=2), id=user['id']))
     return {'applied':True,'message':'Đã cập nhật dữ liệu test. Đăng xuất rồi thử khôi phục.'}
 
 @router.get('',response_class=HTMLResponse)

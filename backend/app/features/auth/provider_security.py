@@ -4,12 +4,22 @@ import math
 from datetime import timedelta
 import jwt
 import psycopg
-from psycopg.types.json import Jsonb
 from app.core import security as sec
 from app.core.config import settings
 from app.features.auth import transactions as tx,social,account_security as security
 from app.features.auth.errors import AuthFailure,failure
 from app.features.auth.notices import enqueue
+
+from app.features.auth import repository as accounts
+from app.features.auth import identity_repository as identities
+from app.features.auth import transaction_repository as records
+from app.features.auth.entities import (
+    AccountUser,
+    AuthTransaction,
+    SocialIdentity,
+    UserSession,
+)
+from app.features.notifications.entities import DeviceTokensForUser
 
 def proof(db,user,data,provider):
     if not data or data.provider!=provider:
@@ -32,10 +42,10 @@ def link(db,request,data):
     if isinstance(claims,AuthFailure):return claims
     try:
         with db.transaction():
-            existing=db.execute('SELECT subject FROM account.social_identities WHERE user_id=%s AND provider=%s',(user['id'],provider)).fetchone()
+            existing=identities.identity_subject(db, user['id'], provider)
             if existing:
                 return failure(409,'PROVIDER_ALREADY_LINKED')
-            db.execute('INSERT INTO account.social_identities(provider,subject,user_id) VALUES (%s,%s,%s)',(provider,claims['sub'],user['id']))
+            identities.insert(db, SocialIdentity(provider=provider, subject=claims['sub'], user_id=user['id']))
     except psycopg.errors.UniqueViolation:
         return failure(409,'SOCIAL_ACCOUNT_CONFLICT')
     tx.consume(db,row);security.changed(db,user['id'],row['id']);enqueue(db,user,'provider_changed')
@@ -45,7 +55,7 @@ def unlink(db,request,data):
     pair=security.grant(db,request,data,'unlink_'+data.provider)
     if isinstance(pair,AuthFailure):return pair
     user,sid,row=pair
-    links=db.execute('SELECT * FROM account.social_identities WHERE user_id=%s',(user['id'],)).fetchall()
+    links=identities.list_for_user(db, user['id'])
     linked=next((v for v in links if v['provider']==data.provider),None)
     if not linked:return failure(409,'PROVIDER_NOT_LINKED')
     usable_password=not user['password_hash'].startswith('!') and bool(user['email_verified_at'] or user['phone_verified_at'])
@@ -56,20 +66,20 @@ def unlink(db,request,data):
         if claims['sub']!=linked['subject']:return failure(401,'SOCIAL_TOKEN_INVALID')
         error=social.revoke_apple(claims)
         if error:return error
-    db.execute('DELETE FROM account.social_identities WHERE user_id=%s AND provider=%s',(user['id'],data.provider))
+    identities.delete_for_provider(db, SocialIdentity(user_id=user['id'], provider=data.provider))
     tx.consume(db,row);security.changed(db,user['id'],row['id']);enqueue(db,user,'provider_changed')
-    db.execute('UPDATE account.user_sessions SET revoked_at=%s WHERE user_id=%s AND id<>%s',(sec.now(),user['id'],sid))
+    accounts.overwrite_other_revocations(db, UserSession(revoked_at=sec.now(), user_id=user['id'], id=sid))
     return {'unlinked':True}
 
 def delete(db,request,data):
     # Serialize ownership creation/transfers with the final ownership check.
-    db.execute('LOCK TABLE child.children IN SHARE ROW EXCLUSIVE MODE NOWAIT')
+    accounts.lock_child_ownership(db)
     pair=security.grant(db,request,data,'delete_account')
     if isinstance(pair,AuthFailure):return pair
     user,sid,row=pair
-    if db.execute('SELECT id FROM child.children WHERE owner_user_id=%s AND deleted_at IS NULL LIMIT 1',(user['id'],)).fetchone():
+    if accounts.find_owned_child(db, user['id']):
         return failure(409,'CHILD_OWNERSHIP_REQUIRED')
-    apple=db.execute("SELECT subject FROM account.social_identities WHERE user_id=%s AND provider='apple'",(user['id'],)).fetchone()
+    apple=identities.apple_subject(db, user['id'])
     if apple:
         claims=proof(db,user,data.appleCredential,'apple')
         if isinstance(claims,AuthFailure):return claims
@@ -77,10 +87,10 @@ def delete(db,request,data):
         error=social.revoke_apple(claims)
         if error:return error
     # Existing database function enforces ownership again and anonymizes user data.
-    db.execute('SELECT account.anonymize_user(%s)',(user['id'],))
-    db.execute('DELETE FROM account.social_identities WHERE user_id=%s',(user['id'],))
-    db.execute('DELETE FROM account.auth_transactions WHERE user_id=%s',(user['id'],))
-    db.execute("UPDATE account.users SET auth_known_devices='[]'::jsonb,deleted_at=%s WHERE id=%s",(sec.now(),user['id']))
+    accounts.anonymize_account(db, AccountUser(id=user['id']))
+    identities.delete_for_account(db, SocialIdentity(user_id=user['id']))
+    records.delete_for_account(db, AuthTransaction(user_id=user['id']))
+    accounts.finish_account_deletion(db, AccountUser(deleted_at=sec.now(), id=user['id']))
     return {'deleted':True}
 
 def apple_event(db,data):
@@ -109,28 +119,29 @@ def apple_event(db,data):
     except (jwt.PyJWTError,ValueError,TypeError,KeyError):return failure(401,'SOCIAL_TOKEN_INVALID')
     if event.get('type') not in ('consent-revoked','account-deleted','email-enabled','email-disabled'):
         return {'received':True}
-    user=db.execute("""SELECT u.* FROM account.users u JOIN account.social_identities i ON i.user_id=u.id
-        WHERE i.provider='apple' AND i.subject=%s FOR UPDATE OF u""",(event['sub'],)).fetchone()
+    user=identities.lock_apple_account(db, event['sub'])
     if not user:return {'received':True}
     digest=sec.secret_hash('apple-event:'+claims['jti'])
-    if db.execute('SELECT 1 FROM account.auth_transactions WHERE secret_hash=%s',(digest,)).fetchone():
+    if records.find_event(db, digest):
         return {'received':True}
-    previous=db.execute("SELECT metadata FROM account.auth_transactions WHERE user_id=%s AND metadata ? 'appleEvent' ORDER BY (metadata->>'eventTime')::numeric DESC LIMIT 1",(user['id'],)).fetchone()
+    previous=records.latest_apple_event(db, user['id'])
     row,_=tx.create(db,'reauth',user_id=user['id'],minutes=8*1440,metadata={'appleEvent':event['type'],
         'eventTime':event['event_time'],'relayHash':sec.secret_hash(str(event.get('email','')).lower())})
-    db.execute('UPDATE account.auth_transactions SET secret_hash=%s,consumed_at=%s WHERE id=%s',(digest,sec.now(),row['id']))
+    records.complete_apple_event(db, AuthTransaction(secret_hash=digest, consumed_at=sec.now(), id=row['id']))
     if (event['type'] in ('email-enabled','email-disabled') and
         (not previous or previous['metadata']['eventTime']<=event['event_time']) and
         str(user['email']).lower()==str(event.get('email','')).lower() and
         str(user['email']).endswith('@privaterelay.appleid.com')):
-        db.execute('UPDATE account.users SET email_verified_at=%s WHERE id=%s',
-                   (sec.now() if event['type']=='email-enabled' else None,user['id']))
+        accounts.set_email_verification(db, AccountUser(
+            email_verified_at=sec.now() if event['type'] == 'email-enabled' else None,
+            id=user['id'],
+        ))
     if event['type'] in ('consent-revoked','account-deleted'):
         from datetime import datetime,timezone
         cutoff=datetime.fromtimestamp(event['event_time'],timezone.utc)
         if cutoff>sec.now()+timedelta(seconds=30):return failure(401,'SOCIAL_TOKEN_INVALID')
-        db.execute('UPDATE account.user_sessions SET revoked_at=COALESCE(revoked_at,%s) WHERE user_id=%s AND created_at<=%s',(sec.now(),user['id'],cutoff))
-        db.execute('UPDATE account.device_tokens SET is_active=false WHERE user_id=%s AND session_id IN (SELECT id FROM account.user_sessions WHERE user_id=%s AND revoked_at IS NOT NULL)',(user['id'],user['id']))
-        db.execute('UPDATE account.auth_transactions SET invalidated_at=%s WHERE user_id=%s AND consumed_at IS NULL AND created_at<=%s',(sec.now(),user['id'],cutoff))
+        accounts.revoke_older_sessions(db, UserSession(revoked_at=sec.now(), user_id=user['id'], created_at=cutoff))
+        accounts.disable_revoked_devices(db, DeviceTokensForUser(user_id=user['id']))
+        records.invalidate_older_for_account(db, AuthTransaction(invalidated_at=sec.now(), user_id=user['id'], created_at=cutoff))
     # Provider deletion is not permission to destroy child records or the app account.
     return {'received':True}

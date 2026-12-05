@@ -13,13 +13,17 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.insights.entities import (
+    DiaryVideoInsight, InsightCompletion, InsightFailure, InsightRejection,
+    InsightRetry, InsightsForChild, InsightVideoRemoval,
+)
 from app.kdst import scorer as kdst_scorer
 from app.kdst import templates as kdst_templates
 from app.llm.client import LLMError, TransientLLMError, VideoAnalyzer
 from app.insights.repository import InsightStore
 from app.pose import evidence as pose_evidence
 from app.pose import metrics as pose_metrics
-from app.schemas.insight import MOTOR_GROUPS, Evidence, Insight, InsightContext
+from app.schemas.insight import MOTOR_GROUPS, Evidence, Insight, InsightContext, NewInsight
 from app.video import frames as video_frames
 from app.video import quality
 
@@ -43,6 +47,23 @@ class ProcessOptions:
 
 def retry_delay(attempt: int) -> dt.timedelta:
     return dt.timedelta(seconds=30 * 2 ** (attempt - 1))  # 30 s, 60 s, 120 s…
+
+
+def submit(new: NewInsight, video_path: str, store: InsightStore) -> dict:
+    return store.create(DiaryVideoInsight(
+        child_id=new.child_id,
+        requested_by=new.requested_by,
+        activity_ref=new.context.activity.id,
+        activity_group=new.context.activity.group,
+        context=new.context.model_dump(mode="json", by_alias=True),
+        consented_at=new.consented_at,
+        video_path=video_path,
+    ))
+
+
+def delete_child_insights(child_id, store: InsightStore) -> None:
+    for path in store.delete_for_child(InsightsForChild(child_id)):
+        _remove(path)
 
 
 def _remove(path: str | None) -> None:
@@ -105,20 +126,20 @@ def process(job: dict, store: InsightStore, analyzer: VideoAnalyzer, options: Pr
     converted = None
     try:
         if not path or not Path(path).is_file():
-            store.fail(insight_id, "video file missing", FAILED_MESSAGE)
+            store.fail(InsightFailure(insight_id, "video file missing", FAILED_MESSAGE))
             return
         context = InsightContext.model_validate(job["context"])
         try:
             readable, info, frames = read_video(path, options)
         except video_frames.UnreadableVideo as e:
-            store.reject(insight_id, f"{e}. Ba mẹ thử quay lại hoặc chọn video khác nhé.", None)
+            store.reject(InsightRejection(insight_id, f"{e}. Ba mẹ thử quay lại hoặc chọn video khác nhé.", None))
             return
         if readable != path:
             converted = readable
 
         report = quality.assess(info, frames, options.min_seconds, options.max_seconds)
         if report.reject_reason:
-            store.reject(insight_id, report.reject_reason, round(info.seconds, 1))
+            store.reject(InsightRejection(insight_id, report.reject_reason, round(info.seconds, 1)))
             return
 
         pose, assessment = assess_kdst(readable, info, context, options)
@@ -129,16 +150,16 @@ def process(job: dict, store: InsightStore, analyzer: VideoAnalyzer, options: Pr
                 if assessment.confident
                 else kdst_templates.uncertain(assessment, seconds=info.seconds, pose=pose)
             )
-            store.complete(
+            store.complete(InsightCompletion(
                 insight_id,
                 result=result.model_dump(mode="json", by_alias=True),
                 evidence=evidence.model_dump(mode="json", by_alias=True) if evidence else None,
                 video_seconds=round(info.seconds, 1),
-                model=assessment.model_version,
+                llm_model=assessment.model_version,
                 prompt_version=kdst_templates.VERSION,
                 usage={},
-                assessment=assessment.to_json(),
-            )
+                kdst_assessment=assessment.to_json(),
+            ))
             return
 
         try:
@@ -146,34 +167,34 @@ def process(job: dict, store: InsightStore, analyzer: VideoAnalyzer, options: Pr
         except TransientLLMError as e:
             if job["attempts"] < options.max_attempts:
                 finished = False
-                store.retry_later(
+                store.retry_later(InsightRetry(
                     insight_id, str(e), dt.datetime.now(dt.timezone.utc) + retry_delay(job["attempts"])
-                )
+                ))
             else:
-                store.fail(insight_id, str(e), FAILED_MESSAGE)
+                store.fail(InsightFailure(insight_id, str(e), FAILED_MESSAGE))
             return
         except LLMError as e:
-            store.fail(insight_id, str(e), FAILED_MESSAGE)
+            store.fail(InsightFailure(insight_id, str(e), FAILED_MESSAGE))
             return
 
-        store.complete(
+        store.complete(InsightCompletion(
             insight_id,
             result=analysis.result.model_dump(mode="json", by_alias=True),
             evidence=evidence.model_dump(mode="json", by_alias=True) if evidence else None,
             video_seconds=round(info.seconds, 1),
-            model=analysis.model,
+            llm_model=analysis.model,
             prompt_version=analysis.prompt_version,
             usage=analysis.usage,
-            assessment=assessment.to_json() if assessment else None,  # đối chiếu model ↔ LLM
-        )
+            kdst_assessment=assessment.to_json() if assessment else None,  # đối chiếu model ↔ LLM
+        ))
     except Exception as e:  # noqa: BLE001 — lỗi không lường trước: đánh dấu failed, không treo job
         log.exception("Video insight %s failed", insight_id)
-        store.fail(insight_id, repr(e), FAILED_MESSAGE)
+        store.fail(InsightFailure(insight_id, repr(e), FAILED_MESSAGE))
     finally:
         _remove(converted)  # bản chuyển mã chỉ dùng trong lần xử lý này
         if finished:
             _remove(path)
-            store.clear_video(insight_id)
+            store.clear_video(InsightVideoRemoval(insight_id))
 
 
 def to_insight(row: dict) -> Insight:

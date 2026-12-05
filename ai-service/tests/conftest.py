@@ -1,4 +1,5 @@
 import datetime as dt
+from dataclasses import asdict
 import uuid
 from pathlib import Path
 
@@ -6,6 +7,7 @@ import cv2
 import numpy as np
 import pytest
 
+from app.insights.entities import DiaryVideoInsight
 from app.schemas.insight import NewInsight
 
 
@@ -15,25 +17,12 @@ class MemoryInsightStore:
     def __init__(self):
         self.rows: dict[uuid.UUID, dict] = {}
 
-    def create(self, new: NewInsight, video_path: str) -> dict:
+    def create(self, entry: DiaryVideoInsight) -> dict:
         row = {
+            **asdict(entry),
             "id": uuid.uuid4(),
-            "child_id": new.child_id,
-            "requested_by": new.requested_by,
-            "activity_ref": new.context.activity.id,
-            "activity_group": new.context.activity.group,
-            "context": new.context.model_dump(mode="json", by_alias=True),
-            "video_path": video_path,
-            "video_seconds": None,
-            "status": "pending",
-            "attempts": 0,
             "run_after": dt.datetime.now(dt.timezone.utc),
-            "evidence": None,
-            "result": None,
-            "message": None,
-            "error": None,
             "created_at": dt.datetime.now(dt.timezone.utc),
-            "finished_at": None,
         }
         self.rows[row["id"]] = row
         return dict(row)
@@ -53,34 +42,35 @@ class MemoryInsightStore:
                 return dict(row)
         return None
 
-    def requeue_stale(self, older_than):
+    def requeue_stale(self, target):
         return 0
 
     def _finish(self, insight_id, **fields):
         self.rows[insight_id].update(finished_at=dt.datetime.now(dt.timezone.utc), **fields)
 
-    def complete(self, insight_id, *, result, evidence, video_seconds, model, prompt_version, usage,
-                 assessment=None):
-        self._finish(insight_id, status="done", result=result, evidence=evidence,
-                     video_seconds=video_seconds, model=model, prompt_version=prompt_version,
-                     usage=usage, kdst_assessment=assessment)
+    def complete(self, outcome):
+        self._finish(outcome.id, status="done", result=outcome.result, evidence=outcome.evidence,
+                     video_seconds=outcome.video_seconds, llm_model=outcome.llm_model,
+                     prompt_version=outcome.prompt_version, usage=outcome.usage,
+                     kdst_assessment=outcome.kdst_assessment)
 
-    def reject(self, insight_id, message, video_seconds):
-        self._finish(insight_id, status="rejected", message=message, video_seconds=video_seconds)
+    def reject(self, outcome):
+        self._finish(outcome.id, status="rejected", message=outcome.message,
+                     video_seconds=outcome.video_seconds)
 
-    def retry_later(self, insight_id, error, run_after):
-        self.rows[insight_id].update(status="pending", error=error, run_after=run_after)
+    def retry_later(self, outcome):
+        self.rows[outcome.id].update(status="pending", error=outcome.error, run_after=outcome.run_after)
 
-    def fail(self, insight_id, error, message):
-        self._finish(insight_id, status="failed", error=error, message=message)
+    def fail(self, outcome):
+        self._finish(outcome.id, status="failed", error=outcome.error, message=outcome.message)
 
-    def clear_video(self, insight_id):
-        self.rows[insight_id]["video_path"] = None
+    def clear_video(self, target):
+        self.rows[target.id]["video_path"] = None
 
-    def delete_for_child(self, child_id):
+    def delete_for_child(self, target):
         paths = []
         for key, row in list(self.rows.items()):
-            if row["child_id"] == child_id:
+            if row["child_id"] == target.child_id:
                 if row["video_path"]:
                     paths.append(row["video_path"])
                 del self.rows[key]
@@ -94,7 +84,12 @@ class MemoryReviewStore:
         self.rows: dict[uuid.UUID, dict] = {}
 
     def create(self, review):
-        row = {"id": uuid.uuid4(), "created_at": dt.datetime.now(dt.timezone.utc), **review}
+        row = {
+            **asdict(review),
+            "id": uuid.uuid4(),
+            "created_at": dt.datetime.now(dt.timezone.utc),
+            "insight_ids": list(review.insight_ids),
+        }
         self.rows[row["id"]] = row
         return dict(row)
 
@@ -114,8 +109,8 @@ class MemoryReviewStore:
                 and (activity_ref is None or r["activity_ref"] == activity_ref)]
         return sorted(rows, key=lambda r: r["created_at"], reverse=True)
 
-    def delete_for_child(self, child_id):
-        self.rows = {k: r for k, r in self.rows.items() if r["child_id"] != child_id}
+    def delete_for_child(self, target):
+        self.rows = {k: r for k, r in self.rows.items() if r["child_id"] != target.child_id}
 
 
 def write_video(path: Path, seconds: float, brightness: int = 160, fps: int = 10,

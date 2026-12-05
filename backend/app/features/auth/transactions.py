@@ -7,7 +7,6 @@ import sqlite3
 from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
-from psycopg.types.json import Jsonb
 
 from app.core import security as sec
 from app.core.config import settings
@@ -15,6 +14,14 @@ from app.features.auth.errors import AuthFailure, failure
 from app.features.auth.registration import legal, configured
 from app.features.auth import sms, rate_limit
 from app.features.auth import storage_validation as shapes
+
+from app.features.auth import repository as accounts
+from app.features.auth import transaction_repository as records
+from app.features.auth.entities import (
+    AccountUser,
+    AuthConsentReceipt,
+    AuthTransaction,
+)
 
 
 def ready():
@@ -66,22 +73,27 @@ def consent(db, user_id, tx_id, digest, accepted):
         return failure(422, 'LEGAL_CONSENT_REQUIRED')
     if not hmac.compare_digest(digest, expected):
         return failure(409, 'LEGAL_DOCUMENTS_CHANGED')
-    db.execute('''INSERT INTO account.auth_consent_receipts(user_id,transaction_id,documents)
-                  VALUES (%s,%s,%s)''', (user_id, tx_id, Jsonb(snapshot)))
+    records.insert_consent(db, AuthConsentReceipt(user_id=user_id, transaction_id=tx_id, documents=snapshot))
 
 
 def create(db, purpose, *, user_id=None, session_id=None, target=None, channel=None, metadata=None, minutes=10):
     shapes.validate_metadata(purpose, {} if metadata is None else metadata)
     if session_id:
-        owner = db.execute('SELECT user_id FROM account.user_sessions WHERE id=%s', (session_id,)).fetchone()
+        owner = accounts.session_owner(db, session_id)
         if not owner or str(owner['user_id']) != str(user_id):
             raise ValueError('Auth transaction session owner mismatch')
     token = secrets.token_urlsafe(48)
-    row = db.execute('''INSERT INTO account.auth_transactions
-        (purpose,user_id,session_id,target,channel,secret_hash,metadata,expires_at,created_at)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *''',
-        (purpose,user_id,session_id,target,channel,sec.secret_hash(token),Jsonb(metadata or {}),
-         sec.now()+timedelta(minutes=minutes),sec.now())).fetchone()
+    row = records.insert_transaction(db, AuthTransaction(
+              purpose=purpose,
+              user_id=user_id,
+              session_id=session_id,
+              target=target,
+              channel=channel,
+              secret_hash=sec.secret_hash(token),
+              metadata=metadata or {},
+              expires_at=sec.now() + timedelta(minutes=minutes),
+              created_at=sec.now(),
+          ))
     return row, token
 
 
@@ -95,7 +107,7 @@ def ticket(row, token):
 
 
 def load(db, data, purpose, *, allow_expired=False, allow_consumed=False):
-    row = db.execute('SELECT * FROM account.auth_transactions WHERE id=%s FOR UPDATE', (data.transactionId,)).fetchone()
+    row = records.lock_transaction(db, data.transactionId)
     if (not row or row['purpose'] != purpose or shapes.SYSTEM_KEYS.intersection(row['metadata'])
             or row['metadata'].get('legacyCode') or (row['consumed_at'] and not allow_consumed) or row['invalidated_at']
             or (row['expires_at'] <= sec.now() and not allow_expired)
@@ -106,7 +118,7 @@ def load(db, data, purpose, *, allow_expired=False, allow_consumed=False):
 
 
 def consume(db, row):
-    db.execute('UPDATE account.auth_transactions SET consumed_at=%s WHERE id=%s', (sec.now(), row['id']))
+    records.consume(db, AuthTransaction(consumed_at=sec.now(), id=row['id']))
 
 
 def request_digest(data):
@@ -118,15 +130,14 @@ def request_digest(data):
 
 def mark_completed(db,row,data,user_id):
     metadata={**row['metadata'],'completion':{'digest':request_digest(data),'userId':str(user_id)}}
-    db.execute('UPDATE account.auth_transactions SET metadata=%s,consumed_at=%s WHERE id=%s',
-               (Jsonb(metadata),sec.now(),row['id']))
+    records.complete(db, AuthTransaction(metadata=metadata, consumed_at=sec.now(), id=row['id']))
 
 
 def replay_result(db,row,data,*,reset=False):
     completion=row['metadata'].get('completion',{})
     if not row['consumed_at'] or not hmac.compare_digest(completion.get('digest',''),request_digest(data)):
         return failure(401,'TRANSACTION_INVALID')
-    owner=db.execute('SELECT status FROM account.users WHERE id=%s',(completion.get('userId'),)).fetchone()
+    owner=accounts.user_status(db, completion.get('userId'))
     if not owner or owner['status']!='active':
         return failure(401,'TRANSACTION_INVALID')
     # Report the previous commit; never replay credentials or undo newer changes.
@@ -161,9 +172,12 @@ def send(db, row, token, ip, *, ip_is_hash=False):
     # send never makes the new code valid; the old code retains its deadline.
     if not preview and not sms.send_code(row['channel'],row['target'],raw):
         return failure(503,'OTP_DELIVERY_UNAVAILABLE')
-    row = db.execute('''UPDATE account.auth_transactions SET code_hash=%s,attempt_count=0,
-        verified_at=NULL,metadata=metadata-'verifiedCodeHash',expires_at=%s,resend_at=%s WHERE id=%s RETURNING *''',
-        (hash_code(raw,row['id']),sec.now()+timedelta(minutes=5),sec.now()+timedelta(seconds=60),row['id'])).fetchone()
+    row = records.set_delivery_code(db, AuthTransaction(
+              code_hash=hash_code(raw, row['id']),
+              expires_at=sec.now() + timedelta(minutes=5),
+              resend_at=sec.now() + timedelta(seconds=60),
+              id=row['id'],
+          ))
     result = ticket(row,token) if token is not None else {'expiresAt':row['expires_at'],'resendAvailableAt':row['resend_at']}
     result['deliveryStatus'] = 'preview' if preview else 'sent'
     if preview:
@@ -182,31 +196,33 @@ def verify(db, row, code):
         return failure(429,'OTP_ATTEMPTS_EXCEEDED')
     if not hmac.compare_digest(hash_code(code,row['id']),row['code_hash']):
         metadata={**row['metadata'],'failureTimes':[*row['metadata'].get('failureTimes',[]),sec.now().isoformat()]}
-        db.execute('UPDATE account.auth_transactions SET attempt_count=attempt_count+1,metadata=%s WHERE id=%s', (Jsonb(metadata),row['id']))
+        records.record_failed_code(db, AuthTransaction(metadata=metadata, id=row['id']))
         left = 4-row['attempt_count']
         return failure(400 if left else 429,'OTP_INVALID' if left else 'OTP_ATTEMPTS_EXCEEDED',details={'attemptsRemaining':left})
     metadata={**row['metadata'],'verifiedCodeHash':row['code_hash']}
-    return db.execute('''UPDATE account.auth_transactions SET verified_at=%s,code_hash=NULL,
-       metadata=%s,expires_at=%s WHERE id=%s RETURNING *''', (sec.now(),Jsonb(metadata),sec.now()+timedelta(minutes=10),row['id'])).fetchone()
+    return records.verify_code(db, AuthTransaction(
+               verified_at=sec.now(),
+               metadata=metadata,
+               expires_at=sec.now() + timedelta(minutes=10),
+               id=row['id'],
+           ))
 
 
 def invalidate_other(db, user_id, exclude=None):
-    db.execute('''UPDATE account.auth_transactions SET invalidated_at=%s
-        WHERE user_id=%s AND consumed_at IS NULL AND invalidated_at IS NULL
-        AND (%s::uuid IS NULL OR id<>%s::uuid)''', (sec.now(),user_id,exclude,exclude))
+    records.invalidate_other(db, AuthTransaction(invalidated_at=sec.now(), user_id=user_id, id=exclude))
 
 
 def record_device(db, user_id, device):
     if device.deviceId:
         # Lock the owning row: concurrent logins cannot overwrite each other's
         # MRU updates. This bounded cache is a risk signal, never authentication.
-        user=db.execute('SELECT auth_known_devices FROM account.users WHERE id=%s FOR UPDATE', (user_id,)).fetchone()
+        user=accounts.lock_known_devices(db, user_id)
         if not shapes.valid_devices(user['auth_known_devices']):
             raise ValueError('Invalid existing auth device cache; review before updating')
         digest=sec.secret_hash(device.deviceId)
         previous=[entry for entry in user['auth_known_devices'] if entry['hash'] != digest]
         known=[{'hash':digest,'lastAuthenticatedAt':sec.now().isoformat()},*previous][:16]
-        db.execute('UPDATE account.users SET auth_known_devices=%s WHERE id=%s', (Jsonb(known),user_id))
+        accounts.save_known_devices(db, AccountUser(auth_known_devices=known, id=user_id))
 
 
 def known_devices(user):

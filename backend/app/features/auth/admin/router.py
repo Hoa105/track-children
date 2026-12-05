@@ -74,7 +74,7 @@ def update_profile(data: AdminProfileUpdate, request: Request):
 @router.post('/logout',status_code=204)
 def logout(request: Request):
     with transaction() as db:
-        repository.revoke_cookie(db,sec.secret_hash(request.cookies.get(COOKIE,'')))
+        service.logout(db,request.cookies.get(COOKIE,''))
     return clear_cookie(Response(status_code=204,headers={'Cache-Control':'no-store'}))
 
 

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from . import service, repository as repo, evaluation, pairing
 from .errors import GrowthError
+from .entities import GrowthEvaluationsForChild, GrowthMeasurement, GrowthRemindersForMetric
 from app.core.database import transaction
 
 TEXT_PATH = (
@@ -184,16 +185,16 @@ def score_pair(profile, values, indicator):
     return evaluation.score_pair(profile, values, indicator)
 
 
-def read_assessment(child_id, user_id, kind, selected_id=None):
-    profile, rows, _ = repo.snapshot(child_id, user_id)
+def read_assessment(child_id, user_id, kind, selected_id=None, *, persistence=repo):
+    profile, rows, _ = persistence.snapshot(child_id, user_id)
     state = {"profile": profile, "rows": rows,
              "meta": {"schemaVersion": "1", "pairingPolicy": pairing.POLICY},
              "scope": {"startOn": profile["date_of_birth"], "endBefore": service.today()}}
     return assessment(state, kind, selected_id)
 
 
-def snapshot(child_id, user_id):
-    profile, rows, _ = repo.snapshot(child_id, user_id)
+def snapshot(child_id, user_id, *, persistence=repo):
+    profile, rows, _ = persistence.snapshot(child_id, user_id)
     anchor, w, h = pairing.latest_pair(rows)
     return {"meta": {"schemaVersion": "1"}, "child": service.public_child(profile),
             "measurements": [service.measurement(r, profile) for r in rows],
@@ -201,31 +202,35 @@ def snapshot(child_id, user_id):
                         "missingMetric": ("weight" if anchor and anchor["metric"] == "height" else "height") if not (w and h) else None}}
 
 
-def write(child_id, user_id, body, measurement_id=None):
-    with transaction() as db:
-        profile = repo.child(db, child_id, user_id, edit=True, lock=True)
+def write(child_id, user_id, body, measurement_id=None, *, persistence=repo, transaction_factory=transaction):
+    with transaction_factory() as db:
+        profile = persistence.child(db, child_id, user_id, edit=True, lock=True)
         service.validate_day(body.measuredOn, profile["date_of_birth"])
         old = None
         if measurement_id:
-            old = db.execute("SELECT * FROM growth.measurements WHERE id=%s AND child_id=%s AND deleted_at IS NULL", (measurement_id, child_id)).fetchone()
+            old = persistence.get_active_measurement(db, child_id, measurement_id)
             if old is None:
                 raise GrowthError(404, "RESOURCE_NOT_FOUND")
         metric = old["metric"] if old else body.metric
-        previous_latest = db.execute("SELECT max(measured_on) AS latest FROM growth.measurements WHERE child_id=%s AND metric=%s AND deleted_at IS NULL", (child_id, metric)).fetchone()["latest"]
+        previous_latest = persistence.latest_day(db, child_id, metric)
         if (metric == "height") != (body.measurePosition is not None):
             raise GrowthError(422, "INVALID_MEASURE_POSITION")
-        duplicate = db.execute("SELECT id FROM growth.measurements WHERE child_id=%s AND metric=%s AND measured_on=%s AND deleted_at IS NULL", (child_id, metric, body.measuredOn)).fetchone()
+        duplicate = persistence.get_measurement_for_day(db, child_id, metric, body.measuredOn)
         if duplicate and (old is None or duplicate["id"] != old["id"]):
             raise GrowthError(409, "MEASUREMENT_EXISTS", {"measurementId": str(duplicate["id"])})
         stamp = datetime.combine(body.measuredOn, time(), service.TZ)
+        entry = GrowthMeasurement(
+            child_id, metric, body.value, body.measuredOn, stamp, body.measurePosition,
+            old["created_by"] if old else user_id, id=measurement_id,
+        )
         if old:
-            result = db.execute("UPDATE growth.measurements SET value=%s, measured_on=%s, measured_at=%s, measure_position=%s, updated_at=now() WHERE id=%s RETURNING *", (body.value, body.measuredOn, stamp, body.measurePosition, measurement_id)).fetchone()
+            result = persistence.update_measurement(db, entry)
         else:
-            result = db.execute("INSERT INTO growth.measurements(child_id,metric,value,measured_on,measured_at,measure_position,created_by) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING *", (child_id, metric, body.value, body.measuredOn, stamp, body.measurePosition, user_id)).fetchone()
+            result = persistence.insert_measurement(db, entry)
         # A newly preferred neighbour can replace an existing pair too.
-        db.execute("DELETE FROM growth.evaluations WHERE child_id=%s", (child_id,))
-        next_latest = db.execute("SELECT max(measured_on) AS latest FROM growth.measurements WHERE child_id=%s AND metric=%s AND deleted_at IS NULL", (child_id, metric)).fetchone()["latest"]
+        persistence.invalidate_for_child(db, GrowthEvaluationsForChild(child_id))
+        next_latest = persistence.latest_day(db, child_id, metric)
         if previous_latest != next_latest:
-            db.execute("UPDATE growth.reminder_settings SET snoozed_until=NULL WHERE child_id=%s AND metric=%s", (child_id, metric))
+            persistence.clear_snooze(db, GrowthRemindersForMetric(child_id, metric))
     # Never invoke the R engine after a committed write.
     return {"measurementSaved": True, "measurement": service.measurement(result, profile)}

@@ -11,6 +11,7 @@ from uuid import UUID
 from app.insights.repository import InsightStore
 from app.llm.client import LLMError, TextGenerator, TransientLLMError
 from app.reviews import prompts
+from app.reviews.entities import ProgressReview, ReviewsForChild
 from app.reviews.repository import ReviewStore
 from app.schemas.review import MIN_INSIGHTS, MetricPoint, MetricTrend, NewReview, Review, ReviewResult
 
@@ -92,21 +93,21 @@ def create_review(new: NewReview, insights: InsightStore, reviews: ReviewStore,
     # Danh sách hoạt động lấy từ dữ liệu, không để AI tự đếm
     activities = list(dict.fromkeys(r["context"]["activity"]["title"] for r in rows))
     result = analysis.result.model_copy(update={"activities": activities})
-    return reviews.create({
-        "child_id": new.child_id,
-        "requested_by": new.requested_by,
-        "activity_ref": refs.pop() if len(refs) == 1 else None,
-        "activity_group": groups.pop() if len(groups) == 1 else None,
-        "activity_title": title,
-        "insight_ids": ids,
-        "period_from": rows[0]["created_at"],
-        "period_to": rows[-1]["created_at"],
-        "result": result.model_dump(mode="json", by_alias=True),
-        "metrics": [t.model_dump(mode="json", by_alias=True) for t in metric_trends(rows)],
-        "llm_model": analysis.model,
-        "prompt_version": analysis.prompt_version,
-        "usage": analysis.usage,
-    })
+    return reviews.create(ProgressReview(
+        child_id=new.child_id,
+        requested_by=new.requested_by,
+        activity_ref=refs.pop() if len(refs) == 1 else None,
+        activity_group=groups.pop() if len(groups) == 1 else None,
+        activity_title=title,
+        insight_ids=tuple(ids),
+        period_from=rows[0]["created_at"],
+        period_to=rows[-1]["created_at"],
+        result=result.model_dump(mode="json", by_alias=True),
+        metrics=[trend.model_dump(mode="json", by_alias=True) for trend in metric_trends(rows)],
+        llm_model=analysis.model,
+        prompt_version=analysis.prompt_version,
+        usage=analysis.usage,
+    ))
 
 
 def to_review(row: dict) -> Review:
@@ -125,5 +126,16 @@ def to_review(row: dict) -> Review:
     )
 
 
-def belongs_to(row: dict | None, child_id: UUID) -> bool:
-    return row is not None and row["child_id"] == child_id
+def list_reviews(reviews: ReviewStore, child_id: UUID, activity_ref: str | None) -> list[Review]:
+    return [to_review(row) for row in reviews.list_for_child(child_id, activity_ref)]
+
+
+def get_review(reviews: ReviewStore, child_id: UUID, review_id: UUID) -> Review:
+    row = reviews.get(review_id)
+    if row is None or row["child_id"] != child_id:
+        raise ReviewError(404, "Không tìm thấy")
+    return to_review(row)
+
+
+def delete_reviews(reviews: ReviewStore, child_id: UUID) -> None:
+    reviews.delete_for_child(ReviewsForChild(child_id))

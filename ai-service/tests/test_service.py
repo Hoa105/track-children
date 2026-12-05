@@ -55,7 +55,7 @@ def fake_evidence(monkeypatch):
 
 def queue(store, tmp_path, seconds=4, **kwargs):
     path = write_video(tmp_path / "v.mp4", seconds=seconds)
-    store.create(new_insight(**kwargs), str(path))
+    service.submit(new_insight(**kwargs), str(path), store)
     return store.claim_next(), path
 
 
@@ -120,7 +120,7 @@ def test_permanent_llm_error_fails_immediately(store, tmp_path, fake_evidence):
 
 
 def test_missing_file_fails(store, tmp_path):
-    store.create(new_insight(), str(tmp_path / "gone.mp4"))
+    service.submit(new_insight(), str(tmp_path / "gone.mp4"), store)
     job = store.claim_next()
     service.process(job, store, FakeAnalyzer(), OPTIONS)
     assert store.get(job["id"])["status"] == "failed"

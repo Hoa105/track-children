@@ -9,7 +9,9 @@ from app.core import security as sec
 from app.core.config import settings
 from app.features.auth.admin import service, repository as repo
 from app.features.auth.admin.schemas import AdminLogin, AdminPasswordChange
+from app.features.auth.entities import AdminSession, AdminUser
 from app.features.auth.errors import failure
+from app.shared.entities import AdminAuditLog
 
 
 @pytest.fixture
@@ -20,7 +22,7 @@ def policy(monkeypatch):
     mocks={}
     for name,value in {'lock_by_email':user,'create_session':session,'profile':{'id':str(user['id'])},
         'set_password':None,'lock_refresh_user':user,'lock_refresh_session':session,
-        'rotate_session':None,'lock_user':user,'revoke_all':None,'audit_account_change':None}.items():
+        'rotate_session':None,'touch_login':None,'lock_user':user,'revoke_all':None,'audit_account_change':None}.items():
         mocks[name]=Mock(return_value=value)
         monkeypatch.setattr(repo,name,mocks[name])
     for name,value in {'quota':None,'verify_password':True,'current_user':user}.items():
@@ -79,7 +81,10 @@ def test_token_is_admin_audience_and_refresh_is_hashed(policy):
     user,session,m=policy
     result=service.login(None,data(),'127.0.0.1')
     assert len(result['refreshToken'])>=32
-    assert m['create_session'].call_args.args[2]==sec.secret_hash(result['refreshToken'])
+    entry = m['create_session'].call_args.args[1]
+    assert entry.admin_user_id == user['id']
+    assert entry.refresh_token_hash == sec.secret_hash(result['refreshToken'])
+    m['touch_login'].assert_called_once_with(None, AdminUser(user['id']))
     claims=jwt.decode(result['accessToken'],settings.auth_secret,algorithms=['HS256'],
                       audience=settings.auth_admin_audience,issuer=settings.auth_issuer)
     assert claims['sub']==str(user['id']) and claims['sid']==str(session['id'])
@@ -106,7 +111,9 @@ def test_refresh_retains_absolute_expiry_and_rotates_hash(policy):
     result=service.refresh(None,'old-token')
     assert result['refreshToken']!='old-token'
     assert result['sessionExpiresAt']==session['expires_at']
-    m['rotate_session'].assert_called_once_with(None,session['id'],sec.secret_hash(result['refreshToken']))
+    m['rotate_session'].assert_called_once_with(
+        None, AdminSession(id=session['id'], refresh_token_hash=sec.secret_hash(result['refreshToken'])),
+    )
 
 
 @pytest.mark.parametrize('stage',[0,1])
@@ -135,8 +142,8 @@ def test_password_quota_prevents_verification(policy):
 def test_password_change_hashes_and_revokes_all(policy):
     user,_,m=policy
     assert service.change_password(None,None,AdminPasswordChange(currentPassword='old',newPassword='NewPassword123')) is None
-    assert sec.verify_password('NewPassword123',m['set_password'].call_args.args[2])
-    m['revoke_all'].assert_called_once_with(None,user['id'])
+    assert sec.verify_password('NewPassword123', m['set_password'].call_args.args[1].password_hash)
+    m['revoke_all'].assert_called_once_with(None, AdminSession(admin_user_id=user['id']))
 
 
 @pytest.mark.parametrize('legacy',[True,False])
@@ -175,9 +182,11 @@ def test_profile_update_uses_server_identity_and_audits(policy,monkeypatch):
     saved={**user,'full_name':'New Name'}
     update=Mock(return_value=saved);monkeypatch.setattr(repo,'update_profile',update)
     service.update_profile(None,None,AdminProfileUpdate(fullName=' New  Name '))
-    update.assert_called_once_with(None,user['id'],'New Name')
-    m['audit_account_change'].assert_called_once_with(None,user['id'],'profile.update',
-        {'fullName':'Test Admin'},{'fullName':'New Name'})
+    update.assert_called_once_with(None, AdminUser(user['id'], full_name='New Name'))
+    m['audit_account_change'].assert_called_once_with(None, AdminAuditLog(
+        'profile.update', 'admin_user', str(user['id']), admin_user_id=user['id'],
+        before_data={'fullName':'Test Admin'}, after_data={'fullName':'New Name'},
+    ))
     m['revoke_all'].assert_not_called()
 
 

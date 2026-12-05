@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from app.core.config import settings
 from app.insights import service
 from app.insights.repository import InsightStore
+from app.reviews.service import delete_reviews
 from app.schemas.insight import Insight, NewInsight
 
 VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".3gp", ".webm", ".mkv"}
@@ -69,7 +70,7 @@ def create_insight(
         raise HTTPException(422, e.errors(include_url=False)) from None
     path = _save_upload(video)
     try:
-        row = store.create(new, str(path))
+        row = service.submit(new, str(path), store)
     except BaseException:
         path.unlink(missing_ok=True)
         raise
@@ -87,7 +88,6 @@ def get_insight(insight_id: UUID, store: InsightStore = Depends(get_store)):
 @router.delete("/children/{child_id}/video-insights", status_code=status.HTTP_204_NO_CONTENT)
 def delete_child_insights(child_id: UUID, request: Request, store: InsightStore = Depends(get_store)):
     """Xóa hết video tạm + nhận xét + đánh giá tổng hợp của một bé (xóa hồ sơ trẻ / phụ huynh yêu cầu)."""
-    request.app.state.review_store.delete_for_child(child_id)
-    for path in store.delete_for_child(child_id):
-        Path(path).unlink(missing_ok=True)
+    delete_reviews(request.app.state.review_store, child_id)
+    service.delete_child_insights(child_id, store)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

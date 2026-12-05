@@ -1,10 +1,15 @@
 """Durable security messages in existing auth transactions; never contain secrets."""
 from datetime import timedelta
 import httpx
-from psycopg.types.json import Jsonb
 from app.core import security as sec
 from app.core.config import settings
 from app.features.auth import transactions as tx
+
+from app.features.auth import repository as accounts
+from app.features.auth import transaction_repository as records
+from app.features.auth.entities import (
+    AuthTransaction,
+)
 
 MESSAGES = {
     'password_changed': 'Mật khẩu Bé Lớn Khôn đã thay đổi.',
@@ -15,13 +20,10 @@ MESSAGES = {
 
 def relay_disabled(db,user_id,target):
     if not target.endswith('@privaterelay.appleid.com'):return False
-    user=db.execute('SELECT email,email_verified_at FROM account.users WHERE id=%s',(user_id,)).fetchone()
+    user=accounts.email_verification(db, user_id)
     if user and str(user['email']).lower()==target.lower() and not user['email_verified_at']:
         return True
-    row=db.execute("""SELECT metadata FROM account.auth_transactions WHERE user_id=%s
-        AND metadata->>'appleEvent' IN ('email-enabled','email-disabled')
-        AND metadata->>'relayHash'=%s ORDER BY (metadata->>'eventTime')::numeric DESC LIMIT 1""",
-        (user_id,sec.secret_hash(target.lower()))).fetchone()
+    row=records.latest_relay_event(db, user_id, sec.secret_hash(target.lower()))
     return bool(row and row['metadata']['appleEvent']=='email-disabled')
 
 def enqueue(db,user,event):
@@ -30,8 +32,7 @@ def enqueue(db,user,event):
               and not (channel=='email' and relay_disabled(db,user['id'],str(user[field])))]
     if not contacts:
         return
-    recent=db.execute("""SELECT count(*) AS n FROM account.auth_transactions WHERE user_id=%s
-        AND metadata ? 'notice' AND created_at>%s""",(user['id'],sec.now()-timedelta(hours=1))).fetchone()['n']
+    recent=records.recent_notice_count(db, user['id'], sec.now() - timedelta(hours=1))['n']
     if recent>=5:
         return
     row,_=tx.create(db,'reauth',user_id=user['id'],minutes=1440,
@@ -48,10 +49,7 @@ def process_pending(limit=50):
     processed=0
     for _ in range(limit):
         with transaction() as db:
-            row=db.execute("""SELECT * FROM account.auth_transactions
-                WHERE metadata->'notice'->>'state'='pending' AND expires_at>%s
-                AND (metadata->'notice'->>'nextAttemptAt')::timestamptz<=%s
-                ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1""",(sec.now(),sec.now())).fetchone()
+            row=records.next_notice(db, sec.now(), sec.now())
             if not row:
                 break
             job=row['metadata']['notice'];attempts=job['attempts']+1
@@ -59,7 +57,7 @@ def process_pending(limit=50):
                         or not relay_disabled(db,row['user_id'],contact['target'])]
             if not recipients:
                 job={**job,'state':'cancelled'}
-                db.execute("UPDATE account.auth_transactions SET metadata=jsonb_set(metadata,'{notice}',%s) WHERE id=%s",(Jsonb(job),row['id']))
+                records.set_notice(db, AuthTransaction(metadata=job, id=row['id']))
                 processed+=1
                 continue
             try:
@@ -78,6 +76,6 @@ def process_pending(limit=50):
                 delivered=False
             job={**job,'state':'delivered' if delivered else 'failed' if attempts>=5 else 'pending',
                  'attempts':attempts,'nextAttemptAt':(sec.now()+timedelta(seconds=60*2**(attempts-1))).isoformat()}
-            db.execute("UPDATE account.auth_transactions SET metadata=jsonb_set(metadata,'{notice}',%s) WHERE id=%s",(Jsonb(job),row['id']))
+            records.set_notice(db, AuthTransaction(metadata=job, id=row['id']))
             processed+=1
     return processed

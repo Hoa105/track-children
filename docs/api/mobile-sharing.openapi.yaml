@@ -11,10 +11,10 @@ security:
 paths:
   /children/{childId}/sharing:
     get:
-      summary: List active caregivers and pending invitations
+      summary: List active caregivers and unexpired pending invitations
       responses:
         '200':
-          description: Sharing state
+          description: Sharing state including the remainingSlots count (0–3)
         '404':
           description: Not the child owner
     parameters:
@@ -38,17 +38,28 @@ paths:
   /children/{childId}/sharing/invitations:
     post:
       summary: Create a seven-day invitation
+      description: Send exactly one contact, a supported relationship, and at least one scope with view or edit access.
       responses:
         '201':
           description: Invitation created
+        '409':
+          description: Recipient already has access or a pending invitation, or all sharing slots are used
+        '422':
+          description: Invalid invitation fields
     parameters:
     - $ref: '#/components/parameters/childId'
+  /sharing/invitations:
+    get:
+      summary: List the current user's unexpired pending invitations
+      responses:
+        '200':
+          description: Invitations with the child's name, inviter's name, relationship, proposed permissions and dates for creation and expiration
   /sharing/invitations/{invitationId}/accept:
     post:
       summary: Accept an invitation assigned to the current user
       responses:
         '200':
-          description: Membership activated
+          description: Membership activated and any other unexpired pending invitations for the same child and recipient cancelled
     parameters:
     - $ref: '#/components/parameters/invitationId'
   /sharing/invitations/{invitationId}/decline:

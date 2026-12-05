@@ -27,23 +27,9 @@ def documents():
 
 @router.get('/security')
 def security_state(request:Request):
-    from app.features.auth.dependencies import current_user
-    from app.features.auth.service import public_user
     with transaction() as db:
-        user=current_user(request,db)
-        if isinstance(user,AuthFailure):
-            return output(user)
-        providers=[r['provider'] for r in db.execute(
-            'SELECT provider FROM account.social_identities WHERE user_id=%s ORDER BY provider',(user['id'],)).fetchall()]
-        state=public_user(user)
-        state['providers']=providers
-        state['actions']={'changePassword':state['hasPassword'],
-                          'setPassword':not state['hasPassword'] and bool(providers) and bool(user['email_verified_at'] or user['phone_verified_at']),
-                          'changeEmail':True,'changePhone':True,'deleteAccount':True,
-                          'linkProvider':True,'unlinkProvider':True}
-        state['requiresIdentifierVerification']=not bool(user['email_verified_at'] or user['phone_verified_at'])
-        state['ownedChildren']=db.execute('SELECT count(*) AS n FROM child.children WHERE owner_user_id=%s AND deleted_at IS NULL',(user['id'],)).fetchone()['n']
-        return output(state)
+        result=security.security_state(db,request)
+    return output(result)
 
 @router.post('/signup/start')
 def signup_start(data:s.Start,request:Request):
@@ -72,12 +58,7 @@ def signup_complete(data:s.Complete,request:Request):
 @router.post('/signup/invalidate')
 def signup_invalidate(data:s.Ticket):
     with transaction() as db:
-        row=tx.load(db,data,'phone_signup')
-        if isinstance(row,AuthFailure):
-            result=row
-        else:
-            db.execute('UPDATE account.auth_transactions SET invalidated_at=now() WHERE id=%s',(row['id'],))
-            result={'invalidated':True}
+        result=flows.signup_invalidate(db,data)
     return output(result)
 
 @router.post('/social/start')

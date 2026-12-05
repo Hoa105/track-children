@@ -42,12 +42,12 @@ def create_review(
 @router.get("/children/{child_id}/progress-reviews", response_model=list[Review])
 def list_reviews(child_id: UUID, activity_ref: str | None = None,
                  reviews: ReviewStore = Depends(get_review_store)):
-    return [service.to_review(r) for r in reviews.list_for_child(child_id, activity_ref)]
+    return service.list_reviews(reviews, child_id, activity_ref)
 
 
 @router.get("/children/{child_id}/progress-reviews/{review_id}", response_model=Review)
 def get_review(child_id: UUID, review_id: UUID, reviews: ReviewStore = Depends(get_review_store)):
-    row = reviews.get(review_id)
-    if not service.belongs_to(row, child_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy")
-    return service.to_review(row)
+    try:
+        return service.get_review(reviews, child_id, review_id)
+    except service.ReviewError as error:
+        raise HTTPException(error.status_code, error.message) from None

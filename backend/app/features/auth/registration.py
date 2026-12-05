@@ -6,6 +6,7 @@ removed registration_challenges table; only hashes of OTPs are persisted.
 import hmac
 import json
 import secrets
+from dataclasses import replace
 from datetime import timedelta, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -17,6 +18,13 @@ from app.core import security as sec
 from app.core.config import settings
 from app.features.auth.errors import AuthFailure, failure
 from app.features.auth import code_storage
+from app.features.auth import legacy_code_repository as legacy
+
+from app.features.auth import repository as accounts
+from app.features.auth.entities import (
+    AccountUser,
+    VerifiedContact,
+)
 
 
 def legal():
@@ -73,19 +81,14 @@ def issue(db, user):
         return failure(503, 'OTP_DELIVERY_UNAVAILABLE'), None
     # Transaction-scoped lock makes limits consistent across API workers. The
     # global hourly ceiling bounds abuse without a new rate-limit table.
-    db.execute("SELECT pg_advisory_xact_lock(hashtextextended('registration-issuance',0))")
-    table, purpose = code_storage.storage(db)
-    recent = db.execute(f"""SELECT count(*) AS total,
-        count(*) FILTER (WHERE target=%s) AS contact,
-        max(created_at) FILTER (WHERE target=%s) AS latest
-        FROM {table} WHERE purpose=%s
-        AND created_at > %s""", (target, target, purpose, sec.now()-timedelta(hours=1))).fetchone()
+    accounts.lock_registration_issuance(db)
+    previous = code_storage.verification_record(db, target=target, user_id=user['id'])
+    recent = legacy.recent_codes(db, previous, sec.now()-timedelta(hours=1))
     if recent['latest'] and recent['latest'] + timedelta(seconds=60) > sec.now():
         return failure(429, 'RATE_LIMITED', retry=max(1, int((recent['latest']+timedelta(seconds=60)-sec.now()).total_seconds())+1)), None
     if recent['contact'] >= 5 or recent['total'] >= 100:
         return failure(429, 'RATE_LIMITED', retry=3600), None
-    db.execute(f"""UPDATE {table} SET consumed_at=%s
-        WHERE user_id=%s AND purpose=%s AND consumed_at IS NULL""", (sec.now(), user['id'], purpose))
+    legacy.consume_previous(db, replace(previous, consumed_at=sec.now()))
     vid, raw = uuid4(), f'{secrets.randbelow(1000000):06d}'
     code = code_storage.insert(db, user['id'], channel, target, vid,
         sec.otp_hash(raw,str(vid)), sec.now()+timedelta(minutes=5))
@@ -108,8 +111,8 @@ def register(db, data, ip):
     email = str(data.email).lower() if data.email else None
     contact = email or data.phone
     # Serialize same-contact registration, including the initially absent row.
-    db.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('registration:'+contact,))
-    user = db.execute('SELECT * FROM account.users WHERE email=%s OR phone=%s FOR UPDATE', (email,data.phone)).fetchone()
+    accounts.lock_operation(db, 'registration:' + contact)
+    user = accounts.lock_by_contact(db, email, data.phone)
     if user:
         if user['status'] != 'pending' or not sec.verify_password(data.password,user['password_hash']):
             return failure(409, 'ACCOUNT_CONFLICT'), None
@@ -117,13 +120,17 @@ def register(db, data, ip):
         return issue(db,user)
     try:
         with db.transaction():
-            user = db.execute('''INSERT INTO account.users
-                (email,phone,password_hash,display_name,default_relationship,consented_at)
-                VALUES (%s,%s,%s,%s,%s,%s) RETURNING *''',
-                (email,data.phone,sec.password_hasher.hash(data.password),data.displayName,data.defaultRelationship,sec.now())).fetchone()
+            user = accounts.insert_pending_user(db, AccountUser(
+                       email=email,
+                       phone=data.phone,
+                       password_hash=sec.password_hasher.hash(data.password),
+                       display_name=data.displayName,
+                       default_relationship=data.defaultRelationship,
+                       consented_at=sec.now(),
+                   ))
             result, delivery = issue(db,user)
             if isinstance(result, AuthFailure):
-                db.execute('DELETE FROM account.users WHERE id=%s', (user['id'],))
+                accounts.delete_pending_user(db, AccountUser(id=user['id']))
             return result, delivery
     except psycopg.errors.UniqueViolation:
         return failure(409,'ACCOUNT_CONFLICT'), None
@@ -139,10 +146,8 @@ def subject(db, data):
         uid = UUID(claims['sub'])
     except (jwt.PyJWTError, ValueError, TypeError, KeyError):
         return failure(401,'REGISTRATION_CHALLENGE_INVALID')
-    user = db.execute('SELECT * FROM account.users WHERE id=%s FOR UPDATE',(uid,)).fetchone()
-    table, purpose = code_storage.storage(db)
-    code = db.execute(f"""SELECT * FROM {table} WHERE id=%s AND user_id=%s
-        AND purpose=%s FOR UPDATE""",(data.verificationId,uid,purpose)).fetchone()
+    user = accounts.lock_account(db, uid)
+    code = legacy.lock_code(db, code_storage.verification_record(db, id=data.verificationId, user_id=uid))
     if not user or user['status'] != 'pending' or not code or code['consumed_at']:
         return failure(401,'REGISTRATION_CHALLENGE_INVALID')
     if code['target'] != str(user['email'] if code['channel']=='email' else user['phone']):
@@ -156,18 +161,18 @@ def verify(db, data, ip):
     if isinstance(pair,AuthFailure):
         return pair
     user,code = pair
-    table, _ = code_storage.storage(db)
+    entry = code_storage.verification_record(db, id=code['id'])
     if code['expires_at'] <= sec.now():
         return failure(400,'OTP_EXPIRED')
     if code['attempt_count'] >= 5:
         return failure(429,'OTP_ATTEMPTS_EXCEEDED')
     if not hmac.compare_digest(code['code_hash'],sec.otp_hash(data.code,str(code['id']))):
-        db.execute(f'UPDATE {table} SET attempt_count=attempt_count+1 WHERE id=%s',(code['id'],))
+        legacy.increment_attempts(db, entry)
         remaining = 4-code['attempt_count']
         return failure(400 if remaining else 429,'OTP_INVALID' if remaining else 'OTP_ATTEMPTS_EXCEEDED', details={'attemptsRemaining':remaining})
-    db.execute(f'UPDATE {table} SET verified_at=%s,consumed_at=%s WHERE id=%s',(sec.now(),sec.now(),code['id']))
+    legacy.verify_and_consume(db, replace(entry, verified_at=sec.now(), consumed_at=sec.now()))
     column = 'email_verified_at' if code['channel']=='email' else 'phone_verified_at'
-    user = db.execute(f"UPDATE account.users SET status='active',{column}=%s WHERE id=%s RETURNING *",(sec.now(),user['id'])).fetchone()
+    user = accounts.activate_verified_contact(db, VerifiedContact(verified_at=sec.now(), user_id=user['id']), column)
     return {**new_session(db,user,data.device,data.rememberMe,ip),'user':public_user(user)}
 
 

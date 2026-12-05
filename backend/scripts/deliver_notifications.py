@@ -5,7 +5,8 @@ FCM uses Application Default Credentials. Missing credentials leave the outbox q
 import json
 from datetime import datetime, timedelta, timezone
 from app.core.database import get_db
-from app.features.notifications import service
+from app.features.notifications import repository, service
+from app.features.notifications.entities import PendingPushNotifications, PushOutboxEntry, UnregisteredDevice
 
 
 def run():
@@ -14,20 +15,11 @@ def run():
     try:
         with conn, conn.cursor() as cur:
             # One generator/dispatcher at a time, including overlapping cron runs.
-            cur.execute("SELECT pg_try_advisory_xact_lock(927027) AS locked")
-            if not cur.fetchone()['locked']:
+            if not repository.lock_delivery_batch(cur, 927027):
                 return
-            cur.execute("SELECT id FROM account.users WHERE status='active'")
-            for user in cur.fetchall():
-                service.generate(conn,user['id'])
-            cur.execute(f"""INSERT INTO notification.push_outbox(notification_id,device_token_id)
-              SELECT n.id,d.id FROM notification.notifications n
-              JOIN account.device_tokens d ON d.user_id=n.user_id AND d.is_active
-              JOIN account.user_sessions s ON s.id=d.session_id AND s.revoked_at IS NULL AND s.expires_at>now()
-              LEFT JOIN notification.preferences p ON p.user_id=n.user_id
-              WHERE n.event_key IS NOT NULL AND n.resolved_at IS NULL AND n.read_at IS NULL
-              AND n.created_at>now()-interval '24 hours' AND coalesce(p.push_enabled,true)
-              AND {service.ACCESS} ON CONFLICT DO NOTHING""")
+            for user_id in repository.active_user_ids(cur):
+                service.generate(conn,user_id)
+            repository.enqueue_pushes(cur, PendingPushNotifications())
         try:
             import os
             import firebase_admin
@@ -59,21 +51,9 @@ def run():
             print(f'Push unavailable; inbox remains active: {type(exc).__name__}')
             return
         with conn, conn.cursor() as cur:
-            cur.execute("SELECT pg_try_advisory_xact_lock(927028) AS locked")
-            if not cur.fetchone()['locked']:
+            if not repository.lock_delivery_batch(cur, 927028):
                 return
-            cur.execute(f"""SELECT o.*,n.title,n.body,n.target_type,n.target_id,n.data,
-              d.fcm_token,d.user_id AS device_user,n.user_id,
-              (d.is_active AND n.resolved_at IS NULL AND n.read_at IS NULL
-               AND coalesce(p.push_enabled,true) AND s.revoked_at IS NULL AND s.expires_at>now()
-               AND {service.ACCESS}) AS allowed
-              FROM notification.push_outbox o JOIN notification.notifications n ON n.id=o.notification_id
-              JOIN account.device_tokens d ON d.id=o.device_token_id
-              LEFT JOIN account.user_sessions s ON s.id=d.session_id
-              LEFT JOIN notification.preferences p ON p.user_id=n.user_id
-              WHERE o.status='queued' AND o.next_attempt_at<=now()
-              ORDER BY o.next_attempt_at LIMIT 100 FOR UPDATE OF o SKIP LOCKED""")
-            for row in cur.fetchall():
+            for row in repository.lock_pending_pushes(cur):
                 status,error='cancelled',None
                 if row['allowed'] and row['device_user']==row['user_id']:
                     try:
@@ -85,15 +65,16 @@ def run():
                                 channel_id='care_reminders',tag=str(row['notification_id'])))))
                         status='sent'
                     except messaging.UnregisteredError:
-                        cur.execute('UPDATE account.device_tokens SET is_active=false WHERE id=%s',(str(row['device_token_id']),))
+                        repository.deactivate_unregistered_device(cur, UnregisteredDevice(row['device_token_id']))
                         status,error='failed','unregistered'
                     except Exception as exc:
                         status='failed' if row['attempts']>=4 else 'queued'
                         error=type(exc).__name__
-                cur.execute("""UPDATE notification.push_outbox SET status=%s,attempts=attempts+1,
-                  last_error=%s,next_attempt_at=%s WHERE notification_id=%s AND device_token_id=%s""",
-                  (status,error,datetime.now(timezone.utc)+timedelta(minutes=2**row['attempts']),
-                   str(row['notification_id']),str(row['device_token_id'])))
+                repository.update_push_outcome(cur, PushOutboxEntry(
+                    notification_id=row['notification_id'], device_token_id=row['device_token_id'],
+                    attempts=row['attempts']+1, status=status, last_error=error,
+                    next_attempt_at=datetime.now(timezone.utc)+timedelta(minutes=2**row['attempts']),
+                ))
     finally:
         connections.close()
 

@@ -15,6 +15,15 @@ from app.core.config import settings
 from app.features.auth.errors import AuthFailure, failure
 from app.features.auth.registration import legal
 
+from app.features.auth import repository as accounts
+from app.features.auth import identity_repository as identities
+from app.features.auth.entities import (
+    AccountUser,
+    ExpiredSocialChallenges,
+    SocialChallengeUse,
+    SocialIdentity,
+)
+
 
 @lru_cache(maxsize=2)
 def keys(provider):
@@ -129,16 +138,16 @@ def register(db, data, claims):
     if isinstance(docs, AuthFailure):
         return docs
     provider, subject = data.provider, claims['sub']
-    db.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('social:'+provider+':'+subject,))
+    accounts.lock_operation(db, 'social:' + provider + ':' + subject)
     if provider == 'apple':
-        used = db.execute('''INSERT INTO account.social_challenge_uses(token_hash,expires_at)
-            VALUES (%s,%s) ON CONFLICT DO NOTHING RETURNING token_hash''',
-            (sec.secret_hash(data.challenge), sec.now()+timedelta(minutes=10))).fetchone()
+        used = identities.remember_challenge(db, SocialChallengeUse(
+                   token_hash=sec.secret_hash(data.challenge),
+                   expires_at=sec.now() + timedelta(minutes=10),
+               ))
         if not used:
             return failure(401, 'SOCIAL_TOKEN_INVALID')
-        db.execute('DELETE FROM account.social_challenge_uses WHERE expires_at < %s', (sec.now(),))
-    user = db.execute('''SELECT u.* FROM account.users u JOIN account.social_identities i
-        ON i.user_id=u.id WHERE i.provider=%s AND i.subject=%s FOR UPDATE OF u''', (provider,subject)).fetchone()
+        identities.remove_expired_challenges(db, ExpiredSocialChallenges(expires_at=sec.now()))
+    user = identities.find_user_by_identity(db, provider, subject)
     created = user is None
     if created:
         if claims.get('email_verified') not in (True, 'true'):
@@ -147,18 +156,20 @@ def register(db, data, claims):
             email = str(TypeAdapter(EmailStr).validate_python(claims.get('email'))).lower()
         except ValidationError:
             return failure(403, 'SOCIAL_EMAIL_NOT_VERIFIED')
-        db.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('registration:'+email,))
-        if db.execute('SELECT id FROM account.users WHERE email=%s', (email,)).fetchone():
+        accounts.lock_operation(db, 'registration:' + email)
+        if accounts.find_id_by_email(db, email):
             return failure(409, 'SOCIAL_ACCOUNT_CONFLICT')
         try:
             with db.transaction():
                 name = (str(claims.get('name') or data.displayName).strip() or 'Phụ huynh')[:150]
-                user = db.execute('''INSERT INTO account.users
-                    (email,password_hash,display_name,default_relationship,status,consented_at,email_verified_at)
-                    VALUES (%s,'!social',%s,%s,'active',%s,%s) RETURNING *''',
-                    (email,name,data.defaultRelationship,sec.now(),sec.now())).fetchone()
-                db.execute('INSERT INTO account.social_identities(provider,subject,user_id) VALUES (%s,%s,%s)',
-                    (provider,subject,user['id']))
+                user = accounts.insert_social_user(db, AccountUser(
+                           email=email,
+                           display_name=name,
+                           default_relationship=data.defaultRelationship,
+                           consented_at=sec.now(),
+                           email_verified_at=sec.now(),
+                       ))
+                identities.insert(db, SocialIdentity(provider=provider, subject=subject, user_id=user['id']))
         except psycopg.errors.UniqueViolation:
             return failure(409, 'SOCIAL_ACCOUNT_CONFLICT')
     if user['status'] != 'active':

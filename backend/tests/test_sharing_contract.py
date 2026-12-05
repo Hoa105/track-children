@@ -33,16 +33,29 @@ def test_permission_keys_and_levels_are_closed_enums():
 
 
 def test_invitation_requires_exactly_one_contact():
-    permissions = {"teething": "view"}
+    fields = {"relationship": "caregiver", "permissions": {"teething": "view"}}
     assert InvitationCreate(
-        email=" Care@example.test ", permissions=permissions
+        email=" Care@example.test ", **fields
     ).email == "care@example.test"
     assert InvitationCreate(
-        phone="0900 000 000", permissions=permissions
+        phone="0900 000 000", **fields
     ).phone == "+84900000000"
     with pytest.raises(ValidationError):
-        InvitationCreate(permissions=permissions)
+        InvitationCreate(**fields)
     with pytest.raises(ValidationError):
         InvitationCreate(
-            email="care@example.test", phone="+84900000000", permissions=permissions
+            email="care@example.test", phone="+84900000000", **fields
         )
+
+
+@pytest.mark.parametrize("relationship", [{}, {"relationship": ""}, {"relationship": "unknown"}])
+def test_invitation_requires_a_supported_relationship(relationship):
+    with pytest.raises(ValidationError, match="relationship"):
+        InvitationCreate(email="care@example.test", permissions={"diary": "view"}, **relationship)
+
+
+@pytest.mark.parametrize("permissions", [{}, {"diary": "none", "growth": "none"}])
+def test_invitation_requires_at_least_one_accessible_scope(permissions):
+    with pytest.raises(ValidationError, match="permissions"):
+        InvitationCreate(email="care@example.test", relationship="caregiver", permissions=permissions)
+    assert PermissionUpdate(permissions=permissions).permissions == permissions

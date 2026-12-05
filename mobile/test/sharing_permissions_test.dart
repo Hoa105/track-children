@@ -36,6 +36,24 @@ class _FakeSharingApi extends SharingApi {
   Future<void> leave(String childId) async => left.add(childId);
 }
 
+class _FakeSharingCapacityApi extends SharingApi {
+  int remainingSlots = 0;
+  int fetches = 0;
+
+  @override
+  Future<Map<String, dynamic>> fetch(String childId) async {
+    fetches++;
+    return {
+      'members': [],
+      'invitations': [
+        for (var i = 0; i < 3 - remainingSlots; i++)
+          {'id': 'inv-$i', 'invitee_email': 'caregiver$i@example.test'},
+      ],
+      'remainingSlots': remainingSlots,
+    };
+  }
+}
+
 IncomingInvitation _invitation(String id) => IncomingInvitation(
   id: id,
   childId: 'child-x',
@@ -45,24 +63,27 @@ IncomingInvitation _invitation(String id) => IncomingInvitation(
   expiresAt: DateTime.now().add(const Duration(days: 6, hours: 1)),
 );
 
+int _nextSharedChildId = 0;
+
 /// Bé của người khác được chia sẻ với tài khoản đang đăng nhập.
 Future<String> _sharedChild(
   Map<String, String> access, {
   String dateOfBirth = '2025-01-01',
 }) async {
   final store = DemoStore.instance;
-  final id = await store.saveChild(null, {
+  final id = 'shared-child-test-${_nextSharedChildId++}';
+  await store.saveChild(null, {
+    'id': id,
     'full_name': 'Bé được chia sẻ',
     'date_of_birth': dateOfBirth,
     'gender': 'female',
-  });
-  await store.saveChild(id, {
     'server': true,
     'role': 'member',
     'access': access,
     'growthAccess': access['growth'] ?? 'none',
     'teethingAccess': access['teething'] ?? 'none',
   });
+  await store.selectChild(id);
   return id;
 }
 
@@ -71,6 +92,30 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     DemoStore.resetInstanceForTesting();
     await DemoStore.instance.login('demo@trackchildren.vn', DemoStore.password);
+  });
+
+  testWidgets('owner refreshes a full sharing roster before blocking invites', (
+    tester,
+  ) async {
+    final store = DemoStore.instance;
+    final id = store.children.first['id'] as String;
+    await store.saveChild(id, {'server': true, 'role': 'owner'});
+    final api = _FakeSharingCapacityApi();
+    await tester.pumpWidget(
+      MaterialApp(home: ChildSharingScreen(childId: id, api: api)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Còn 0 vị trí chia sẻ'), findsOneWidget);
+    await tester.tap(find.text('Mời cùng chăm bé'));
+    await tester.pumpAndSettle();
+    expect(find.byType(InviteMemberScreen), findsNothing);
+
+    api.remainingSlots = 1;
+    await tester.tap(find.text('Mời cùng chăm bé'));
+    await tester.pumpAndSettle();
+    expect(api.fetches, 3);
+    expect(find.byType(InviteMemberScreen), findsOneWidget);
   });
 
   test('owner has full access; member follows the granted levels', () async {

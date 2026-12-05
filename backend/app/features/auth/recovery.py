@@ -1,11 +1,18 @@
 """SMS-only recovery with server-owned risk gates and independent proof."""
 from datetime import timedelta,datetime
-from psycopg.types.json import Jsonb
 from app.core import security as sec
 from app.core.config import settings
 from app.features.auth import transactions as tx, validation, social
 from app.features.auth.errors import AuthFailure, failure
 from app.features.auth.account_security import revoke_all,changed,fresh_provider
+
+from app.features.auth import repository as accounts
+from app.features.auth import identity_repository as identities
+from app.features.auth import transaction_repository as records
+from app.features.auth.entities import (
+    AccountUser,
+    AuthTransaction,
+)
 
 MESSAGE = 'Nếu thông tin đủ điều kiện, mã xác minh sẽ được gửi đến bạn.'
 SUPPORT = 'Yêu cầu này cần được kiểm tra thêm để bảo vệ tài khoản. Bạn có thể dùng phương thức đã liên kết hoặc liên hệ hỗ trợ.'
@@ -41,15 +48,12 @@ def assess(db,user,device):
 
 
 def security_changed_at(db,user):
-    latest=db.execute('''SELECT max(consumed_at) AS latest FROM account.auth_transactions
-        WHERE user_id=%s AND purpose IN ('change_email','change_phone') AND consumed_at IS NOT NULL
-        AND verified_at IS NOT NULL AND metadata->>'applied'='true' ''',(user['id'],)).fetchone()['latest']
+    latest=records.latest_security_change(db, user['id'])['latest']
     return max((value for value in (latest,user.get('password_changed_at')) if value is not None),default=None)
 
 
 def recent_failures(db,user_id):
-    rows=db.execute('''SELECT metadata FROM account.auth_transactions WHERE purpose='password_reset'
-       AND user_id=%s AND created_at >= %s''',(user_id,sec.now()-timedelta(minutes=90))).fetchall()
+    rows=records.recovery_metadata_since(db, user_id, sec.now() - timedelta(minutes=90))
     return sum(1 for row in rows for value in row['metadata'].get('failureTimes',[])
                if datetime.fromisoformat(value)>sec.now()-timedelta(minutes=settings.auth_recovery_failure_minutes))
 
@@ -60,7 +64,7 @@ def start(db,data,ip):
         if error:
             return error
     field = 'email' if '@' in data.identifier else 'phone'
-    user = db.execute(f'SELECT * FROM account.users WHERE {field}=%s',(data.identifier,)).fetchone()
+    user = accounts.find_account_by_identifier(db, data.identifier, field)
     allowed = eligible(user,data.identifier)
     row,token = tx.create(db,'password_reset',user_id=user['id'] if allowed else None,
         target=data.identifier,channel='email' if field=='email' else 'sms',
@@ -69,29 +73,31 @@ def start(db,data,ip):
                               'ipHash':sec.secret_hash(ip)}},minutes=5)
     # Return identical public state before any outbound provider call. A task
     # runs for both eligible and dummy requests, after the response is sent.
-    row=db.execute('''UPDATE account.auth_transactions SET code_hash=%s,resend_at=%s
-       WHERE id=%s RETURNING *''',(sec.secret_hash(__import__('secrets').token_urlsafe(32)),sec.now()+timedelta(seconds=60),row['id'])).fetchone()
+    row=records.set_recovery_code(db, AuthTransaction(
+            code_hash=sec.secret_hash(__import__('secrets').token_urlsafe(32)),
+            resend_at=sec.now() + timedelta(seconds=60),
+            id=row['id'],
+        ))
     return {**tx.ticket(row,token),'message':MESSAGE}
 
 
 def deliver(data,ip=None):
     from app.core.database import transaction
     with transaction() as db:
-        reference=db.execute('SELECT user_id FROM account.auth_transactions WHERE id=%s',(data['transactionId'],)).fetchone()
+        reference=records.transaction_owner(db, data['transactionId'])
         if reference and reference['user_id']:
-            db.execute('SELECT id FROM account.users WHERE id=%s FOR UPDATE',(reference['user_id'],))
-        row=db.execute('SELECT * FROM account.auth_transactions WHERE id=%s FOR UPDATE SKIP LOCKED',(data['transactionId'],)).fetchone()
+            accounts.lock_account_id(db, reference['user_id'])
+        row=records.try_lock_transaction(db, data['transactionId'])
         if not row or not root_ticket(row):
             return
         job=row['metadata'].get('delivery',{})
         if job.get('state')!='pending' or datetime.fromisoformat(job['nextAttemptAt'])>sec.now():
             return
         def finish(state,**extra):
-            db.execute("UPDATE account.auth_transactions SET metadata=jsonb_set(metadata,'{delivery}',%s) WHERE id=%s",
-                       (Jsonb({**job,'state':state,**extra}),row['id']))
+            records.set_recovery_delivery(db, AuthTransaction(metadata={**job, 'state': state, **extra}, id=row['id']))
         if row['consumed_at'] or row['invalidated_at'] or row['verified_at'] or row['expires_at']<=sec.now():
             finish('cancelled');return
-        user=db.execute('SELECT * FROM account.users WHERE id=%s',(row['user_id'],)).fetchone() if row['user_id'] else None
+        user=accounts.get_account(db, row['user_id']) if row['user_id'] else None
         if not eligible(user,row['target']):
             finish('cancelled');return
         row['resend_at']=None
@@ -100,13 +106,14 @@ def deliver(data,ip=None):
         if not isinstance(result,AuthFailure):
             # Keep the deadline already shown to the caller. Delayed delivery
             # must not silently extend a recovery ticket or reveal eligibility.
-            db.execute('UPDATE account.auth_transactions SET expires_at=%s WHERE id=%s',(row['expires_at'],row['id']))
+            records.extend_expiry(db, AuthTransaction(expires_at=row['expires_at'], id=row['id']))
             finish('delivered',attempts=attempts)
-            db.execute('''UPDATE account.auth_transactions SET invalidated_at=%s
-               WHERE purpose='password_reset' AND target=%s AND id<>%s
-               AND created_at<=%s
-               AND verified_at IS NULL AND consumed_at IS NULL AND invalidated_at IS NULL''',
-               (sec.now(),row['target'],row['id'],row['created_at']))
+            records.invalidate_older_recoveries(db, AuthTransaction(
+                invalidated_at=sec.now(),
+                target=row['target'],
+                id=row['id'],
+                created_at=row['created_at'],
+            ))
         else:
             wait=max(60, result.retry or 60*(2**(attempts-1)))
             finish('failed' if attempts>=3 else 'pending',attempts=attempts,
@@ -117,10 +124,7 @@ def process_pending(limit=50):
     """Periodic worker resumes committed jobs after process loss; no raw OTP/token stored."""
     from app.core.database import transaction
     with transaction() as db:
-        jobs=db.execute('''SELECT id FROM account.auth_transactions
-            WHERE purpose='password_reset' AND metadata->'delivery'->>'state'='pending'
-            AND (metadata->'delivery'->>'nextAttemptAt')::timestamptz<=%s
-            ORDER BY created_at LIMIT %s''',(sec.now(),limit)).fetchall()
+        jobs=records.pending_recovery_jobs(db, sec.now(), limit)
     for job in jobs:
         deliver({'transactionId':job['id']})
     return len(jobs)
@@ -136,7 +140,7 @@ def verification_options(db,user,row):
             user['email_verified_at']<row['created_at'] and
             sec.now()-user['email_verified_at']>=timedelta(hours=settings.auth_recovery_security_hours)):
         options.append('email')
-    links=db.execute('SELECT provider,created_at FROM account.social_identities WHERE user_id=%s',(user['id'],)).fetchall()
+    links=identities.provider_history(db, user['id'])
     options += [link['provider'] for link in links if link['created_at']<row['created_at']
                 and sec.now()-link['created_at']>=timedelta(hours=settings.auth_recovery_security_hours)]
     return [*options,'support']
@@ -144,19 +148,19 @@ def verification_options(db,user,row):
 
 def locked(db,data,*,allow_consumed=False):
     # Lock identity first; all commit/reset/password flows use the same order.
-    reference = db.execute('SELECT user_id FROM account.auth_transactions WHERE id=%s',(data.transactionId,)).fetchone()
+    reference = records.transaction_owner(db, data.transactionId)
     user = None
     if reference and reference['user_id']:
-        user = db.execute('SELECT * FROM account.users WHERE id=%s FOR UPDATE',(reference['user_id'],)).fetchone()
+        user = accounts.lock_account(db, reference['user_id'])
     row = tx.load(db,data,'password_reset',allow_consumed=allow_consumed)
     return row if isinstance(row,AuthFailure) else (user,row)
 
 
 def resend(db,data,ip):
     from app.features.auth.schemas_v2 import RecoveryStart
-    reference=db.execute('SELECT user_id FROM account.auth_transactions WHERE id=%s',(data.transactionId,)).fetchone()
+    reference=records.transaction_owner(db, data.transactionId)
     if reference and reference['user_id']:
-        db.execute('SELECT id FROM account.users WHERE id=%s FOR UPDATE',(reference['user_id'],))
+        accounts.lock_account_id(db, reference['user_id'])
     row=tx.load(db,data,'password_reset',allow_expired=True)
     if isinstance(row,AuthFailure):
         return row
@@ -185,8 +189,7 @@ def verify(db,data,ip):
     reasons=assess(db,user,data.device)
     meta={**row['metadata'],'requiresExtra':bool(reasons),'reasons':reasons,'riskVersion':'1',
           'requestedAt':row['created_at'].isoformat()}
-    row=db.execute('UPDATE account.auth_transactions SET metadata=%s WHERE id=%s RETURNING *',
-                   (Jsonb(meta),row['id'])).fetchone()
+    row=records.replace_metadata(db, AuthTransaction(metadata=meta, id=row['id']))
     return {**tx.ticket(row,data.transactionToken),'requiresAdditionalVerification':bool(reasons) and not meta.get('extraVerified',False),
             'verificationOptions':verification_options(db,user,row) if reasons else [],
             **({'message':SUPPORT} if reasons else {})}
@@ -218,7 +221,7 @@ def email_verify(db,data):
     parent_id=row['metadata'].get('parent')
     if not parent_id or not user:
         return failure(401,'TRANSACTION_INVALID')
-    parent=db.execute('SELECT * FROM account.auth_transactions WHERE id=%s FOR UPDATE',(parent_id,)).fetchone()
+    parent=records.lock_transaction(db, parent_id)
     if (not parent or not root_ticket(parent) or parent['consumed_at'] or parent['invalidated_at'] or parent['expires_at']<=sec.now()
             or not parent['verified_at'] or parent['user_id']!=user['id']):
         return failure(401,'TRANSACTION_INVALID')
@@ -226,8 +229,7 @@ def email_verify(db,data):
     if isinstance(row,AuthFailure):
         return row
     tx.consume(db,row)
-    db.execute("UPDATE account.auth_transactions SET metadata=metadata || %s WHERE id=%s",
-               (Jsonb({'extraVerified':True}),parent_id))
+    records.merge_metadata(db, AuthTransaction(metadata={'extraVerified': True}, id=parent_id))
     return {'verified':True}
 
 
@@ -245,16 +247,14 @@ def provider(db,data):
         return claims
     if not fresh_provider(claims):
         return failure(401,'SOCIAL_REAUTH_REQUIRED')
-    link=db.execute('SELECT * FROM account.social_identities WHERE provider=%s AND subject=%s AND user_id=%s',
-                    (data.provider,claims['sub'],user['id'])).fetchone()
+    link=identities.get_user_identity(db, data.provider, claims['sub'], user['id'])
     if not link or link['created_at'] >= row['created_at'] or sec.now()-link['created_at'] < timedelta(hours=settings.auth_recovery_security_hours):
         return failure(401,'SOCIAL_TOKEN_INVALID')
     from app.features.auth.flows import consume_apple_challenge
     error=consume_apple_challenge(db,data)
     if error:
         return error
-    db.execute('UPDATE account.auth_transactions SET metadata=metadata || %s WHERE id=%s',
-               (Jsonb({'extraVerified':True}),row['id']))
+    records.merge_metadata(db, AuthTransaction(metadata={'extraVerified': True}, id=row['id']))
     return {'verified':True}
 
 
@@ -277,8 +277,11 @@ def complete(db,data):
         last_activity=user['last_login_at'],security_changed=security_changed_at(db,user),failures=failures,now=sec.now())
     if (row['metadata'].get('requiresExtra') or reasons) and not row['metadata'].get('extraVerified'):
         return failure(403,'RECOVERY_ADDITIONAL_VERIFICATION_REQUIRED',details={'message':SUPPORT,'verificationOptions':verification_options(db,user,row)})
-    db.execute('UPDATE account.users SET password_hash=%s,password_changed_at=%s WHERE id=%s',
-               (sec.password_hasher.hash(data.newPassword),sec.now(),user['id']))
+    accounts.replace_password(db, AccountUser(
+        password_hash=sec.password_hasher.hash(data.newPassword),
+        password_changed_at=sec.now(),
+        id=user['id'],
+    ))
     tx.mark_completed(db,row,data,user['id'])
     changed(db,user['id'],row['id'])
     revoke_all(db,user['id'])

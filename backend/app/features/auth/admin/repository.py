@@ -1,5 +1,7 @@
 """Parameterized SQL; callers own transactions. Lock order: user, then session."""
 from psycopg.types.json import Jsonb
+from app.features.auth.entities import AdminSession, AdminUser
+from app.shared.entities import AdminAuditLog
 
 
 # The current auth design has one authorization class for every active admin.
@@ -45,29 +47,35 @@ def verify_legacy_password(db, password, hashed):
     return db.execute('SELECT crypt(%s,%s)=%s AS valid', (password, hashed, hashed)).fetchone()['valid']
 
 
-def set_password(db, uid, hashed):
-    db.execute('UPDATE admin.admin_users SET password_hash=%s,updated_at=now() WHERE id=%s', (hashed, uid))
+def set_password(db, entry: AdminUser):
+    db.execute('UPDATE admin.admin_users SET password_hash=%s,updated_at=now() WHERE id=%s',
+               (entry.password_hash, entry.id))
 
 
-def update_profile(db, uid, full_name):
+def update_profile(db, entry: AdminUser):
     return db.execute('''UPDATE admin.admin_users SET full_name=%s,updated_at=now()
-        WHERE id=%s RETURNING *''', (full_name, uid)).fetchone()
+        WHERE id=%s RETURNING *''', (entry.full_name, entry.id)).fetchone()
 
 
-def audit_account_change(db, uid, action, before=None, after=None):
+def audit_account_change(db, entry: AdminAuditLog):
     # Callers pass only non-secret profile fields, never credential/session data.
     db.execute('''INSERT INTO admin.admin_audit_logs
         (admin_user_id,action,entity_type,entity_id,before_data,after_data)
-        VALUES (%s,%s,'admin_user',%s,%s,%s)''',
-        (uid, action, str(uid), Jsonb(before) if before is not None else None,
-         Jsonb(after) if after is not None else None))
+        VALUES (%s,%s,%s,%s,%s,%s)''',
+        (entry.admin_user_id, entry.action, entry.entity_type, entry.entity_id,
+         Jsonb(entry.before_data) if entry.before_data is not None else None,
+         Jsonb(entry.after_data) if entry.after_data is not None else None))
 
 
-def create_session(db, uid, hashed, expires):
+def create_session(db, entry: AdminSession):
     session = db.execute('''INSERT INTO admin.admin_sessions(admin_user_id,refresh_token_hash,expires_at)
-        VALUES (%s,%s,%s) RETURNING *''', (uid, hashed, expires)).fetchone()
-    db.execute('UPDATE admin.admin_users SET last_login_at=now() WHERE id=%s', (uid,))
+        VALUES (%s,%s,%s) RETURNING *''',
+        (entry.admin_user_id, entry.refresh_token_hash, entry.expires_at)).fetchone()
     return session
+
+
+def touch_login(db, entry: AdminUser):
+    db.execute('UPDATE admin.admin_users SET last_login_at=now() WHERE id=%s', (entry.id,))
 
 
 def lock_refresh_user(db, hashed):
@@ -79,17 +87,19 @@ def lock_refresh_session(db, hashed):
     return db.execute('SELECT * FROM admin.admin_sessions WHERE refresh_token_hash=%s FOR UPDATE', (hashed,)).fetchone()
 
 
-def rotate_session(db, sid, hashed):
-    db.execute('UPDATE admin.admin_sessions SET refresh_token_hash=%s WHERE id=%s', (hashed, sid))
+def rotate_session(db, entry: AdminSession):
+    db.execute('UPDATE admin.admin_sessions SET refresh_token_hash=%s WHERE id=%s',
+               (entry.refresh_token_hash, entry.id))
 
 
-def revoke_cookie(db, hashed):
+def revoke_cookie(db, entry: AdminSession):
     db.execute('''UPDATE admin.admin_sessions SET revoked_at=COALESCE(revoked_at,now())
-        WHERE refresh_token_hash=%s''', (hashed,))
+        WHERE refresh_token_hash=%s''', (entry.refresh_token_hash,))
 
 
-def revoke_all(db, uid):
-    db.execute('UPDATE admin.admin_sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE admin_user_id=%s', (uid,))
+def revoke_all(db, entry: AdminSession):
+    db.execute('UPDATE admin.admin_sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE admin_user_id=%s',
+               (entry.admin_user_id,))
 
 
 def profile(db, user):

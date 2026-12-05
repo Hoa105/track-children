@@ -4,6 +4,7 @@ from ipaddress import ip_address
 from uuid import UUID
 
 import jwt
+from app.features.auth.entities import AccountUser
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -78,8 +79,10 @@ def current_user(request, db, *, admin=False, identity=None):
         from datetime import timedelta
         # Hourly activity watermark, also covers long-lived authenticated sessions.
         if not row['last_login_at'] or row['last_login_at'] < security.now()-timedelta(hours=1):
-            db.execute('UPDATE account.users SET last_login_at=%s WHERE id=%s AND (last_login_at IS NULL OR last_login_at<%s)',
-                       (security.now(),row['id'],security.now()-timedelta(hours=1)))
+            repository.touch_active_user(
+                db, AccountUser(id=row['id'], last_login_at=security.now()),
+                security.now()-timedelta(hours=1),
+            )
             row['last_login_at']=security.now()
     return row
 

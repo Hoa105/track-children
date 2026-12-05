@@ -1,7 +1,7 @@
 import datetime as dt
 from uuid import uuid4
 import pytest
-from fastapi import HTTPException,FastAPI
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from .test_assessment_admin import db,actor,small_workspace
 from app.features.assessment import service as m
@@ -48,7 +48,7 @@ def test_parent_flow_pins_content_saves_completes_and_freezes_history(db,actor,w
     assert loaded['result']==done['result'] and loaded['questions']==done['questions']
     assert m.history(db,child)['items'][0]['summary']['not_yet']==1
     assert m.overview(db,child)['completed_milestones']==[2]
-    with pytest.raises(HTTPException):answer(db,child,loaded)
+    with pytest.raises(m.AssessmentError):answer(db,child,loaded)
 
 def test_current_milestone_never_requires_old_attempt(db,workspace,monkeypatch):
     child,user,qs,item=workspace;a=m.start(db,child,user,uuid4())
@@ -56,18 +56,18 @@ def test_current_milestone_never_requires_old_attempt(db,workspace,monkeypatch):
     state=m.overview(db,child)
     assert state['age_months']==4 and state['draft'] is None and len(state['past_drafts'])==1
     assert not m.load(db,child,a['id'])['editable']
-    with pytest.raises(HTTPException) as rejected:answer(db,child,a)
-    assert rejected.value.status_code==409
+    with pytest.raises(m.AssessmentError) as rejected:answer(db,child,a)
+    assert rejected.value.kind is m.AssessmentErrorKind.CONFLICT
     # A missing published new set cannot make the API silently open an old set.
-    with pytest.raises(HTTPException) as missing:m.start(db,child,user,uuid4())
-    assert missing.value.status_code==503
+    with pytest.raises(m.AssessmentError) as missing:m.start(db,child,user,uuid4())
+    assert missing.value.kind is m.AssessmentErrorKind.UNAVAILABLE
 
 def test_incomplete_and_stale_requests_leave_no_result_then_valid_request_freezes_recommendation(db,workspace):
     child,user,qs,item=workspace;a=m.start(db,child,user,uuid4())
-    with pytest.raises(HTTPException):m.complete(db,child,a['id'],1)
+    with pytest.raises(m.AssessmentError):m.complete(db,child,a['id'],1)
     a=answer(db,child,a,'not_yet')
-    with pytest.raises(HTTPException):m.save(db,child,a['id'],SaveBody(expected_version=1,answers={}))
-    with pytest.raises(HTTPException):m.save(db,child,a['id'],SaveBody(expected_version=a['version'],answers={'outside':'achieved'}))
+    with pytest.raises(m.AssessmentError):m.save(db,child,a['id'],SaveBody(expected_version=1,answers={}))
+    with pytest.raises(m.AssessmentError):m.save(db,child,a['id'],SaveBody(expected_version=a['version'],answers={'outside':'achieved'}))
     assert m.load(db,child,a['id'])['status']=='in_progress'
     with db.cursor() as cur:
         cur.execute('SELECT count(*) AS count FROM assessment.assessment_results WHERE assessment_id=%s',(a['id'],))
@@ -98,7 +98,7 @@ def test_preterm_requires_explicit_guidance_and_no_auto_correction(db,workspace)
     child,user,qs,item=workspace
     with db,db.cursor() as cur:cur.execute('UPDATE child.children SET gestational_weeks=32 WHERE id=%s',(child['id'],))
     assert m.overview(db,child)['guidance_required']
-    with pytest.raises(HTTPException):m.start(db,child,user,uuid4())
+    with pytest.raises(m.AssessmentError):m.start(db,child,user,uuid4())
     assert m.start(db,child,user,uuid4(),guidance=True)['age_months']==2
 
 @pytest.mark.parametrize('day,expected',[(dt.date(2026,1,14),None),(dt.date(2026,1,15),2),(dt.date(2026,3,14),2),(dt.date(2026,3,15),4),(dt.date(2030,11,15),60),(dt.date(2030,12,14),60),(dt.date(2030,12,15),None)])

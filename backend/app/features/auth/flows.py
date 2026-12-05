@@ -2,14 +2,24 @@
 import hmac
 from datetime import timedelta
 import psycopg
-from psycopg.types.json import Jsonb
 from app.core import security as sec
 from app.features.auth import transactions as tx, social, validation
 from app.features.auth.errors import AuthFailure, failure
 
+from app.features.auth import repository as accounts
+from app.features.auth import identity_repository as identities
+from app.features.auth import transaction_repository as records
+from app.features.auth.entities import (
+    AccountUser,
+    AuthConsentReceipt,
+    AuthTransaction,
+    SocialChallengeUse,
+    SocialIdentity,
+)
+
 
 def lock(db, key):
-    db.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (key,))
+    accounts.lock_operation(db, key)
 
 
 def checked_documents(data):
@@ -25,8 +35,7 @@ def checked_documents(data):
 
 
 def receipt(db, user, row, documents):
-    db.execute('INSERT INTO account.auth_consent_receipts(user_id,transaction_id,documents) VALUES (%s,%s,%s)',
-               (user['id'],row['id'],Jsonb(documents)))
+    records.insert_consent(db, AuthConsentReceipt(user_id=user['id'], transaction_id=row['id'], documents=documents))
 
 
 def signup_start(db, data, ip):
@@ -42,9 +51,7 @@ def signup_start(db, data, ip):
         'documentsDigest':documents[1],'deviceHash':sec.secret_hash(data.device.deviceId or '')})
     result = tx.send(db,row,token,ip)
     if not isinstance(result,AuthFailure):
-        db.execute('''UPDATE account.auth_transactions SET invalidated_at=%s
-          WHERE purpose='phone_signup' AND target=%s AND id<>%s
-          AND consumed_at IS NULL AND invalidated_at IS NULL''',(sec.now(),data.phone,row['id']))
+        records.invalidate_other_signups(db, AuthTransaction(invalidated_at=sec.now(), target=data.phone, id=row['id']))
     else:
         tx.consume(db,row)
     if not isinstance(result,AuthFailure):
@@ -61,6 +68,14 @@ def signup_resend(db,data,ip):
     return tx.send(db,row,data.transactionToken,ip)
 
 
+def signup_invalidate(db, data, *, repository=records):
+    row = tx.load(db, data, 'phone_signup')
+    if isinstance(row, AuthFailure):
+        return row
+    repository.invalidate_signup(db, AuthTransaction(id=row['id']))
+    return {'invalidated': True}
+
+
 def signup_verify(db,data,ip):
     row = tx.load(db,data,'phone_signup')
     if isinstance(row,AuthFailure):
@@ -71,7 +86,7 @@ def signup_verify(db,data,ip):
     row = tx.verify(db,row,data.code)
     if isinstance(row,AuthFailure):
         return row
-    if db.execute('SELECT id FROM account.users WHERE phone=%s',(row['target'],)).fetchone():
+    if accounts.find_id_by_phone(db, row['target']):
         tx.consume(db,row)
         return failure(409,'ACCOUNT_CONFLICT')
     return {**tx.ticket(row,data.transactionToken),'documentsDigest':row['metadata']['documentsDigest']}
@@ -80,7 +95,7 @@ def signup_verify(db,data,ip):
 def signup_complete(db,data,ip):
     from app.features.auth.service import new_session,public_user
     # Identity advisory lock before row locks serializes complete with start.
-    candidate = db.execute('SELECT target FROM account.auth_transactions WHERE id=%s',(data.transactionId,)).fetchone()
+    candidate = records.transaction_target(db, data.transactionId)
     if candidate:
         lock(db,'v2-signup:'+candidate['target'])
     row = tx.load(db,data,'phone_signup',allow_consumed=True)
@@ -95,15 +110,18 @@ def signup_complete(db,data,ip):
     documents = checked_documents(data)
     if isinstance(documents,AuthFailure):
         return documents
-    if db.execute('SELECT id FROM account.users WHERE phone=%s',(row['target'],)).fetchone():
+    if accounts.find_id_by_phone(db, row['target']):
         return failure(409,'ACCOUNT_CONFLICT')
     try:
         with db.transaction():
-            user = db.execute('''INSERT INTO account.users
-              (phone,password_hash,display_name,default_relationship,status,consented_at,phone_verified_at)
-              VALUES (%s,%s,%s,%s,'active',%s,%s) RETURNING *''',
-              (row['target'],sec.password_hasher.hash(data.password),data.displayName,
-               data.defaultRelationship,sec.now(),sec.now())).fetchone()
+            user = accounts.insert_verified_phone_user(db, AccountUser(
+                       phone=row['target'],
+                       password_hash=sec.password_hasher.hash(data.password),
+                       display_name=data.displayName,
+                       default_relationship=data.defaultRelationship,
+                       consented_at=sec.now(),
+                       phone_verified_at=sec.now(),
+                   ))
             receipt(db,user,row,documents)
             tx.mark_completed(db,row,data,user['id'])
             result = new_session(db,user,data.device,data.rememberMe,ip)
@@ -115,9 +133,10 @@ def signup_complete(db,data,ip):
 def consume_apple_challenge(db,data):
     if data.provider != 'apple':
         return None
-    used = db.execute('''INSERT INTO account.social_challenge_uses(token_hash,expires_at)
-       VALUES (%s,%s) ON CONFLICT DO NOTHING RETURNING token_hash''',
-       (sec.secret_hash(data.challenge),sec.now()+timedelta(minutes=10))).fetchone()
+    used = identities.remember_challenge(db, SocialChallengeUse(
+               token_hash=sec.secret_hash(data.challenge),
+               expires_at=sec.now() + timedelta(minutes=10),
+           ))
     return None if used else failure(401,'SOCIAL_TOKEN_INVALID')
 
 
@@ -142,8 +161,7 @@ def social_start(db,data,ip):
     error = consume_apple_challenge(db,data)
     if error:
         return error
-    user = db.execute('''SELECT u.* FROM account.users u JOIN account.social_identities i ON i.user_id=u.id
-       WHERE i.provider=%s AND i.subject=%s FOR UPDATE OF u''',(data.provider,claims['sub'])).fetchone()
+    user = identities.find_user_by_identity(db, data.provider, claims['sub'])
     if user:
         if user['status'] != 'active':
             return failure(403,'ACCOUNT_UNAVAILABLE')
@@ -154,7 +172,7 @@ def social_start(db,data,ip):
         return failure(403,'SOCIAL_EMAIL_NOT_VERIFIED')
     if claims.get('email_verified') not in (True,'true'):
         return failure(403,'SOCIAL_EMAIL_NOT_VERIFIED')
-    if db.execute('SELECT id FROM account.users WHERE email=%s',(email,)).fetchone():
+    if accounts.find_id_by_email(db, email):
         return failure(409,'SOCIAL_ACCOUNT_CONFLICT')
     row,token = tx.create(db,'social_signup',target=email,metadata={
         'provider':data.provider,'subject':claims['sub'],'trustedEmail':trusted_email(data.provider,claims),
@@ -183,16 +201,18 @@ def social_complete(db,data,ip):
         return documents
     lock(db,'social:'+meta['provider']+':'+meta['subject'])
     lock(db,'registration:'+row['target'])
-    if db.execute('SELECT id FROM account.users WHERE email=%s',(row['target'],)).fetchone():
+    if accounts.find_id_by_email(db, row['target']):
         return failure(409,'SOCIAL_ACCOUNT_CONFLICT')
     try:
         with db.transaction():
-            user = db.execute('''INSERT INTO account.users
-               (email,password_hash,display_name,default_relationship,status,consented_at,email_verified_at)
-               VALUES (%s,'!social',%s,%s,'active',%s,%s) RETURNING *''',
-               (row['target'],data.displayName,data.defaultRelationship,sec.now(),sec.now() if meta['trustedEmail'] else None)).fetchone()
-            db.execute('INSERT INTO account.social_identities(provider,subject,user_id) VALUES (%s,%s,%s)',
-                       (meta['provider'],meta['subject'],user['id']))
+            user = accounts.insert_social_user(db, AccountUser(
+                       email=row['target'],
+                       display_name=data.displayName,
+                       default_relationship=data.defaultRelationship,
+                       consented_at=sec.now(),
+                       email_verified_at=sec.now() if meta['trustedEmail'] else None,
+                   ))
+            identities.insert(db, SocialIdentity(provider=meta['provider'], subject=meta['subject'], user_id=user['id']))
             receipt(db,user,row,documents)
             tx.mark_completed(db,row,data,user['id'])
             return {**new_session(db,user,data.device,data.rememberMe,ip),'user':public_user(user),'isNewUser':True}

@@ -19,6 +19,15 @@ from app.features.auth.registration import register, verify, resend
 from app.core import security as sec
 from app.core.config import settings
 
+from app.features.auth import repository as accounts
+from app.features.auth.entities import (
+    AccountUser,
+    AuthRefreshHistory,
+    DataDeletionRequest,
+    UserSession,
+)
+from app.features.notifications.entities import DeviceTokensForSession
+
 
 def quota(db, key, limit, seconds, code="RATE_LIMITED"):
     try:
@@ -49,16 +58,16 @@ def new_session(db, user, device, remember, ip=None):
     raw = secrets.token_urlsafe(48)
     row = repository.create_session(
         db,
-        (
-            user["id"],
-            sec.secret_hash(raw),
-            device.platform,
-            t + timedelta(days=30 if remember else 1),
-            t,
-            remember,
+        UserSession(
+            user_id=user["id"],
+            refresh_token_hash=sec.secret_hash(raw),
+            platform=device.platform,
+            expires_at=t + timedelta(days=30 if remember else 1),
+            created_at=t,
+            remember_me=remember,
         ),
     )
-    repository.record_successful_login(db, (t, user["id"]))
+    repository.record_successful_login(db, AccountUser(id=user["id"], last_login_at=t))
     if settings.auth_v2_enabled:
         from app.features.auth.transactions import record_device
         record_device(db, user['id'], device)
@@ -78,8 +87,8 @@ def token_result(session, raw):
 
 
 def revoke(db, sid):
-    repository.revoke_session(db, (sec.now(), sid))
-    repository.disable_session_devices(db, (sid,))
+    repository.revoke_session(db, UserSession(id=sid, revoked_at=sec.now()))
+    repository.disable_session_devices(db, DeviceTokensForSession(sid))
 
 
 # Password login uses the consolidated schema and a shared operational limiter.
@@ -123,10 +132,9 @@ def login(db, data, ip):
             ) + 1
             repository.record_failed_login(
                 db,
-                (
-                    attempts,
-                    t + timedelta(minutes=15) if attempts >= 5 else None,
-                    u["id"],
+                AccountUser(
+                    id=u["id"], failed_login_attempts=attempts,
+                    locked_until=t + timedelta(minutes=15) if attempts >= 5 else None,
                 ),
             )
         return failure(401, "INVALID_CREDENTIALS"), None
@@ -135,13 +143,13 @@ def login(db, data, ip):
         rate_limit.clear("login-id:" + sec.secret_hash(data.identifier))
     except (sqlite3.Error, OSError):
         return failure(503, "RATE_LIMIT_UNAVAILABLE"), None
-    repository.reset_login_attempts(db, (u["id"],))
+    repository.reset_login_attempts(db, AccountUser(id=u["id"]))
     if (
         u["status"] == "pending"
         and settings.auth_skip_otp
         and settings.app_env == "local"
     ):
-        u = repository.activate_user(db, (u["id"],))
+        u = repository.activate_user(db, AccountUser(id=u["id"]))
     if u["status"] == "pending":
         from app.features.auth.registration import issue
         result, delivery = issue(db, u)
@@ -162,8 +170,8 @@ def login(db, data, ip):
             or r["scheduled_at"] <= t
         ):
             return failure(403, "ACCOUNT_DELETION_IN_PROGRESS"), None
-        repository.cancel_deletion_request(db, (t, r["id"]))
-        u = repository.activate_user(db, (u["id"],))
+        repository.cancel_deletion_request(db, DataDeletionRequest(id=r["id"], cancelled_at=t))
+        u = repository.activate_user(db, AccountUser(id=u["id"]))
         cancelled = True
     if u["status"] != "active":
         return failure(403, "ACCOUNT_UNAVAILABLE"), None
@@ -178,8 +186,7 @@ def session_by_token(db, raw):
     hashed = sec.secret_hash(raw)
     found = repository.find_session_reference(db, (hashed,))
     if not found and settings.auth_v2_enabled:
-        found=db.execute('''SELECT s.user_id,s.id FROM account.auth_refresh_history h
-          JOIN account.user_sessions s ON s.id=h.session_id WHERE h.token_hash=%s''',(hashed,)).fetchone()
+        found=accounts.find_session_in_history(db, hashed)
     if not found:
         return None
     u = repository.lock_user(db, (found["user_id"],))
@@ -212,9 +219,7 @@ def rotating_refresh(db,raw):
     import hmac
     import hashlib
     hashed=sec.secret_hash(raw)
-    reference=db.execute('''SELECT id,user_id FROM account.user_sessions WHERE refresh_token_hash=%s
-       UNION ALL SELECT s.id,s.user_id FROM account.auth_refresh_history h
-       JOIN account.user_sessions s ON s.id=h.session_id WHERE h.token_hash=%s LIMIT 1''',(hashed,hashed)).fetchone()
+    reference=accounts.find_refresh_reference(db, hashed)
     if not reference:
         return failure(401,'REFRESH_TOKEN_INVALID')
     user=repository.lock_user(db,(reference['user_id'],))
@@ -223,16 +228,19 @@ def rotating_refresh(db,raw):
         return failure(401,'SESSION_REVOKED')
     next_raw=hmac.new(settings.auth_secret.encode(),('refresh:'+str(session['id'])+':'+raw).encode(),hashlib.sha256).hexdigest()
     if session['refresh_token_hash'] != hashed:
-        previous=db.execute('SELECT used_at FROM account.auth_refresh_history WHERE token_hash=%s',(hashed,)).fetchone()
+        previous=accounts.get_refresh_use(db, hashed)
         if (previous and sec.now()-previous['used_at'] <= timedelta(seconds=5)
                 and session['refresh_token_hash']==sec.secret_hash(next_raw)):
             return token_result(session,next_raw)
         revoke(db,session['id'])
         return failure(401,'REFRESH_TOKEN_REUSED')
-    db.execute('INSERT INTO account.auth_refresh_history(token_hash,session_id,expires_at,used_at) VALUES (%s,%s,%s,%s)',
-               (hashed,session['id'],session['expires_at'],sec.now()))
-    session=db.execute('UPDATE account.user_sessions SET refresh_token_hash=%s WHERE id=%s RETURNING *',
-                        (sec.secret_hash(next_raw),session['id'])).fetchone()
+    accounts.insert_refresh_history(db, AuthRefreshHistory(
+        token_hash=hashed,
+        session_id=session['id'],
+        expires_at=session['expires_at'],
+        used_at=sec.now(),
+    ))
+    session=accounts.rotate_user_session(db, UserSession(refresh_token_hash=sec.secret_hash(next_raw), id=session['id']))
     return token_result(session,next_raw)
 
 
@@ -246,23 +254,18 @@ def _lock_user(db, request: Request):
     user = current_user(request, db)
     if isinstance(user, AuthFailure):
         return user
-    return db.execute(
-        "SELECT * FROM account.users WHERE id=%s FOR UPDATE",
-        (user["id"],),
-    ).fetchone()
+    return accounts.lock_account(db, user['id'])
 
 
 def update_profile(db, request: Request, data):
     user = _lock_user(db, request)
     if isinstance(user, AuthFailure):
         return user
-    updated = db.execute(
-        """UPDATE account.users
-              SET display_name=%s, default_relationship=%s
-            WHERE id=%s
-        RETURNING *""",
-        (data.displayName, data.defaultRelationship, user["id"]),
-    ).fetchone()
+    updated = accounts.update_account_profile(db, AccountUser(
+                  display_name=data.displayName,
+                  default_relationship=data.defaultRelationship,
+                  id=user['id'],
+              ))
     return public_user(updated)
 
 
@@ -272,16 +275,8 @@ def change_password(db, request: Request, data):
         return user
     if not user["password_hash"] or not sec.verify_password(data.currentPassword, user["password_hash"]):
         return failure(401, "INVALID_CREDENTIALS")
-    db.execute(
-        "UPDATE account.users SET password_hash=%s WHERE id=%s",
-        (sec.password_hasher.hash(data.newPassword), user["id"]),
-    )
+    accounts.replace_legacy_password(db, AccountUser(password_hash=sec.password_hasher.hash(data.newPassword), id=user['id']))
     # A password change invalidates every refresh session, including the one
     # used by this request. The client must sign in again afterwards.
-    db.execute(
-        """UPDATE account.user_sessions
-              SET revoked_at=COALESCE(revoked_at, %s)
-            WHERE user_id=%s""",
-        (sec.now(), user["id"]),
-    )
+    accounts.revoke_account_sessions(db, UserSession(revoked_at=sec.now(), user_id=user['id']))
     return None

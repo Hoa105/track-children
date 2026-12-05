@@ -334,7 +334,10 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
                         '${data['set']['count']} câu hỏi',
                         neutral: true,
                       ),
-                    const AssessmentPill('5 lĩnh vực', neutral: true),
+                    const AssessmentPill(
+                      '5 lĩnh vực',
+                      neutral: true,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -418,14 +421,10 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AssessmentColors.notObservedSoft.withValues(
-                        alpha: .5,
-                      ),
+                      color: AssessmentColors.notObservedSoft.withValues(alpha: .5),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: AssessmentColors.notObserved.withValues(
-                          alpha: .3,
-                        ),
+                        color: AssessmentColors.notObserved.withValues(alpha: .3),
                       ),
                     ),
                     child: Column(
@@ -439,8 +438,7 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
                           contentPadding: EdgeInsets.zero,
                           controlAffinity: ListTileControlAffinity.leading,
                           value: guidance,
-                          onChanged: (v) =>
-                              setState(() => guidance = v ?? false),
+                          onChanged: (v) => setState(() => guidance = v ?? false),
                           title: const Text(
                             'Đã được hướng dẫn dùng tuổi theo ngày sinh cho bài này.',
                             style: assessmentMuted,
@@ -468,7 +466,7 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
               _tipRow(
                 Icons.fact_check_outlined,
                 'Cách lựa chọn câu trả lời',
-                '• Đã làm được: Bé làm thường xuyên, thuần thục.\n• Chưa làm được: Bé chưa thể thực hiện được.\n• Chưa chắc chắn: Chưa đủ thông tin để biết bé đã làm được hay chưa.',
+                '• Đã làm được: Bé làm thường xuyên, thuần thục.\n• Chưa làm được: Bé chưa thể thực hiện được.\n• Chưa quan sát: Chưa có dịp thử hoặc chưa quan sát thấy.',
               ),
               _tipRow(
                 Icons.play_circle_outline_rounded,

@@ -26,10 +26,13 @@ from .test_assessment_mobile import workspace
 @pytest.fixture
 def live_api(db, workspace, monkeypatch):
     monkeypatch.setattr(settings, 'database_url', os.environ['ASSESSMENT_TEST_DATABASE_URL'])
+    monkeypatch.setattr(database, '_pool', None)
     monkeypatch.setattr(settings, 'auth_secret', 'assessment-live-test-only-secret-123456789012345')
     # Minimal auth tables alongside the runner's isolated assessment schema.
     with db, db.cursor() as cur:
-        cur.execute("ALTER TABLE account.users ADD COLUMN IF NOT EXISTS status text DEFAULT 'active'")
+        cur.execute("""ALTER TABLE account.users
+            ADD COLUMN IF NOT EXISTS status text DEFAULT 'active',
+            ADD COLUMN IF NOT EXISTS last_login_at timestamptz""")
         cur.execute('''CREATE TABLE IF NOT EXISTS account.user_sessions(
             id uuid PRIMARY KEY, user_id uuid REFERENCES account.users(id),
             expires_at timestamptz NOT NULL, revoked_at timestamptz)''')

@@ -2,6 +2,12 @@ from datetime import datetime, time as day_time, timedelta, timezone
 
 from app.core.database import transaction
 from . import repository as repo
+from .entities import (
+    GrowthEvaluationsForChild,
+    GrowthEvaluationsForMeasurements,
+    GrowthMeasurement,
+    GrowthMeasurementRemoval,
+)
 from .errors import GrowthError
 
 TZ = timezone(timedelta(hours=7))
@@ -52,11 +58,11 @@ def common(state):
     }
 
 
-def save(child_id, user_id, day, body):
+def save(child_id, user_id, day, body, *, persistence=repo, transaction_factory=transaction):
     changed = []
     overwritten = []
-    with transaction() as db:
-        profile = repo.child(db, child_id, user_id, edit=True, lock=True)
+    with transaction_factory() as db:
+        profile = persistence.child(db, child_id, user_id, edit=True, lock=True)
         validate_day(day, profile["date_of_birth"])
         if body.measuredAt and (
             body.measuredAt.astimezone(TZ).date() != day
@@ -77,10 +83,7 @@ def save(child_id, user_id, day, body):
             item = getattr(body, field)
             value = item.value if metric == "height" else item
             pos = item.measurePosition if metric == "height" else None
-            old = db.execute(
-                "SELECT * FROM growth.measurements WHERE child_id=%s AND metric=%s AND measured_on=%s AND deleted_at IS NULL",
-                (child_id, metric, day),
-            ).fetchone()
+            old = persistence.get_measurement_for_day(db, child_id, metric, day)
             if old:
                 overwritten.append(metric)
             note = (
@@ -98,21 +101,13 @@ def save(child_id, user_id, day, body):
                 old["measured_at"],
             ) == (value, pos, note, timestamp):
                 continue
-            record = db.execute(
-                """INSERT INTO growth.measurements(child_id,metric,value,measure_position,measured_at,measured_on,note,created_by)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(child_id,metric,measured_on) WHERE deleted_at IS NULL
-                DO UPDATE SET value=excluded.value,measure_position=excluded.measure_position,
-                measured_at=excluded.measured_at,note=excluded.note,updated_at=now() RETURNING id""",
-                (child_id, metric, value, pos, timestamp, day, note, user_id),
-            ).fetchone()
+            entry = GrowthMeasurement(child_id, metric, value, day, timestamp, pos, user_id, note)
+            measurement_id = persistence.upsert_for_day(db, entry)
             if not old or old["value"] != value or old["measure_position"] != pos:
-                repo.invalidate(db, [record["id"]])
+                persistence.invalidate(db, GrowthEvaluationsForMeasurements((measurement_id,)))
             changed.append(metric)
 
-        day_rows = db.execute(
-            "SELECT * FROM growth.measurements WHERE child_id=%s AND measured_on=%s AND deleted_at IS NULL ORDER BY metric",
-            (child_id, day),
-        ).fetchall()
+        day_rows = persistence.measurements_for_day(db, child_id, day)
 
     return {
         "measurementSaved": True,
@@ -127,19 +122,11 @@ def save(child_id, user_id, day, body):
     }
 
 
-def delete(child_id, user_id, measurement_id):
-    with transaction() as db:
-        repo.child(db, child_id, user_id, edit=True, lock=True)
-        row = db.execute(
-            "SELECT id,metric,measured_on FROM growth.measurements WHERE id=%s AND child_id=%s",
-            (measurement_id, child_id),
-        ).fetchone()
-        if not row:
+def delete(child_id, user_id, measurement_id, *, persistence=repo, transaction_factory=transaction):
+    with transaction_factory() as db:
+        persistence.child(db, child_id, user_id, edit=True, lock=True)
+        if not persistence.soft_delete_measurement(db, GrowthMeasurementRemoval(child_id, measurement_id)):
             raise GrowthError(404, "RESOURCE_NOT_FOUND")
-        db.execute(
-            "UPDATE growth.measurements SET deleted_at=coalesce(deleted_at,now()),updated_at=now() WHERE id=%s",
-            (measurement_id,),
-        )
-        repo.invalidate(db, [measurement_id])
+        persistence.invalidate(db, GrowthEvaluationsForMeasurements((measurement_id,)))
         # A deleted neighbour may change the preferred pair of another weight.
-        db.execute("DELETE FROM growth.evaluations WHERE child_id=%s", (child_id,))
+        persistence.invalidate_for_child(db, GrowthEvaluationsForChild(child_id))

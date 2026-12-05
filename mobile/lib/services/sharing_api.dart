@@ -159,7 +159,7 @@ class SharingApi {
     String childId,
     String contact,
     Map<String, String> permissions, {
-    String relationship = 'other_guardian',
+    required String relationship,
   }) => _auth.authorizedRequest(
     'POST',
     '/children/$childId/sharing/invitations',

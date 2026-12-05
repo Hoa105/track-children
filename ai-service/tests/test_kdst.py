@@ -192,7 +192,7 @@ def kdst_options(tmp_path, monkeypatch):
 
 def queue(store, tmp_path, **kwargs):
     path = write_video(tmp_path / "v.mp4", seconds=4)
-    store.create(new_insight(**kwargs), str(path))
+    service.submit(new_insight(**kwargs), str(path), store)
     return store.claim_next(), path
 
 
@@ -205,7 +205,7 @@ def test_confident_model_skips_llm(store, tmp_path, kdst_options):
     row = store.get(job["id"])
     assert row["status"] == "done" and analyzer.calls == []
     assert row["result"]["canAssess"] and "Đứng một chân" in row["result"]["positives"][0]
-    assert row["model"] == "kdst_test" and row["prompt_version"] == templates.VERSION
+    assert row["llm_model"] == "kdst_test" and row["prompt_version"] == templates.VERSION
     assert row["kdst_assessment"]["level"] == "unsteady"
     assert row["evidence"]["metrics"][0]["key"] == "standing_seconds"  # dùng lại khung xương
     assert not Path(path).exists()
