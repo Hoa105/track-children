@@ -19,7 +19,6 @@ class ChildVaccination:
     schedule_id: int | None = None
     vaccinated_at: date | None = None
     place: str | None = None
-    lot_number: str | None = None
     reaction_note: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None

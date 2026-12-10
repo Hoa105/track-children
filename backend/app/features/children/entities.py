@@ -22,8 +22,6 @@ class ChildProfile:
     gestational_weeks: int | None = None
     birth_weight_kg: Decimal | None = None
     birth_height_cm: Decimal | None = None
-    blood_type: str | None = None
-    allergies: str | None = None
     note: str | None = None
     deleted_at: datetime | None = None
     created_at: datetime | None = None

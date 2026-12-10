@@ -71,7 +71,7 @@ def unlink(db,request,data):
     accounts.overwrite_other_revocations(db, UserSession(revoked_at=sec.now(), user_id=user['id'], id=sid))
     return {'unlinked':True}
 
-def delete(db,request,data):
+def delete(db,request,data,*, avatar_keys=None):
     # Serialize ownership creation/transfers with the final ownership check.
     accounts.lock_child_ownership(db)
     pair=security.grant(db,request,data,'delete_account')
@@ -91,6 +91,10 @@ def delete(db,request,data):
     identities.delete_for_account(db, SocialIdentity(user_id=user['id']))
     records.delete_for_account(db, AuthTransaction(user_id=user['id']))
     accounts.finish_account_deletion(db, AccountUser(deleted_at=sec.now(), id=user['id']))
+    if avatar_keys is not None:
+        from app.shared.avatar_refs import managed_key
+        if key := managed_key(user.get('avatar_url'), 'account', user['id']):
+            avatar_keys.append(key)
     return {'deleted':True}
 
 def apple_event(db,data):

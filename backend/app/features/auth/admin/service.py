@@ -29,14 +29,7 @@ ADMIN_PERMISSIONS = (
     'assessment.publish',
     'activity.write',
     'health.write',
-    'reference.write',
-    'kb.manage',
-    'chatbot.monitor',
-    'community.moderate',
-    'notification.write',
-    'legal.write',
     'admin.manage',
-    'audit.read',
 )
 
 

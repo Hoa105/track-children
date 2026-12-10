@@ -42,13 +42,6 @@ def get_preferences(cur, user_id):
     return cur.fetchone()
 
 
-def ensure_preference_columns(cur):
-    cur.execute(
-        """ALTER TABLE notification.preferences ADD COLUMN IF NOT EXISTS send_minute
-           integer NOT NULL DEFAULT 0 CHECK(send_minute BETWEEN 0 AND 59)"""
-    )
-
-
 def upsert_preferences(cur, entry: NotificationPreferences):
     cur.execute(
         """INSERT INTO notification.preferences
@@ -122,6 +115,14 @@ def growth_setting(cur, child_id, user_id, metric):
     return cur.fetchone()
 
 
+def growth_settings_for_child(cur, child_id, user_id):
+    cur.execute(
+        "SELECT * FROM growth.reminder_settings WHERE child_id=%s AND user_id=%s",
+        (str(child_id), str(user_id)),
+    )
+    return cur.fetchall()
+
+
 def latest_measurement_day(cur, child_id, metric):
     cur.execute(
         """SELECT max(measured_on) AS last FROM growth.measurements
@@ -137,14 +138,20 @@ def child_birth_date(cur, child_id):
     return row["date_of_birth"] if row else None
 
 
-def upsert_growth_setting(cur, entry: GrowthReminderSetting):
+def upsert_growth_setting(cur, entry: GrowthReminderSetting, *, changed):
     cur.execute(
-        """INSERT INTO growth.reminder_settings(child_id,user_id,metric,enabled,snoozed_until,mode,interval_days)
+        """INSERT INTO growth.reminder_settings AS current
+           (child_id,user_id,metric,enabled,snoozed_until,mode,interval_days)
            VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(child_id,user_id,metric) DO UPDATE
-           SET enabled=excluded.enabled,snoozed_until=excluded.snoozed_until,
-               mode=excluded.mode,interval_days=excluded.interval_days,updated_at=now()""",
+           SET enabled=CASE WHEN %s THEN excluded.enabled ELSE current.enabled END,
+               snoozed_until=CASE WHEN %s THEN excluded.snoozed_until ELSE current.snoozed_until END,
+               mode=CASE WHEN %s THEN excluded.mode ELSE current.mode END,
+               interval_days=CASE WHEN %s THEN excluded.interval_days ELSE current.interval_days END,
+               updated_at=now()""",
         (str(entry.child_id), str(entry.user_id), entry.metric, entry.enabled,
-         entry.snoozed_until, entry.mode, entry.interval_days),
+         entry.snoozed_until, entry.mode, entry.interval_days,
+         "enabled" in changed, "snoozed_until" in changed, "mode" in changed,
+         "interval_days" in changed),
     )
 
 

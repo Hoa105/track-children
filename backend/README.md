@@ -2,6 +2,9 @@
 
 FastAPI service for the Track Children API.
 
+Để chạy toàn bộ hệ thống, dùng [lệnh nhanh ở README gốc](../README.md#lệnh-nhanh).
+Các lệnh sau dùng khi phát triển Backend trực tiếp trên máy.
+
 ```powershell
 pip install -r requirements.txt
 copy .env.example .env          # DATABASE_URL, DEV_AUTH=true khi phát triển
@@ -36,14 +39,14 @@ See [setup and API usage](../docs/api/mobile-growth.md),
 Set `DATABASE_URL` and a random `AUTH_SECRET` of at least 32 characters before
 using protected routes. For local startup from `backend/`, copy `.env.example`
 to `.env`, configure it, then run `uvicorn app.main:app --env-file .env --reload`.
-Docker Compose reads `AUTH_SECRET`/`CORS_ORIGINS` from the shell or root `.env`.
+Lệnh `track.ps1` chọn `.env.local` hoặc `.env.live` ở thư mục gốc cho Docker Compose.
 
 ## Database migrations
 
-Start the local PostgreSQL containers from the repository root, then run:
+Từ thư mục gốc, chạy migration cho PostgreSQL local của Backend.
 
 ```powershell
-.\scripts\migrate.ps1 -Target backend -ApproveAuthCompaction
+.\track.ps1 migrate -Target backend
 ```
 
 Migrations are stored in `backend/migrations/` and are applied in filename
@@ -92,8 +95,9 @@ Alternatively run `python -m scripts.deliver_notifications` every minute.
 
 Use Application Default Credentials for a Firebase service account authorized to send
 FCM messages. Set `GOOGLE_APPLICATION_CREDENTIALS` to its local JSON path; never commit
-the key. Docker: set `FIREBASE_SERVICE_ACCOUNT_FILE`, then run
-`docker compose --profile notifications up -d --build notification-worker`.
+the key. Với Docker, đặt `TRACK_NOTIFICATIONS=true` và
+`FIREBASE_SERVICE_ACCOUNT_FILE` trong file môi trường đã chọn, rồi chạy
+`track.ps1 start` hoặc `track.ps1 start -Live`.
 Without credentials, the durable inbox still works and push stays queued.
 
 Mobile Firebase options can be provided through `--dart-define-from-file` with keys

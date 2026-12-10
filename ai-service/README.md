@@ -3,6 +3,9 @@
 Service for rule-based NLP, indicator mapping, rule evaluation, and optional
 LLM integrations.
 
+Dùng [lệnh nhanh ở README gốc](../README.md#lệnh-nhanh) để chạy cả hệ thống.
+Các lệnh sau dùng để phát triển AI Service trực tiếp trên máy.
+
 ```powershell
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8001
@@ -10,10 +13,10 @@ uvicorn app.main:app --reload --port 8001
 
 ## Database migrations
 
-Start the local PostgreSQL containers from the repository root, then run:
+Từ thư mục gốc, chạy migration cho PostgreSQL local của AI Service.
 
 ```powershell
-.\scripts\migrate.ps1 -Target ai
+.\track.ps1 migrate -Target ai
 ```
 
 Migrations are stored in `ai-service/migrations/` and are applied in filename

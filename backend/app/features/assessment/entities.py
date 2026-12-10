@@ -17,7 +17,6 @@ class Assessment:
     question_set_id: UUID
     birth_date_used: date | None
     age_basis: str = "chronological"
-    due_date_used: date | None = None
     regression_response: str | None = None
     caregiver_concern: str | None = None
     caregiver_note: str | None = None

@@ -30,8 +30,13 @@ def database():
 
 @pytest.fixture
 def env(database, monkeypatch):
+    from app.core import database as db_mod
+    from app.core.config import settings
     monkeypatch.setenv('DATABASE_URL', database)
     monkeypatch.setenv('AUTH_SECRET', 'growth-test-secret-only-01234567890123456789')
+    monkeypatch.setattr(settings, 'database_url', database)
+    monkeypatch.setattr(settings, 'auth_secret', 'growth-test-secret-only-01234567890123456789')
+    monkeypatch.setattr(db_mod, '_pool', None)
     monkeypatch.setattr(service, 'today', lambda: date(2026, 10, 17))
     from psycopg.rows import dict_row
     with psycopg.connect(database, row_factory=dict_row) as db:
@@ -40,10 +45,10 @@ def env(database, monkeypatch):
         users, tokens = {}, {}
         for name in ['owner', 'other', 'view', 'edit', 'none', 'revoked', 'left']:
             uid, sid = uuid4(), uuid4()
-            db.execute('''INSERT INTO account.users (id,email,password_hash,full_name,status)
-                VALUES (%s,%s,'not-a-password-hash',%s,'active')''', (uid,name+'@example.test',name))
-            db.execute('''INSERT INTO account.user_sessions (id,user_id,refresh_token_hash,expires_at)
-                VALUES (%s,%s,%s,%s)''', (sid,uid,hashlib.sha256(str(sid).encode()).hexdigest(),
+            db.execute('''INSERT INTO account.users (id,email,password_hash,display_name,status,consented_at,email_verified_at)
+                VALUES (%s,%s,'not-a-password-hash',%s,'active',now(),now())''', (uid,name+'@example.com',name))
+            db.execute('''INSERT INTO account.user_sessions (id,user_id,refresh_token_hash,platform,expires_at)
+                VALUES (%s,%s,%s,'android',%s)''', (sid,uid,hashlib.sha256(str(sid).encode()).hexdigest(),
                 datetime.now(timezone.utc)+timedelta(hours=1)))
             users[name] = uid
             tokens[name] = jwt.encode({'sub': str(uid),'sid': str(sid),'iss':'track-children-mobile',

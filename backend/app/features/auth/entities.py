@@ -195,8 +195,6 @@ class DataDeletionRequest:
     requested_at: datetime | None = None
     completed_at: datetime | None = None
     cancelled_at: datetime | None = None
-    cancelled_by_admin: UUID | None = None
-    cancel_note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -26,6 +26,7 @@ from app.features.auth.entities import (
     UserSession,
 )
 from app.features.notifications.entities import DeviceTokensForSession
+from app.shared.avatar_refs import avatar_url
 
 
 def quota(db, key, limit, seconds, code="RATE_LIMITED"):
@@ -46,6 +47,7 @@ def public_user(u):
     return {"id": u["id"], "email": u["email"], "phone": u["phone"],
             'hasPassword':bool(u.get('password_hash')) and not str(u['password_hash']).startswith('!'),
             "displayName": u["display_name"], "fullName": u["display_name"],
+            "avatarUrl": avatar_url(u.get("avatar_url"), "account", u["id"]),
             "defaultRelationship": u["default_relationship"], "relationship": u["default_relationship"],
             "status": u["status"], "emailVerifiedAt": u["email_verified_at"],
             "phoneVerifiedAt": u["phone_verified_at"]}

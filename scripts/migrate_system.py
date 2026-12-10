@@ -27,6 +27,8 @@ class Database:
 DATABASES = {
     'backend': Database('backend', 'track-children-postgres', 'track_children',
                         ROOT / 'backend/migrations', 'account.users'),
+    # Detect an untracked 001 installation. Managed installs use the ledger,
+    # including after 008 retires this historical bootstrap marker.
     'ai': Database('ai', 'track-children-ai-postgres', 'track_children_ai',
                    ROOT / 'ai-service/migrations', 'ai_kb.kb_documents'),
 }

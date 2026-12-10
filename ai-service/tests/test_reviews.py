@@ -196,3 +196,10 @@ def test_output_schema_requires_every_result_field():
     fields = set(ReviewResult.model_fields) - {"activities"}
     assert set(prompts.OUTPUT_SCHEMA["required"]) == fields
     assert set(prompts.OUTPUT_SCHEMA["properties"]) == fields
+
+
+@pytest.mark.parametrize("count,expected_status", [(59, 201), (60, 201), (61, 422)])
+def test_insight_count_boundaries_59_60_61(client, store, count, expected_status):
+    ids = [done(store, i + 1, jumps=i + 1) for i in range(count)]
+    response = post(client, ids)
+    assert response.status_code == expected_status, response.text

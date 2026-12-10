@@ -2,7 +2,7 @@ from typing import Literal
 from datetime import date
 from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from app.core.database import get_db
 from app.features.auth.dependencies import current_user_id, token_identity
 from app.core.config import settings
@@ -35,7 +35,23 @@ class GrowthSetting(BaseModel):
     enabled: bool = True
     snoozed_until: date | None = None
     mode: Literal['age_based', 'custom'] = 'age_based'
-    interval_days: int | None = Field(default=None, ge=15, le=180)
+    interval_days: Literal[15, 30, 60, 90, 180] | None = None
+
+
+class GrowthSchedule(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    enabled: bool
+    mode: Literal['age_based', 'custom']
+    interval_days: Literal[15, 30, 60, 90, 180] | None
+
+
+class GrowthSchedules(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    weight: GrowthSchedule
+    height: GrowthSchedule
+    head_circumference: GrowthSchedule
 
 @router.get('')
 def listing(offset: int = Query(0,ge=0), limit: int = Query(50,ge=1,le=100), user=Depends(current_user_id), conn=Depends(get_db), repo=Depends(get_notification_repository)):
@@ -67,7 +83,16 @@ def growth_settings_all(child_id: UUID, user=Depends(current_user_id), conn=Depe
 @router.put('/growth/{child_id}/{metric}')
 def growth_setting(child_id: UUID, metric: Literal['weight','height','head_circumference'], body: GrowthSetting, user=Depends(current_user_id), conn=Depends(get_db), repo=Depends(get_notification_repository)):
     require_child_access(conn, child_id, user, 'growth', 'edit')
-    service.save_growth_setting(conn,child_id,user,metric,body.model_dump(),repo=repo)
+    service.save_growth_settings(
+        conn, child_id, user, {metric: body.model_dump(exclude_unset=True)}, repo=repo,
+    )
+    return {'ok': True}
+
+
+@router.put('/growth/{child_id}')
+def save_growth_settings(child_id: UUID, body: GrowthSchedules, user=Depends(current_user_id), conn=Depends(get_db), repo=Depends(get_notification_repository)):
+    require_child_access(conn, child_id, user, 'growth', 'edit')
+    service.save_growth_settings(conn, child_id, user, body.model_dump(), repo=repo)
     return {'ok': True}
 
 @router.put('/device')

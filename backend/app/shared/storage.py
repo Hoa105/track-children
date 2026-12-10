@@ -73,6 +73,22 @@ def remove(key: str) -> None:
         log.warning("Không xóa được %s trên MinIO", key, exc_info=True)
 
 
+def read(key: str, max_bytes: int) -> bytes:
+    """Read a small private object without issuing a public URL."""
+    try:
+        response = _internal().get_object(settings.minio_bucket, key)
+        try:
+            result = response.read(max_bytes + 1)
+        finally:
+            response.close()
+            response.release_conn()
+    except Exception as error:
+        raise StorageError(str(error)) from error
+    if len(result) > max_bytes:
+        raise StorageError("Stored object exceeds its size limit")
+    return result
+
+
 def presign(key: str, base_url: str) -> tuple[str, dt.datetime]:
     """Link GET có thời hạn (hỗ trợ Range nên phát video tua được)."""
     ttl = dt.timedelta(minutes=settings.media_url_ttl_minutes)

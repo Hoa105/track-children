@@ -16,7 +16,6 @@ class ChildActivityProgress:
     updated_by: UUID | None = None
     status: str = "done"
     completed_at: datetime | None = None
-    note: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
@@ -75,11 +74,6 @@ class Activity:
     safety_note: str | None = None
     needs_adult: bool = False
     lyrics: str | None = None
-    movement_tip: str | None = None
-    story_paragraphs: list[str] | None = None
-    questions_to_ask: str | None = None
-    ai_assessable: bool = False
-    ai_rubric: dict | None = None
     kdst_item: str | None = None
 
 
@@ -106,6 +100,4 @@ class ActivityMedia:
     url: str
     caption: str | None = None
     id: UUID | None = None
-    thumbnail_url: str | None = None
-    duration_seconds: int | None = None
     sort_order: int = 0

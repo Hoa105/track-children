@@ -33,6 +33,10 @@ def database():
             with psycopg.connect(target, autocommit=True) as db:
                 for file in sorted((Path(__file__).parents[2]/'migrations').glob('*.sql')):
                     with db.transaction():
+                        if file.name.startswith('025_'):
+                            db.execute("SET LOCAL app.auth_025_approved='true'")
+                        elif file.name.startswith('026_'):
+                            db.execute("SET LOCAL app.auth_026_approved='true'")
                         db.execute(file.read_text(encoding='utf-8'))
             yield target
         finally:

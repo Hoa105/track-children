@@ -34,14 +34,14 @@ def database():
 
 
 def plan(name, directory):
-    return Database('backend', os.environ.get('MIGRATION_TEST_CONTAINER', 'track-children-postgres'),
+    return Database('backend', os.environ.get('MIGRATION_TEST_CONTAINER', 'track-children-postgres-test'),
                     name, directory, 'account.users')
 
 
 def run_powershell(name, *options):
     return subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
         '-File', str(ROOT/'scripts/migrate.ps1'), '-Target', 'backend', '-Database', name,
-        '-Container', os.environ.get('MIGRATION_TEST_CONTAINER', 'track-children-postgres'), *options],
+        '-Container', os.environ.get('MIGRATION_TEST_CONTAINER', 'track-children-postgres-test'), *options],
         cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
 
 
@@ -58,9 +58,18 @@ def test_main_entrypoint_fresh_chain_approval_and_idempotence(database):
     with psycopg.connect(url) as db:
         before = db.execute('SELECT version,applied_at FROM public.schema_migrations ORDER BY version').fetchall()
         assert {r[0] for r in before} == expected
-        assert db.execute("SELECT count(*) FROM pg_tables WHERE schemaname='account'").fetchone()[0] == 10
+        assert db.execute("SELECT count(*) FROM pg_tables WHERE schemaname='account'").fetchone()[0] == 9
+        assert db.execute("SELECT to_regclass('account.contact_change_requests')").fetchone()[0] is None
         assert db.execute("SELECT to_regclass('account.auth_codes')").fetchone()[0] is None
         assert 'account.auth_codes' not in db.execute("SELECT pg_get_functiondef('account.anonymize_user(uuid)'::regprocedure)").fetchone()[0]
+        assert db.execute(
+            "SELECT to_regclass('assessment_legacy.assessments'), "
+            "to_regclass('criteria.criteria'), to_regclass('growth.reminder_notices')"
+        ).fetchone() == (None, None, None)
+        assert db.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema='activity' "
+            "AND table_name='activities' AND column_name IN ('ai_assessable', 'thumbnail_url')"
+        ).fetchall() == [('thumbnail_url',)]
     # Approval is required only when protected migrations are still pending.
     second = run_powershell(name)
     assert second.returncode == 0, (second.stdout + second.stderr).decode('utf-8', errors='replace')

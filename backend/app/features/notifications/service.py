@@ -154,24 +154,23 @@ def mark_read(conn, user_id, ids, all_items, *, repo=repository):
 
 
 def preferences(conn, user_id, *, repo=repository):
-    with conn, conn.cursor() as cur:
-        repo.ensure_preference_columns(cur)
+    with conn.cursor() as cur:
         return repo.get_preferences(cur, user_id)
 
 
 def save_preferences(conn, user_id, values, *, repo=repository):
     entry = NotificationPreferences(user_id, **values)
     with conn, conn.cursor() as cur:
-        repo.ensure_preference_columns(cur)
         repo.upsert_preferences(cur, entry)
 
 
 def growth_settings(conn, child_id, user_id, *, repo=repository):
     with conn.cursor() as cur:
         age_months = _age_months(repo.child_birth_date(cur, child_id)) or 0
+        settings = {row["metric"]: row for row in repo.growth_settings_for_child(cur, child_id, user_id)}
         result = {}
         for metric in ("weight", "height", "head_circumference"):
-            setting = repo.growth_setting(cur, child_id, user_id, metric) or {}
+            setting = settings.get(metric, {})
             result[metric] = {
                 "enabled": setting.get("enabled", True),
                 "mode": setting.get("mode", "age_based"),
@@ -182,10 +181,11 @@ def growth_settings(conn, child_id, user_id, *, repo=repository):
     return {"age_months": age_months, "metrics": result}
 
 
-def save_growth_setting(conn, child_id, user_id, metric, values, *, repo=repository):
-    entry = GrowthReminderSetting(child_id, user_id, metric, **values)
+def save_growth_settings(conn, child_id, user_id, settings, *, repo=repository):
     with conn, conn.cursor() as cur:
-        repo.upsert_growth_setting(cur, entry)
+        for metric, values in settings.items():
+            entry = GrowthReminderSetting(child_id, user_id, metric, **values)
+            repo.upsert_growth_setting(cur, entry, changed=values.keys())
 
 
 def register_device(conn, user_id, session_id, token, platform, *, repo=repository):

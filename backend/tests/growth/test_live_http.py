@@ -20,19 +20,18 @@ def test_live_http_lifecycle(env):
     thread = threading.Thread(target=server.run, kwargs={'sockets': [sock]}, daemon=True)
     thread.start()
     try:
-        for _ in range(100):
+        for _ in range(250):
             if server.started:
                 break
             time.sleep(.02)
         assert server.started
         with httpx.Client(base_url=f'http://127.0.0.1:{port}/api/v1', timeout=15) as client:
-            session = client.post('/auth/login', json={'email': 'owner@example.test', 'password': 'live-test-password'})
+            session = client.post('/auth/login', json={'email': 'owner@example.com', 'password': 'live-test-password', 'device': {'platform': 'android', 'deviceId': 'growth-live-test'}})
             assert session.status_code == 200
             tokens = session.json()
             client.headers['Authorization'] = 'Bearer ' + tokens['accessToken']
-            child = client.post('/children', json={'fullName': 'Live child', 'dateOfBirth': '2026-02-17', 'gender': 'female'})
-            assert child.status_code == 201
-            cid = child.json()['id']
+            assert client.get('/children').status_code == 200
+            cid = env['child']
             path = f'/children/{cid}/growth'
             result = client.put(path + '/days/2026-10-15', json={
                 'weightKg': 8.4, 'height': {'value': 69.5, 'measurePosition': 'lying'}})

@@ -16,7 +16,6 @@ class Notification:
     body: str
     id: UUID | None = None
     type_id: int | None = None
-    reminder_id: UUID | None = None
     target_type: str | None = None
     target_id: str | None = None
     data: dict | None = None
@@ -53,22 +52,6 @@ class DeviceToken:
     id: UUID | None = None
     is_active: bool = True
     updated_at: datetime | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class Reminder:
-    table: ClassVar[str] = "notification.reminders"
-    primary_key: ClassVar[tuple[str, ...]] = ("id",)
-
-    user_id: UUID
-    type_id: int
-    remind_at: datetime
-    id: UUID | None = None
-    child_id: UUID | None = None
-    ref_type: str | None = None
-    ref_id: str | None = None
-    status: str = "scheduled"
-    created_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -19,8 +19,8 @@ def workspace(db,actor,monkeypatch):
     with db,db.cursor() as cur:
         cur.execute('ALTER TABLE child.children ADD COLUMN IF NOT EXISTS date_of_birth date,ADD COLUMN IF NOT EXISTS gestational_weeks smallint,ADD COLUMN IF NOT EXISTS owner_user_id uuid,ADD COLUMN IF NOT EXISTS deleted_at timestamptz')
         cur.execute("CREATE TABLE IF NOT EXISTS child.child_members(id uuid,child_id uuid,user_id uuid,status text);CREATE TABLE IF NOT EXISTS child.child_member_permissions(member_id uuid,data_scope text,access_level text)")
-        cur.execute('INSERT INTO account.users(id) VALUES (%s)',(user,))
-        cur.execute('INSERT INTO child.children(id,date_of_birth,owner_user_id,gestational_weeks) VALUES (%s,%s,%s,40)',(child,dt.date(2025,11,15),user))
+        cur.execute("INSERT INTO account.users(id,email,password_hash,status) VALUES (%s,%s,'not-a-password-hash','active')",(user,f'user-{user}@example.test'))
+        cur.execute("INSERT INTO child.children(id,full_name,date_of_birth,gender,owner_user_id,gestational_weeks) VALUES (%s,'Bé thử nghiệm',%s,'male',%s,40)",(child,dt.date(2025,11,15),user))
     return {'id':child,'date_of_birth':dt.date(2025,11,15),'access':'edit'},user,qs,item
 
 def answer(db,child,a,value='achieved'):
@@ -104,3 +104,35 @@ def test_preterm_requires_explicit_guidance_and_no_auto_correction(db,workspace)
 @pytest.mark.parametrize('day,expected',[(dt.date(2026,1,14),None),(dt.date(2026,1,15),2),(dt.date(2026,3,14),2),(dt.date(2026,3,15),4),(dt.date(2030,11,15),60),(dt.date(2030,12,14),60),(dt.date(2030,12,15),None)])
 def test_open_window_uses_calendar_milestones_and_full_sixtieth_month(day,expected):
     assert m.age_for(dt.date(2025,11,15),day)==expected
+
+
+@pytest.mark.parametrize(
+    'regression,concern,expect_visible',
+    [
+        ('no', 'no', False),
+        ('yes', 'no', True),
+        ('no', 'yes', True),
+        ('yes', 'yes', True),
+    ],
+)
+def test_supplementary_questions_control_recommendation_visibility(db, workspace, regression, concern, expect_visible):
+    child, user, qs, item = workspace
+    a = m.start(db, child, user, uuid4())
+    saved = m.save(
+        db,
+        child,
+        a.id,
+        SaveBody(
+            expected_version=a.version,
+            answers={q['code']: 'achieved' for q in a.questions},
+            regression=regression,
+            caregiver_concern=concern,
+        ),
+    )
+    done = m.complete(db, child, a.id, saved.version)
+    assert done.status == 'completed'
+    rec = done.result.get('recommendation')
+    if expect_visible:
+        assert rec is not None and rec.get('reasons')
+    else:
+        assert rec is None

@@ -92,12 +92,15 @@ def put_progress(
     activity_id: UUID,
     body: ActivityProgressUpdate,
     repo: ActivityRepository,
+    legacy_import: bool = Query(False, alias="legacyImport"),
     user_id: UUID = Depends(current_user_id),
     conn: Connection = Depends(get_db),
 ):
-    """done=false xóa đánh dấu. Trả về toàn bộ trạng thái của bé."""
+    """done=false bỏ đánh dấu. Dữ liệu nhập từ bản cũ chỉ ghi khi chưa có trạng thái."""
     require_child_access(conn, child_id, user_id, service.SCOPE, "edit")
-    return service.set_progress(conn, child_id, activity_id, user_id, body.done, repo=repo)
+    return service.set_progress(
+        conn, child_id, activity_id, user_id, body.done, legacy_import=legacy_import, repo=repo,
+    )
 
 
 # ---------------------------------------------------------------------
@@ -110,9 +113,11 @@ def get_favorites(repo: ActivityRepository, user_id: UUID = Depends(current_user
 
 @router.put("/me/activity-favorites/{activity_id}", response_model=list[UUID])
 def put_favorite(
-    activity_id: UUID, repo: ActivityRepository, user_id: UUID = Depends(current_user_id), conn: Connection = Depends(get_db)
+    activity_id: UUID, repo: ActivityRepository,
+    legacy_import: bool = Query(False, alias="legacyImport"),
+    user_id: UUID = Depends(current_user_id), conn: Connection = Depends(get_db),
 ):
-    return service.set_favorite(conn, user_id, activity_id, True, repo=repo)
+    return service.set_favorite(conn, user_id, activity_id, True, legacy_import=legacy_import, repo=repo)
 
 
 @router.delete("/me/activity-favorites/{activity_id}", response_model=list[UUID])

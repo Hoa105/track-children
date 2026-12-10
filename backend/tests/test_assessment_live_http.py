@@ -65,8 +65,8 @@ def token_for(db, user_id):
     session = uuid4()
     expiry = security.now() + dt.timedelta(hours=1)
     with db, db.cursor() as cur:
-        cur.execute('INSERT INTO account.user_sessions(id,user_id,expires_at) VALUES (%s,%s,%s)',
-                    (session, user_id, expiry))
+        cur.execute("INSERT INTO account.user_sessions(id,user_id,refresh_token_hash,platform,expires_at) VALUES (%s,%s,%s,'android',%s)",
+                    (session, user_id, f'hash-{session}', expiry))
     return {'Authorization': 'Bearer ' + security.access_token(user_id, session, expiry)}, session
 
 
@@ -118,7 +118,7 @@ def test_live_assessment_flow_and_access_controls(db, workspace, live_api):
     # reading but forbids edits; revoking the owner's session invalidates its JWT.
     viewer, member = uuid4(), uuid4()
     with db, db.cursor() as cur:
-        cur.execute('INSERT INTO account.users(id) VALUES (%s)', (viewer,))
+        cur.execute("INSERT INTO account.users(id,email,password_hash,status) VALUES (%s,%s,'not-a-password-hash','active')", (viewer, f'viewer-{viewer}@example.test'))
     viewer_auth, _ = token_for(db, viewer)
     assert client.get(base + '/overview', headers=viewer_auth).status_code == 404
     with db, db.cursor() as cur:

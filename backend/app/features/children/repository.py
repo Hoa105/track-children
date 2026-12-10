@@ -4,7 +4,7 @@ from dataclasses import fields
 from uuid import UUID
 
 from app.features.sharing.entities import ChildInvitation, ChildMember
-from app.features.notifications.entities import Notification, Reminder
+from app.features.notifications.entities import Notification
 
 from .entities import ChildProfile, OwnershipTransfer
 
@@ -36,9 +36,33 @@ def lock_profile(db, child_id: UUID) -> ChildProfile | None:
     return ChildProfile(**{field.name: row[field.name] for field in fields(ChildProfile)})
 
 
+def insert_profile(db, profile: ChildProfile):
+    return db.execute(
+        """INSERT INTO child.children
+               (id, owner_user_id, full_name, date_of_birth, gender, gestational_weeks, birth_weight_kg)
+           VALUES (%s, %s, %s, %s, %s, %s, %s)
+           ON CONFLICT (id) DO NOTHING
+           RETURNING *""",
+        (profile.id, profile.owner_user_id, profile.full_name, profile.date_of_birth,
+         profile.gender, profile.gestational_weeks, profile.birth_weight_kg),
+    ).fetchone()
+
+
+def update_profile(db, profile: ChildProfile):
+    return db.execute(
+        """UPDATE child.children
+           SET full_name=%s, date_of_birth=%s, gender=%s, gestational_weeks=%s,
+               birth_weight_kg=%s, updated_at=now()
+           WHERE id=%s
+           RETURNING *""",
+        (profile.full_name, profile.date_of_birth, profile.gender,
+         profile.gestational_weeks, profile.birth_weight_kg, profile.id),
+    ).fetchone()
+
+
 def soft_delete(db, profile: ChildProfile) -> None:
     db.execute(
-        f"UPDATE {ChildProfile.table} SET deleted_at=now(), updated_at=now() WHERE id=%s",
+        f"UPDATE {ChildProfile.table} SET deleted_at=now(), updated_at=now(), avatar_url=NULL WHERE id=%s",
         (profile.id,),
     )
     db.execute(
@@ -51,10 +75,6 @@ def soft_delete(db, profile: ChildProfile) -> None:
     )
     db.execute(
         f"DELETE FROM {ChildMember.table} WHERE child_id=%s",
-        (profile.id,),
-    )
-    db.execute(
-        f"DELETE FROM {Reminder.table} WHERE child_id=%s",
         (profile.id,),
     )
     db.execute(

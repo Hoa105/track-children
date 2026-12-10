@@ -42,7 +42,16 @@ def test_full_chain_and_legacy_role_reconciliation(legacy):
                             "ALTER TABLE admin.admin_invitations ADD CONSTRAINT "
                             "admin_invitations_role_id_fkey FOREIGN KEY(role_id) REFERENCES admin.roles(id)"
                         )
+                    if legacy and file.name == "030_cleanup_group_a.sql":
+                        assert db.execute(
+                            "SELECT email::text,role_id,token_hash FROM admin.admin_invitations WHERE id=%s",
+                            (invitation,),
+                        ).fetchone() == ("legacy@example.com", role, "legacy-chain-token")
                     with db.transaction():
+                        if file.name.startswith("025_"):
+                            db.execute("SET LOCAL app.auth_025_approved = 'true'")
+                        if file.name.startswith("026_"):
+                            db.execute("SET LOCAL app.auth_026_approved = 'true'")
                         db.execute(file.read_text(encoding="utf-8"), prepare=False)
                         if file.name.startswith('012_'):
                             db.execute(file.read_text(encoding='utf-8'),prepare=False)
@@ -57,10 +66,8 @@ def test_full_chain_and_legacy_role_reconciliation(legacy):
                     to_regclass('account.auth_transactions') IS NOT NULL,
                     to_regclass('account.auth_consent_receipts') IS NOT NULL,
                     to_regclass('account.auth_refresh_history') IS NOT NULL""").fetchone()==(None,True,True,True)
-                if legacy:
-                    assert db.execute(
-                        "SELECT email::text,role_id,token_hash FROM admin.admin_invitations WHERE id=%s",
-                        (invitation,),
-                    ).fetchone() == ("legacy@example.com", role, "legacy-chain-token")
+                assert db.execute(
+                    "SELECT to_regclass('admin.admin_invitations')"
+                ).fetchone()[0] is None
         finally:
             admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))

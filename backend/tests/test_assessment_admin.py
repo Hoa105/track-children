@@ -53,7 +53,8 @@ def test_recommendation_migration_preserves_saved_text_and_retires_only_advice(d
                 VALUES (%s,1,'qa','approved',%s)""", (item_id, actor['id']))
         cur.execute("SELECT id FROM assessment.question_sets ORDER BY code LIMIT 1")
         set_id = cur.fetchone()['id']
-        cur.execute('INSERT INTO child.children(id) VALUES (%s)', (child,))
+        cur.execute("INSERT INTO account.users(id,email,password_hash) VALUES (%s,%s,'not-a-password-hash')", (actor['id'], f"user-{actor['id']}@example.test"))
+        cur.execute("INSERT INTO child.children(id,owner_user_id,full_name,date_of_birth,gender) VALUES (%s,%s,'Bé thử nghiệm','2025-11-15','male')", (child, actor['id']))
         cur.execute("""INSERT INTO assessment.assessments(child_id,question_set_id,status)
             VALUES (%s,%s,'completed'),(%s,%s,'completed')
             RETURNING id""", (child, set_id, child, set_id))
@@ -131,7 +132,7 @@ def db():
 def actor(db):
     uid=uuid4()
     with db,db.cursor() as cur:
-        cur.execute('INSERT INTO admin.admin_users(id,full_name) VALUES (%s,%s)',(str(uid),'Admin kiểm thử'))
+        cur.execute('INSERT INTO admin.admin_users(id,email,password_hash,full_name) VALUES (%s,%s,%s,%s)',(str(uid),f'admin-{uid}@example.test','not-a-password-hash','Admin kiểm thử'))
     return {'id':uid,'permission':'assessment.read'}
 
 

@@ -137,29 +137,13 @@ def main():
             'Các ID/mảng sau phản ánh thiết kế trong migration AI; không có bảo đảm toàn vẹn tham chiếu từ PostgreSQL. Chúng không được tính trong ma trận FK ở trên.', '',
             row(['Trường nguồn', 'Đích logic', 'Ghi chú']), row(['---'] * 3)]
     logical = [
-        ('ai_kb.kb_documents', 'source_id', 'reference.reference_sources', 'id'),
-        ('ai_kb.kb_documents', 'uploaded_by', 'admin.admin_users', 'id'),
-        ('ai_kb.candidate_criteria', 'domain_id', 'criteria.developmental_domains', 'id'),
-        ('ai_kb.candidate_criteria', 'milestone_id', 'criteria.age_milestones', 'id'),
-        ('ai_kb.candidate_criteria', 'reviewed_by', 'admin.admin_users', 'id'),
-        ('ai_kb.candidate_criteria', 'promoted_criterion_id', 'criteria.criteria', 'id'),
-        ('ai_chatbot.chat_conversations', 'user_id', 'account.users', 'id'),
-        ('ai_chatbot.chat_conversations', 'child_id', 'child.children', 'id'),
-        ('ai_chatbot.chat_request_logs', 'user_id', 'account.users', 'id'),
-        ('ai_chatbot.unanswered_questions', 'handled_by', 'admin.admin_users', 'id'),
-        ('ai_analysis.analysis_logs', 'assessment_id', 'assessment.assessments', 'id'),
-        ('ai_analysis.analysis_logs', 'child_id', 'child.children', 'id'),
-        ('ai_analysis.analysis_logs', 'reference_version_id', 'reference.reference_data_versions', 'id'),
-        ('ai_analysis.analysis_logs', 'used_chunk_ids', 'ai_kb.kb_chunks', 'id (mảng)'),
-        ('ai_vision.video_analysis_jobs', 'media_id', 'diary.diary_media', 'id; unique media_id'),
-        ('ai_vision.video_analysis_jobs', 'entry_id', 'diary.diary_entries', 'id'),
-        ('ai_vision.video_analysis_jobs', 'child_id', 'child.children', 'id'),
-        ('ai_vision.video_analysis_jobs', 'activity_id', 'activity.activities', 'id'),
-        ('ai_vision.parent_feedback', 'user_id', 'account.users', 'id'),
-        ('ai_vision.expert_labels', 'labeler_id', 'admin.admin_users', 'id'),
-        ('ai_vision.model_registry', 'created_by', 'admin.admin_users', 'id'),
-        ('ai_vision.model_registry', 'activity_ids', 'activity.activities', 'id (mảng)'),
-        ('ai_vision.ai_evaluations', 'model_version', 'ai_vision.model_registry', 'version (chuỗi)')]
+        ('ai_vision.diary_video_insights', 'child_id', 'child.children', 'id'),
+        ('ai_vision.diary_video_insights', 'requested_by', 'account.users', 'id'),
+        ('ai_vision.diary_video_insights', 'activity_ref', 'activity.activities', 'id (chuỗi)'),
+        ('ai_vision.progress_reviews', 'child_id', 'child.children', 'id'),
+        ('ai_vision.progress_reviews', 'requested_by', 'account.users', 'id'),
+        ('ai_vision.progress_reviews', 'activity_ref', 'activity.activities', 'id (chuỗi, có thể NULL)'),
+        ('ai_vision.progress_reviews', 'insight_ids', 'ai_vision.diary_video_insights', 'id (mảng)')]
     for source, column, target, note in logical:
         sk = 'track_children_ai.' + source
         tk = ('track_children_ai.' if target.startswith('ai_') else 'track_children.') + target

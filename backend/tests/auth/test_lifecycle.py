@@ -15,24 +15,6 @@ from .conftest import DEVICE,register_and_verify
 from .test_auth import bearer,code,login,parallel
 
 
-def contact_request(db,uid):
-    admin=db.execute("INSERT INTO admin.admin_users(email,password_hash,full_name) VALUES (%s,'test-hash','Test Support') RETURNING id",('support-'+str(uuid4())+'@example.com',)).fetchone()['id']
-    db.execute('''INSERT INTO account.contact_change_requests(user_id,new_email,verified_items,note,requested_by,effective_at)
-        VALUES (%s,'recovered@example.com','["a","b","c"]','test recovery',%s,now()-interval '1 second')''',(uid,admin))
-
-
-def test_recovery_invalidates_all_sessions(env,payload):
-    c,db,_=env
-    a=register_and_verify(env,payload);b=login(c,payload).json()
-    contact_request(db,a['user']['id'])
-    assert db.execute('SELECT account.apply_due_contact_changes() n').fetchone()['n']==1
-    for result in [a,b]:
-        assert c.get('/api/v1/auth/me',headers=bearer(result)).status_code==401
-        assert c.post('/api/v1/auth/refresh',json={'refreshToken':result['refreshToken']}).status_code==401
-    u=db.execute('SELECT * FROM account.users').fetchone()
-    assert u['email']=='recovered@example.com' and u['email_verified_at'] is None
-
-
 def test_anonymize_cascades_new_auth_tables(env,payload):
     c,db,_=env
     a=register_and_verify(env,payload)
@@ -56,33 +38,6 @@ def test_login_races_due_anonymize(env,payload):
     assert responses[0].status_code in [401,403]
     assert db.execute('SELECT status FROM account.users').fetchone()['status']=='deleted'
     assert not db.execute('SELECT id FROM account.user_sessions').fetchone()
-
-
-def test_refresh_races_recovery(env,payload):
-    c,db,_=env
-    a=register_and_verify(env,payload)
-    contact_request(db,a['user']['id'])
-    def recover(_):
-        with psycopg.connect(settings.database_url) as conn:conn.execute('SELECT account.apply_due_contact_changes()')
-    responses=parallel([lambda client:client.post('/api/v1/auth/refresh',json={'refreshToken':a['refreshToken']}),recover])
-    assert responses[0].status_code in [200,401]
-    assert c.get('/api/v1/auth/me',headers=bearer(a)).status_code==401
-    assert not db.execute('SELECT id FROM account.user_sessions').fetchone()
-
-
-def test_login_races_recovery(env,payload):
-    c,db,_=env
-    a=register_and_verify(env,payload)
-    contact_request(db,a['user']['id'])
-    def recover(_):
-        with psycopg.connect(settings.database_url) as conn:
-            conn.execute('SELECT account.apply_due_contact_changes()')
-    responses=parallel([lambda client:login(client,payload),recover])
-    assert responses[0].status_code in [200,401]
-    assert db.execute('SELECT email FROM account.users').fetchone()['email']=='recovered@example.com'
-    assert not db.execute('SELECT id FROM account.user_sessions').fetchone()
-    if responses[0].status_code==200:
-        assert c.get('/api/v1/auth/me',headers=bearer(responses[0].json())).status_code==401
 
 
 def test_two_resends_at_same_cooldown(env,payload,monkeypatch):

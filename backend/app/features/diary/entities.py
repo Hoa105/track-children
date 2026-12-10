@@ -18,7 +18,6 @@ class DiaryEntry:
     content: str | None = None
     entry_date: date | None = None
     mood: str | None = None
-    tags: tuple[str, ...] | None = None
     updated_by: UUID | None = None
     deleted_by: UUID | None = None
     created_at: datetime | None = None
@@ -54,8 +53,6 @@ class DiaryMedia:
     url: str | None = None
     sort_order: int = 0
     storage_key: str | None = None
-    thumbnail_url: str | None = None
-    duration_seconds: int | None = None
     size_bytes: int | None = None
     status: str = "ready"
     created_at: datetime | None = None

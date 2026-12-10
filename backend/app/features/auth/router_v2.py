@@ -176,8 +176,12 @@ def recovery_complete(data:s.RecoveryComplete):
 @router.post('/account/delete')
 def delete_account(data:s.DeleteAccount,request:Request):
     from app.features.auth import provider_security
+    from app.shared import storage
+    avatar_keys = []
     with transaction() as db:
-        result=provider_security.delete(db,request,data)
+        result=provider_security.delete(db,request,data,avatar_keys=avatar_keys)
+    for key in avatar_keys:
+        storage.remove(key)
     return output(result)
 
 @router.post('/providers/link')

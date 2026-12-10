@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from ipaddress import IPv4Address, IPv6Address
 from typing import ClassVar, Literal
 from uuid import UUID
 
@@ -34,6 +33,5 @@ class AdminAuditLog:
     admin_user_id: UUID | None = None
     before_data: dict | None = None
     after_data: dict | None = None
-    ip_address: IPv4Address | IPv6Address | None = None
     id: int | None = None
     created_at: datetime | None = None

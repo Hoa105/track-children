@@ -10,6 +10,7 @@ from app.features.admin_dashboard.router import admin_router as dashboard_admin_
 from app.features.auth.setup import install_auth
 from app.features.growth.router import router as growth_router
 from app.features.children.router import router as children_router
+from app.features.avatars import router as avatars_router
 from app.features.growth.errors import GrowthError
 from fastapi.responses import JSONResponse
 from app.features.dev.router import router as dev_router
@@ -46,6 +47,7 @@ app.include_router(diary_ai_router)
 app.include_router(dev_router)
 app.include_router(growth_router)
 app.include_router(children_router)
+app.include_router(avatars_router)
 from app.features.notifications.router import router as notifications_router
 app.include_router(notifications_router)
 app.include_router(assessment_admin_router)

@@ -51,16 +51,14 @@ def list_progress(conn: Connection, child_id: UUID, *, repo=repository) -> list[
 
 
 def set_progress(
-    conn: Connection, child_id: UUID, activity_id: UUID, user_id: UUID, done: bool, *, repo=repository,
+    conn: Connection, child_id: UUID, activity_id: UUID, user_id: UUID, done: bool,
+    *, legacy_import: bool = False, repo=repository,
 ) -> list[dict]:
     """Đánh dấu hoặc bỏ đánh dấu hoạt động đã làm."""
     progress = ChildActivityProgress(child_id, activity_id, updated_by=user_id)
     with conn, conn.cursor() as cur:
         _require_published(repo, cur, activity_id)
-        if done:
-            repo.mark_done(cur, progress)
-        else:
-            repo.delete_progress(cur, progress)
+        repo.set_progress(cur, progress, done, legacy_import=legacy_import and done)
     return list_progress(conn, child_id, repo=repo)
 
 
@@ -70,15 +68,14 @@ def list_favorites(conn: Connection, user_id: UUID, *, repo=repository) -> list[
 
 
 def set_favorite(
-    conn: Connection, user_id: UUID, activity_id: UUID, favorite: bool, *, repo=repository,
+    conn: Connection, user_id: UUID, activity_id: UUID, favorite: bool,
+    *, legacy_import: bool = False, repo=repository,
 ) -> list[UUID]:
     entry = ActivityFavorite(user_id, activity_id)
     with conn, conn.cursor() as cur:
         if favorite:
             _require_published(repo, cur, activity_id)
-            repo.insert_favorite(cur, entry)
-        else:
-            repo.delete_favorite(cur, entry)
+        repo.set_favorite(cur, entry, favorite, legacy_import=legacy_import and favorite)
     return list_favorites(conn, user_id, repo=repo)
 
 

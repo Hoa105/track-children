@@ -91,7 +91,7 @@ def list_progress(cur, child_id: UUID):
         """
         SELECT activity_id, status, completed_at
         FROM activity.child_activity_progress
-        WHERE child_id = %s
+        WHERE child_id = %s AND NOT is_cleared
         ORDER BY completed_at DESC NULLS LAST
         """,
         (str(child_id),),
@@ -99,25 +99,22 @@ def list_progress(cur, child_id: UUID):
     return cur.fetchall()
 
 
-def mark_done(cur, progress: ChildActivityProgress):
+def set_progress(cur, progress: ChildActivityProgress, done: bool, *, legacy_import: bool):
     cur.execute(
         """
-        INSERT INTO activity.child_activity_progress
-            (child_id, activity_id, status, completed_at, updated_by)
-        VALUES (%s, %s, %s, now(), %s)
+        INSERT INTO activity.child_activity_progress AS progress
+            (child_id, activity_id, status, completed_at, updated_by, is_cleared)
+        VALUES (%s, %s, %s, CASE WHEN %s THEN now() END, %s, %s)
         ON CONFLICT (child_id, activity_id) DO UPDATE
         SET status = EXCLUDED.status,
-            completed_at = coalesce(child_activity_progress.completed_at, now()),
+            completed_at = CASE WHEN EXCLUDED.is_cleared THEN NULL
+                                ELSE coalesce(progress.completed_at, EXCLUDED.completed_at) END,
+            is_cleared = EXCLUDED.is_cleared,
             updated_by = EXCLUDED.updated_by, updated_at = now()
+        WHERE NOT %s
         """,
-        (str(progress.child_id), str(progress.activity_id), progress.status, str(progress.updated_by)),
-    )
-
-
-def delete_progress(cur, progress: ChildActivityProgress):
-    cur.execute(
-        "DELETE FROM activity.child_activity_progress WHERE child_id = %s AND activity_id = %s",
-        (str(progress.child_id), str(progress.activity_id)),
+        (str(progress.child_id), str(progress.activity_id), "done" if done else "in_progress",
+         done, str(progress.updated_by), not done, legacy_import),
     )
 
 
@@ -125,27 +122,25 @@ def list_favorites(cur, user_id: UUID):
     cur.execute(
         """
         SELECT activity_id FROM activity.activity_favorites
-        WHERE user_id = %s ORDER BY created_at DESC
+        WHERE user_id = %s AND is_favorite ORDER BY created_at DESC
         """,
         (str(user_id),),
     )
     return [r["activity_id"] for r in cur.fetchall()]
 
 
-def insert_favorite(cur, favorite: ActivityFavorite):
+def set_favorite(cur, favorite: ActivityFavorite, active: bool, *, legacy_import: bool):
     cur.execute(
         """
-        INSERT INTO activity.activity_favorites (user_id, activity_id) VALUES (%s, %s)
-        ON CONFLICT DO NOTHING
+        INSERT INTO activity.activity_favorites AS favorites (user_id, activity_id, is_favorite)
+        SELECT %s, id, %s FROM activity.activities WHERE id = %s
+        ON CONFLICT (user_id, activity_id) DO UPDATE
+        SET is_favorite = EXCLUDED.is_favorite,
+            created_at = CASE WHEN EXCLUDED.is_favorite AND NOT favorites.is_favorite
+                              THEN now() ELSE favorites.created_at END
+        WHERE NOT %s
         """,
-        (str(favorite.user_id), str(favorite.activity_id)),
-    )
-
-
-def delete_favorite(cur, favorite: ActivityFavorite):
-    cur.execute(
-        "DELETE FROM activity.activity_favorites WHERE user_id = %s AND activity_id = %s",
-        (str(favorite.user_id), str(favorite.activity_id)),
+        (str(favorite.user_id), active, str(favorite.activity_id), legacy_import),
     )
 
 
