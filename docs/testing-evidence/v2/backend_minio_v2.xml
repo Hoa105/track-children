@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1" time="12.956" timestamp="2026-12-09T03:19:27.000166+07:00" hostname="-GRAYLEE-"><testcase classname="tests.test_storage_minio" name="test_put_signed_download_range_and_remove" time="11.669" /></testsuite></testsuites>

@@ -1,0 +1,818 @@
+Total=809 Pass=805 Fail=0 Skip=4
+
+=== SKIPPED (default run) ===
+SKIP: mobile/test/auth_live_test.dart :: live PostgreSQL auth smoke over real HTTP
+SKIP: mobile/test/growth_live_test.dart :: live mobile HTTP session, child, growth update and deletion
+SKIP: mobile/test/teething_knowledge_test.dart :: all care/safety entries match the approved JSON verbatim
+SKIP: mobile/test/teething_reference_test.dart :: all nine generated stages match source JSON and cover each month once
+
+=== ALL TEST CASES ===
+[PASS] mobile/test/activities_test.dart :: progress and favorites persist and stay isolated
+[PASS] mobile/test/activity_journal_test.dart :: sends video to AI, saves entry and shows the result
+[PASS] mobile/test/activities_test.dart :: activity flow at 320.0 with large text
+[PASS] mobile/test/activity_catalog_test.dart :: backend activities replace bundled ideas of the same group only
+[PASS] mobile/test/activity_catalog_test.dart :: empty backend catalog keeps the bundled one
+[PASS] mobile/test/activity_catalog_test.dart :: ActivityApi loads catalog, detail and image urls
+[PASS] mobile/test/account_settings_test.dart :: cache renders immediately; background response respects editing=false
+[PASS] mobile/test/activity_sync_test.dart :: library progress is saved per child on the backend
+[PASS] mobile/test/activity_sync_test.dart :: a failed save leaves the local state unchanged
+[PASS] mobile/test/activity_sync_test.dart :: bundled ideas stay local
+[PASS] mobile/test/activity_sync_test.dart :: sync uploads local marks once, then follows the backend
+[PASS] mobile/test/activity_sync_test.dart :: offline sync keeps the cache
+[PASS] mobile/test/api_config_test.dart :: host-only launch URLs receive exactly one versioned API prefix
+[PASS] mobile/test/account_settings_test.dart :: cache renders immediately; background response respects editing=true
+[PASS] mobile/test/activity_journal_test.dart :: save without AI needs a note and keeps the activity
+[PASS] mobile/test/assessment_card_test.dart :: reduced motion keeps progress readable and answers interactive
+[PASS] mobile/test/account_settings_test.dart :: offline refresh keeps cached profile visible
+[PASS] mobile/test/activity_journal_test.dart :: journal detail shows AI result and editing keeps it
+[PASS] mobile/test/account_settings_test.dart :: revoked session requests login again
+[PASS] mobile/test/activities_test.dart :: activity flow at 768.0 with large text
+[PASS] mobile/test/account_settings_test.dart :: editing keeps email and phone read-only
+[PASS] mobile/test/account_settings_test.dart :: wrong password keeps dialog open for correction
+[PASS] mobile/test/activity_journal_test.dart :: rejected and unassessable results explain what to do
+[PASS] mobile/test/activity_journal_test.dart :: json round trip keeps result and evidence
+[PASS] mobile/test/activity_journal_test.dart :: api sends multipart with activity, consent and dev identity
+[PASS] mobile/test/assessment_card_test.dart :: assessment cards (false) support list tiles and expanded source links
+[PASS] mobile/test/activities_test.dart :: discovery switches suggestions and opens featured activity
+[PASS] mobile/test/assessment_card_test.dart :: assessment cards (true) support list tiles and expanded source links
+[PASS] mobile/test/assessment_overview_widgets_test.dart :: milestone selection changes details and opens only completed history
+[PASS] mobile/test/assessment_result_update_test.dart :: reads the saved recommendation and displays the supplied text verbatim
+[PASS] mobile/test/assessment_result_update_test.dart :: a null recommendation remains hidden for any answers
+[PASS] mobile/test/assessment_result_update_test.dart :: historical result can retry the request and keeps its original milestone
+[PASS] mobile/test/assessment_test.dart :: demo history migrates the previous storage key without losing answers
+[PASS] mobile/test/assessment_test.dart :: calendar windows skip missed ages and include full 60th month
+[PASS] mobile/test/assessment_test.dart :: changing answers keeps the question and its layout in place
+[PASS] mobile/test/assessment_video_test.dart :: one video surface follows scroll and survives fullscreen moves
+[PASS] mobile/test/assessment_overview_widgets_test.dart :: age filter selects, cancels and clears at text scale 1.0
+[PASS] mobile/test/assessment_result_update_test.dart :: uncertainty alone displays observation advice without professional advice
+[PASS] mobile/test/assessment_video_test.dart :: question progress scrolls with content and resets on next question
+[PASS] mobile/test/assessment_overview_widgets_test.dart :: age filter selects, cancels and clears at text scale 2.0
+[PASS] mobile/test/assessment_result_update_test.dart :: chart counts 13 skills and excludes supplementary answers
+[PASS] mobile/test/assessment_test.dart :: answering the last supplementary question keeps scroll offset
+[PASS] mobile/test/assessment_result_update_test.dart :: all achieved still offers activities and hides empty sections
+[PASS] mobile/test/assessment_result_update_test.dart :: incomplete result shows an error and no chart or achieved summary
+[PASS] mobile/test/assessment_result_update_test.dart :: skills are grouped and independently expandable with optional media
+[PASS] mobile/test/assessment_video_test.dart :: inline video portals cannot cover controls above the viewport
+[PASS] mobile/test/assessment_video_test.dart :: Back in fullscreen does not leave or complete the assessment
+[PASS] mobile/test/assessment_test.dart :: changing a media answer while saving preserves the latest choice
+[PASS] mobile/test/assessment_visual_test.dart :: render assessment overview, question, result and history
+[PASS] mobile/test/assessment_result_update_test.dart :: historical answers display the shared uncertainty label
+[PASS] mobile/test/assessment_video_test.dart :: video has a large inline frame and only starts after a play tap
+[PASS] mobile/test/assessment_result_update_test.dart :: result opens the existing activity, details and journal routes
+[PASS] mobile/test/assessment_test.dart :: supplementary answers remain independent: no / no
+[PASS] mobile/test/assessment_video_test.dart :: changing question video disposes playback and returns to preview
+[PASS] mobile/test/assessment_video_test.dart :: question and answer review use embedded media instead of an external video button
+[PASS] mobile/test/assessment_video_test.dart :: inline video fits 320.0 with large text and missing thumbnail
+[PASS] mobile/test/assessment_video_test.dart :: inline video fits 430.0 with large text and missing thumbnail
+[PASS] mobile/test/assessment_video_test.dart :: inline video fits 760.0 with large text and missing thumbnail
+[PASS] mobile/test/assessment_video_test.dart :: invalid video does not initialize a player or block the question
+[PASS] mobile/test/assessment_test.dart :: supplementary answers remain independent: no / yes
+[PASS] mobile/test/auth_entry_test.dart :: first auth visit is persisted independently from introduction
+[PASS] mobile/test/auth_entry_test.dart :: first visit opens signup and allows switching to login
+[PASS] mobile/test/assessment_test.dart :: supplementary answers remain independent: yes / no
+[PASS] mobile/test/assessment_test.dart :: supplementary answers remain independent: yes / yes
+[PASS] mobile/test/assessment_test.dart :: supplementary answers remain independent: unsure / no
+[PASS] mobile/test/auth_layout_test.dart :: login keeps mascot attached while height changes
+[PASS] mobile/test/assessment_test.dart :: supplementary answers remain independent: unsure / yes
+[PASS] mobile/test/assessment_test.dart :: complete skill assessment, open result and immutable answers from history
+[PASS] mobile/test/auth_entry_test.dart :: returning auth entry keeps login as default
+[SKIP] mobile/test/auth_live_test.dart :: live PostgreSQL auth smoke over real HTTP
+[PASS] mobile/test/auth_layout_test.dart :: login 320.0 text 1.0 keyboard and scrolling
+[PASS] mobile/test/auth_mascot_transition_test.dart :: switching fields emits the final focus pose without an idle frame
+[PASS] mobile/test/assessment_test.dart :: failed save retains answer locally and never enables silent completion
+[PASS] mobile/test/assessment_test.dart :: assessment layouts fit width 320.0 at large text
+[PASS] mobile/test/auth_layout_test.dart :: login 320.0 text 2.0 keyboard and scrolling
+[PASS] mobile/test/auth_service_test.dart :: late GET cannot replace a successful profile save
+[PASS] mobile/test/auth_service_test.dart :: profile update sends editable fields and synchronizes the local profile
+[PASS] mobile/test/auth_service_test.dart :: password change replaces credentials only after success
+[PASS] mobile/test/auth_service_test.dart :: Apple binds provider nonce to backend challenge and accepts session
+[PASS] mobile/test/auth_service_test.dart :: late old-session refresh cannot clear the replacement password session
+[PASS] mobile/test/auth_service_test.dart :: registration waits for OTP and never logs in implicitly
+[PASS] mobile/test/auth_service_test.dart :: rememberMe saves only refresh secret and restore verifies server identity
+[PASS] mobile/test/auth_service_test.dart :: phone login sends phone instead of email
+[PASS] mobile/test/auth_service_test.dart :: rememberMe false does not survive restart
+[PASS] mobile/test/auth_service_test.dart :: concurrent refresh uses one rotation and persists replacement
+[PASS] mobile/test/auth_service_test.dart :: expired access retries me once with refreshed token
+[PASS] mobile/test/auth_service_test.dart :: logout offline clears secrets and reports server revocation failure
+[PASS] mobile/test/auth_service_test.dart :: pending account preserves registration challenge for OTP UI
+[PASS] mobile/test/auth_service_test.dart :: rejected refresh clears session and requires login
+[PASS] mobile/test/auth_service_test.dart :: server cache has no password and logout isolates child data by owner
+[PASS] mobile/test/auth_layout_test.dart :: login 360.0 text 1.0 keyboard and scrolling
+[PASS] mobile/test/assessment_test.dart :: assessment layouts fit width 430.0 at large text
+[PASS] mobile/test/assessment_test.dart :: history empty and error are distinct states
+[PASS] mobile/test/auth_layout_test.dart :: login 360.0 text 2.0 keyboard and scrolling
+[PASS] mobile/test/auth_mascot_transition_test.dart :: rapid pose changes continue the current blend and settle on the latest pose
+[PASS] mobile/test/assessment_test.dart :: demo saves resumable answers, isolates children and expires missed milestones
+[PASS] mobile/test/assessment_test.dart :: assessment reminders use fixed ids and stop after completion or milestone change
+[PASS] mobile/test/auth_layout_test.dart :: signup keeps mascot attached while height changes
+[PASS] mobile/test/auth_mascot_transition_test.dart :: a slow image keeps the old pose visible and cannot overwrite a newer result
+[PASS] mobile/test/auth_layout_test.dart :: signup 320.0 text 1.0 keyboard and scrolling
+[PASS] mobile/test/auth_v2_adapter_test.dart :: real gateway calls OTP-first contract and accepts session only on complete
+[PASS] mobile/test/auth_v2_adapter_test.dart :: existing provider skips profile consent
+[PASS] mobile/test/auth_v2_adapter_test.dart :: Apple new profile uses completion grant without resending one-use code
+[PASS] mobile/test/auth_layout_test.dart :: signup 320.0 text 2.0 keyboard and scrolling
+[PASS] mobile/test/auth_v2_adapter_test.dart :: cancel social profile leaves account and session uncreated
+[PASS] mobile/test/auth_layout_test.dart :: signup 360.0 text 1.0 keyboard and scrolling
+[PASS] mobile/test/auth_layout_test.dart :: signup 360.0 text 2.0 keyboard and scrolling
+[PASS] mobile/test/auth_layout_test.dart :: login mascot follows focus, visibility, error recovery and success without delaying callback
+[PASS] mobile/test/auth_widgets_test.dart :: Google login goes directly to provider without a terms dialog
+[PASS] mobile/test/auth_layout_test.dart :: signup mascot follows the focused password field and reduced motion skips entrance
+[PASS] mobile/test/auth_widgets_test.dart :: Google cancellation preserves login and creates no session
+[PASS] mobile/test/auth_widgets_test.dart :: Google registration requires explicit profile consent before completion
+[PASS] mobile/test/auth_widgets_test.dart :: local preview is visibly marked as a test code
+[PASS] mobile/test/auth_widgets_test.dart :: failed resend still replaces the invalidated challenge
+[PASS] mobile/test/auth_widgets_test.dart :: OTP error, resend replacement and success use server challenge
+[PASS] mobile/test/auth_widgets_test.dart :: pending login continues through OTP before navigation
+[PASS] mobile/test/background_crop_state_test.dart :: crop remains 3:2, inside the oriented source: Size(3600.0, 2400.0)
+[PASS] mobile/test/background_crop_state_test.dart :: crop remains 3:2, inside the oriented source: Size(2400.0, 3600.0)
+[PASS] mobile/test/background_crop_state_test.dart :: crop remains 3:2, inside the oriented source: Size(6000.0, 1500.0)
+[PASS] mobile/test/background_crop_state_test.dart :: crop remains 3:2, inside the oriented source: Size(3000.0, 3000.0)
+[PASS] mobile/test/background_crop_state_test.dart :: pinch preserves the source point under the focal point
+[PASS] mobile/test/background_crop_state_test.dart :: zoom can exceed detail threshold; decode budgets still bound memory
+[PASS] mobile/test/background_crop_state_test.dart :: full image fits workspace and frame stays fixed: Size(1800.0, 2700.0)
+[PASS] mobile/test/background_crop_state_test.dart :: full image fits workspace and frame stays fixed: Size(3600.0, 2400.0)
+[PASS] mobile/test/background_crop_state_test.dart :: full image fits workspace and frame stays fixed: Size(6000.0, 1500.0)
+[PASS] mobile/test/background_crop_state_test.dart :: all image resolutions allow 5x and clamp to the 1–5x range
+[PASS] mobile/test/auth_widgets_test.dart :: OTP blocks confirmation after five wrong attempts
+[PASS] mobile/test/auth_widgets_test.dart :: expired OTP cannot be submitted
+[PASS] mobile/test/background_image_service_test.dart :: JPEG crop exports exact 1440x960 pixels with preview landmark positions
+[PASS] mobile/test/background_integration_test.dart :: film-600: frame, text and sticker survive fitting, Apply and reload
+[PASS] mobile/test/background_image_service_test.dart :: Photobooth 600x1800 keeps all four artwork edges through JPEG
+[PASS] mobile/test/background_image_service_test.dart :: Photobooth 1200x1800 keeps all four artwork edges through JPEG
+[PASS] mobile/test/background_picker_service_test.dart :: picker avoids native resizing and preserves the original without leaving a marker
+[PASS] mobile/test/background_image_service_test.dart :: Photobooth 1500x1500 keeps all four artwork edges through JPEG
+[PASS] mobile/test/background_picker_service_test.dart :: permission denial is recoverable and does not retain a picker marker
+[PASS] mobile/test/background_integration_test.dart :: belonkhon-organic-1photo: frame, text and sticker survive fitting, Apply and reload
+[PASS] mobile/test/background_picker_service_test.dart :: lost data is retrieved only for our marker and resumed only by its owner/child
+[PASS] mobile/test/background_picker_service_test.dart :: settings recovery handles native success, false and failure
+[PASS] mobile/test/background_image_service_test.dart :: Photobooth 1800x1200 keeps all four artwork edges through JPEG
+[PASS] mobile/test/background_image_service_test.dart :: Photobooth 1800x600 keeps all four artwork edges through JPEG
+[PASS] mobile/test/background_transactions_test.dart :: commit uses relative metadata; reload resolves within current app documents
+[PASS] mobile/test/background_integration_test.dart :: belonkhon-scrapbook-2photo: frame, text and sticker survive fitting, Apply and reload
+[PASS] mobile/test/background_transactions_test.dart :: failed config write restores old metadata and old image, removes new final file
+[PASS] mobile/test/background_image_service_test.dart :: Home-sized Photobooth artwork can be reused without rewriting its pixels
+[PASS] mobile/test/background_image_service_test.dart :: transparent PNG is flattened to white, never black
+[PASS] mobile/test/background_image_service_test.dart :: EXIF portrait orientation is applied before crop/preview
+[PASS] mobile/test/background_transactions_test.dart :: profile changes before metadata commit discard the new file and retain old config
+[PASS] mobile/test/background_transactions_test.dart :: reset removes only this child managed file; another account/child is retained
+[PASS] mobile/test/background_integration_test.dart :: classic-1200: frame, text and sticker survive fitting, Apply and reload
+[PASS] mobile/test/background_transactions_test.dart :: startup cleans interrupted files but preserves current/recovered files and original sources
+[PASS] mobile/test/background_transactions_test.dart :: concurrent applies serialize and keep only the final referenced image
+[PASS] mobile/test/background_transactions_test.dart :: profile changes while writing gallery metadata roll back before deleting the old file
+[PASS] mobile/test/background_transactions_test.dart :: profile changes while writing default metadata roll back before deleting the old file
+[PASS] mobile/test/background_transactions_test.dart :: managed paths cannot load another profile and corrupt ownership cannot trigger cleanup
+[PASS] mobile/test/background_image_service_test.dart :: unreadable, missing and low-resolution images fail with a short message
+[PASS] mobile/test/child_profile_test.dart :: profile width 320.0 scale 1.0 and keyboard
+[PASS] mobile/test/background_integration_test.dart :: birthday-kids-5x5-01: frame, text and sticker survive fitting, Apply and reload
+[PASS] mobile/test/default_background_resolver_test.dart :: father selects its caregiver image
+[PASS] mobile/test/default_background_resolver_test.dart :: mother selects its caregiver image
+[PASS] mobile/test/default_background_resolver_test.dart :: grandfather selects its caregiver image
+[PASS] mobile/test/default_background_resolver_test.dart :: grandmother selects its caregiver image
+[PASS] mobile/test/default_background_resolver_test.dart :: guardian aliases use the supplied neutral image
+[PASS] mobile/test/default_background_resolver_test.dart :: missing or unknown role uses neutral
+[PASS] mobile/test/default_background_resolver_test.dart :: missing role-specific asset falls back to neutral
+[PASS] mobile/test/default_background_resolver_test.dart :: last-resort asset and empty manifest are safe
+[PASS] mobile/test/default_background_resolver_test.dart :: manifest covers exactly the real JPEG assets, with unique keys
+[PASS] mobile/test/demo_auth_test.dart :: demo login exposes seeded children and isolates families
+[PASS] mobile/test/demo_auth_test.dart :: demo signup verifies local OTP without contacting backend
+[PASS] mobile/test/background_integration_test.dart :: birthday-kids-6x4-03: frame, text and sticker survive fitting, Apply and reload
+[PASS] mobile/test/child_profile_test.dart :: profile width 320.0 scale 2.0 and keyboard
+[PASS] mobile/test/child_profile_test.dart :: profile width 430.0 scale 1.0 and keyboard
+[PASS] mobile/test/child_profile_test.dart :: profile width 430.0 scale 2.0 and keyboard
+[PASS] mobile/test/child_profile_test.dart :: validate before calling save and keep failed edits
+[PASS] mobile/test/demo_sync_test.dart :: login, child selection, rename, measurements and restart use stable IDs
+[PASS] mobile/test/demo_store_child_lookup_test.dart :: child lookup keeps a detached snapshot and teething readers stay isolated
+[PASS] mobile/test/demo_sync_test.dart :: account edits, password, settings and sharing persist without crossing children
+[PASS] mobile/test/demo_sync_test.dart :: registration, new empty child, concurrent writes and fixture reset
+[PASS] mobile/test/demo_sync_test.dart :: selected child drives Home, growth, WHO metadata and account summary
+[PASS] mobile/test/child_profile_test.dart :: save maps database fields and validates birth measurements
+[PASS] mobile/test/background_integration_test.dart :: one: originals -> memento -> Home collage -> crop -> Apply -> reload
+[PASS] mobile/test/growth_api_test.dart :: maps day records without pairing measurements on different dates
+[PASS] mobile/test/growth_api_test.dart :: PUT and DELETE use bearer auth; partial payload preserves omitted metrics
+[PASS] mobile/test/growth_api_test.dart :: expired access refreshes only once for parallel requests
+[PASS] mobile/test/growth_api_test.dart :: logout discards responses from previous account
+[PASS] mobile/test/growth_api_test.dart :: API errors remain actionable and do not turn into success
+[PASS] mobile/test/background_integration_test.dart :: two: originals -> memento -> Home collage -> crop -> Apply -> reload
+[PASS] mobile/test/growth_assessment_card_test.dart :: bmi SEVERE_THINNESS shows inline summary without status badge or advice
+[PASS] mobile/test/growth_chart_marker_test.dart :: two head measurements both paint a circle on the overview
+[PASS] mobile/test/background_integration_test.dart :: three: originals -> memento -> Home collage -> crop -> Apply -> reload
+[PASS] mobile/test/growth_assessment_card_test.dart :: bmi THINNESS shows inline summary without status badge or advice
+[PASS] mobile/test/growth_assessment_card_test.dart :: bmi WITHIN_RANGE shows inline summary without status badge or advice
+[PASS] mobile/test/growth_assessment_card_test.dart :: bmi RISK_OVERWEIGHT shows inline summary without status badge or advice
+[PASS] mobile/test/growth_assessment_card_test.dart :: bmi OVERWEIGHT shows inline summary without status badge or advice
+[PASS] mobile/test/growth_chart_marker_test.dart :: weight: 1 measurements use the correct dot visibility
+[PASS] mobile/test/growth_assessment_card_test.dart :: bmi OBESITY shows inline summary without status badge or advice
+[PASS] mobile/test/growth_assessment_card_test.dart :: head VERY_LOW_HC shows inline summary without status badge or advice
+[PASS] mobile/test/growth_chart_marker_test.dart :: weight: 2 measurements use the correct dot visibility
+[PASS] mobile/test/growth_assessment_card_test.dart :: head LOW_HC shows inline summary without status badge or advice
+[PASS] mobile/test/growth_assessment_card_test.dart :: head WITHIN_RANGE shows inline summary without status badge or advice
+[PASS] mobile/test/growth_chart_marker_test.dart :: weight: 12 measurements use the correct dot visibility
+[PASS] mobile/test/growth_assessment_card_test.dart :: head HIGH_HC shows inline summary without status badge or advice
+[PASS] mobile/test/growth_assessment_card_test.dart :: head VERY_HIGH_HC shows inline summary without status badge or advice
+[PASS] mobile/test/growth_chart_marker_test.dart :: weight: 1000 measurements use the correct dot visibility
+[PASS] mobile/test/growth_assessment_card_test.dart :: not assessable result never displays a normal badge
+[PASS] mobile/test/growth_assessment_card_test.dart :: long summary fits narrow screen with large text
+[PASS] mobile/test/background_integration_test.dart :: four-grid: originals -> memento -> Home collage -> crop -> Apply -> reload
+[PASS] mobile/test/growth_chart_readability_test.dart :: weight: first measurement at 2026-05-03 00:00:00.000 is placed at age 12.0 months
+[PASS] mobile/test/background_integration_test.dart :: four-highlights: originals -> memento -> Home collage -> crop -> Apply -> reload
+[PASS] mobile/test/demo_sync_test.dart :: selection shows only logged-in family profiles
+[PASS] mobile/test/growth_chart_readability_test.dart :: weight: first measurement at 2026-05-03 00:00:00.000 is placed at age 1.0 months
+[PASS] mobile/test/growth_chart_readability_test.dart :: weight: first measurement at 2026-05-03 00:00:00.000 is placed at age 0.9666666666666667 months
+[PASS] mobile/test/growth_chart_readability_test.dart :: weight: first measurement at 2026-05-03 00:00:00.000 is placed at age 0.4666666666666667 months
+[PASS] mobile/test/growth_chart_readability_test.dart :: weight: first measurement at 2026-02-28 00:00:00.000 is placed at age 1.0 months
+[PASS] mobile/test/growth_chart_readability_test.dart :: weight: first measurement at 2025-02-28 00:00:00.000 is placed at age 12.0 months
+[PASS] mobile/test/growth_chart_readability_test.dart :: weight: all 1000 valid measurements reach the painter
+[PASS] mobile/test/growth_chart_marker_test.dart :: lengthHeight: 1 measurements use the correct dot visibility
+[PASS] mobile/test/growth_chart_marker_test.dart :: lengthHeight: 2 measurements use the correct dot visibility
+[PASS] mobile/test/growth_chart_marker_test.dart :: lengthHeight: 12 measurements use the correct dot visibility
+[PASS] mobile/test/growth_chart_zoom_test.dart :: leaving the chart during a pinch releases pointer tracking
+[PASS] mobile/test/growth_chart_marker_test.dart :: lengthHeight: 1000 measurements use the correct dot visibility
+[PASS] mobile/test/growth_chart_zoom_test.dart :: pinch works inside the real tab after the first finger moves early
+[PASS] mobile/test/growth_child_identity_test.dart :: mapped local profile loads an empty overview through server UUID
+[PASS] mobile/test/growth_chart_readability_test.dart :: weight: larger chart and selected value respond to touch
+[PASS] mobile/test/growth_chart_zoom_test.dart :: overview horizontal swipe still switches to history
+[PASS] mobile/test/growth_chart_zoom_test.dart :: pinch zooms in and out while vertical swipes scroll the page
+[PASS] mobile/test/growth_chart_readability_test.dart :: lengthHeight: first measurement at 2026-05-03 00:00:00.000 is placed at age 12.0 months
+[PASS] mobile/test/growth_chart_readability_test.dart :: lengthHeight: first measurement at 2026-05-03 00:00:00.000 is placed at age 1.0 months
+[PASS] mobile/test/growth_chart_marker_test.dart :: headCircumference: 1 measurements use the correct dot visibility
+[PASS] mobile/test/growth_chart_readability_test.dart :: lengthHeight: first measurement at 2026-05-03 00:00:00.000 is placed at age 0.9666666666666667 months
+[PASS] mobile/test/growth_chart_marker_test.dart :: headCircumference: 2 measurements use the correct dot visibility
+[PASS] mobile/test/growth_chart_readability_test.dart :: lengthHeight: first measurement at 2026-05-03 00:00:00.000 is placed at age 0.4666666666666667 months
+[PASS] mobile/test/growth_chart_marker_test.dart :: headCircumference: 12 measurements use the correct dot visibility
+[PASS] mobile/test/growth_chart_readability_test.dart :: lengthHeight: first measurement at 2026-02-28 00:00:00.000 is placed at age 1.0 months
+[PASS] mobile/test/growth_chart_marker_test.dart :: headCircumference: 1000 measurements use the correct dot visibility
+[PASS] mobile/test/growth_chart_readability_test.dart :: lengthHeight: first measurement at 2025-02-28 00:00:00.000 is placed at age 12.0 months
+[PASS] mobile/test/growth_chart_readability_test.dart :: lengthHeight: all 1000 valid measurements reach the painter
+[PASS] mobile/test/growth_child_identity_test.dart :: changing selected child invalidates the old repository
+[PASS] mobile/test/growth_child_identity_test.dart :: changing owner cannot resolve another account local profile
+[PASS] mobile/test/growth_child_identity_test.dart :: UUID server profiles retain their identity
+[PASS] mobile/test/growth_child_identity_test.dart :: switching tabs reuses cached measurements and assessments without refetching
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 0 calendar only allows birth through today
+[PASS] mobile/test/growth_chart_readability_test.dart :: lengthHeight: larger chart and selected value respond to touch
+[PASS] mobile/test/growth_chart_readability_test.dart :: headCircumference: first measurement at 2026-05-03 00:00:00.000 is placed at age 12.0 months
+[PASS] mobile/test/growth_chart_readability_test.dart :: headCircumference: first measurement at 2026-05-03 00:00:00.000 is placed at age 1.0 months
+[PASS] mobile/test/growth_chart_readability_test.dart :: headCircumference: first measurement at 2026-05-03 00:00:00.000 is placed at age 0.9666666666666667 months
+[PASS] mobile/test/growth_chart_readability_test.dart :: headCircumference: first measurement at 2026-05-03 00:00:00.000 is placed at age 0.4666666666666667 months
+[PASS] mobile/test/growth_chart_readability_test.dart :: headCircumference: first measurement at 2026-02-28 00:00:00.000 is placed at age 1.0 months
+[PASS] mobile/test/growth_chart_readability_test.dart :: headCircumference: first measurement at 2025-02-28 00:00:00.000 is placed at age 12.0 months
+[PASS] mobile/test/growth_chart_readability_test.dart :: headCircumference: all 1000 valid measurements reach the painter
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 0 rejects invalid initial date 2025-01-14 00:00:00.000 before writing
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 0 rejects invalid initial date 2026-12-10 00:00:00.000 before writing
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 0 accepts boundary date 2025-01-15 00:00:00.000
+[PASS] mobile/test/growth_chart_readability_test.dart :: headCircumference: larger chart and selected value respond to touch
+[PASS] mobile/test/growth_chart_readability_test.dart :: selected measurement fits narrow screen with large text
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 0 accepts boundary date 2026-12-09 00:00:00.000
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 0 blocks calendar and save when birth is unavailable
+[SKIP] mobile/test/growth_live_test.dart :: live mobile HTTP session, child, growth update and deletion
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 0 delete is text only and cancel keeps the record
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 1 calendar only allows birth through today
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 1 rejects invalid initial date 2025-01-14 00:00:00.000 before writing
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 1 rejects invalid initial date 2026-12-10 00:00:00.000 before writing
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 1 accepts boundary date 2025-01-15 00:00:00.000
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 1 accepts boundary date 2026-12-09 00:00:00.000
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 1 blocks calendar and save when birth is unavailable
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 1 delete is text only and cancel keeps the record
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 2 calendar only allows birth through today
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 2 rejects invalid initial date 2025-01-14 00:00:00.000 before writing
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 2 rejects invalid initial date 2026-12-10 00:00:00.000 before writing
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 2 accepts boundary date 2025-01-15 00:00:00.000
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 2 accepts boundary date 2026-12-09 00:00:00.000
+[PASS] mobile/test/growth_measurement_guides_test.dart :: all 5 canonical guides match measurement_guides.vi.json and have no URLs in UI fields
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 2 blocks calendar and save when birth is unavailable
+[PASS] mobile/test/growth_measurement_guides_test.dart :: weight guide defaults by age, switches infant/standing, and preserves typed value on dismiss
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 2 delete is text only and cancel keeps the record
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 3 calendar only allows birth through today
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 3 rejects invalid initial date 2025-01-14 00:00:00.000 before writing
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 3 rejects invalid initial date 2026-12-10 00:00:00.000 before writing
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 3 accepts boundary date 2025-01-15 00:00:00.000
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 3 accepts boundary date 2026-12-09 00:00:00.000
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 3 blocks calendar and save when birth is unavailable
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 4 calendar only allows birth through today
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 4 rejects invalid initial date 2025-01-14 00:00:00.000 before writing
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 4 rejects invalid initial date 2026-12-10 00:00:00.000 before writing
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 4 accepts boundary date 2025-01-15 00:00:00.000
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 4 accepts boundary date 2026-12-09 00:00:00.000
+[PASS] mobile/test/growth_editor_date_test.dart :: editor 4 blocks calendar and save when birth is unavailable
+[PASS] mobile/test/growth_metric_layout_test.dart :: separate summaries open the matching assessment
+[PASS] mobile/test/growth_measurement_guides_test.dart :: length/height guide selects lying under 24m and standing from 24m, and allows switching posture without altering typed value
+[PASS] mobile/test/growth_measurement_guides_test.dart :: head circumference guide displays 4 steps and fits narrow 360x800 screen with large text
+[PASS] mobile/test/growth_chart_zoom_test.dart :: weight: vertical scale includes the first and all later values
+[PASS] mobile/test/growth_chart_zoom_test.dart :: weight: zoom filters a 1000-row snapshot and reset restores every row
+[PASS] mobile/test/growth_measurement_guides_test.dart :: guide illustrations have enlarged, method-tailored heights (> 190) and head guide does not overflow with 2.0x text
+[PASS] mobile/test/growth_metric_layout_test.dart :: weight: chart and history show the same metric
+[PASS] mobile/test/growth_metric_layout_test.dart :: lengthHeight: chart and history show the same metric
+[PASS] mobile/test/growth_store_test.dart :: server profiles replace local selection without uploading demo measurements
+[PASS] mobile/test/growth_store_test.dart :: failed remote save never appends to local records
+[PASS] mobile/test/growth_simple_overview_test.dart :: overview opens metric chart and history tabs
+[PASS] mobile/test/growth_metric_layout_test.dart :: headCircumference: chart and history show the same metric
+[PASS] mobile/test/growth_metric_layout_test.dart :: empty detail keeps both tabs available
+[PASS] mobile/test/growth_metric_layout_test.dart :: read only history cannot open editor
+[PASS] mobile/test/growth_metric_layout_test.dart :: detail fits narrow screen with large text
+[PASS] mobile/test/growth_summary_test.dart :: overview displays both server summaries and opens detail
+[PASS] mobile/test/growth_summary_test.dart :: missing data explains what is needed without a diagnosis
+[PASS] mobile/test/growth_chart_zoom_test.dart :: lengthHeight: vertical scale includes the first and all later values
+[PASS] mobile/test/growth_chart_zoom_test.dart :: lengthHeight: zoom filters a 1000-row snapshot and reset restores every row
+[PASS] mobile/test/growth_summary_test.dart :: assessment failure does not hide measurements or other summary
+[PASS] mobile/test/growth_summary_test.dart :: pending summary leaves measurements and other summary readable
+[PASS] mobile/test/growth_tracking_flow_test.dart :: overview reflows with large text and reports load failures
+[PASS] mobile/test/growth_tracking_flow_test.dart :: new editor starts empty with today and saves one metric
+[PASS] mobile/test/home_actions_test.dart :: reduced motion disables hero fades and background zoom
+[PASS] mobile/test/home_assessment_reminder_test.dart :: reminder collapses for not_due
+[PASS] mobile/test/growth_tracking_flow_test.dart :: height requires actual measurement position
+[PASS] mobile/test/home_assessment_reminder_test.dart :: reminder collapses for completed
+[PASS] mobile/test/growth_tracking_flow_test.dart :: save failure preserves the typed value
+[PASS] mobile/test/home_assessment_reminder_test.dart :: reminder collapses for unavailable
+[PASS] mobile/test/home_assessment_reminder_test.dart :: reminder collapses for offline
+[PASS] mobile/test/home_assessment_reminder_test.dart :: due reminder supports draft=false and refreshes after navigation
+[PASS] mobile/test/growth_tracking_flow_test.dart :: history delete requires confirmation and leaves height intact
+[PASS] mobile/test/home_assessment_reminder_test.dart :: due reminder supports draft=true and refreshes after navigation
+[PASS] mobile/test/home_actions_test.dart :: timeline reveals current milestone after switching child
+[PASS] mobile/test/growth_tracking_flow_test.dart :: read only history has no edit or delete controls
+[PASS] mobile/test/growth_tracking_flow_test.dart :: assessment shows both source dates and hides technical details initially
+[PASS] mobile/test/home_actions_test.dart :: home plus preserves metric choice and opens measurement editor
+[PASS] mobile/test/home_background_repository_test.dart :: fresh profile uses default without writing preferences
+[PASS] mobile/test/home_background_repository_test.dart :: default metadata survives repository recreation
+[PASS] mobile/test/home_background_repository_test.dart :: gallery metadata survives repository recreation
+[PASS] mobile/test/home_background_repository_test.dart :: photobooth metadata survives repository recreation
+[PASS] mobile/test/home_background_repository_test.dart :: account and child scopes cannot share a custom background
+[PASS] mobile/test/home_background_repository_test.dart :: invalid writes do not replace a previously confirmed background
+[PASS] mobile/test/home_background_repository_test.dart :: corrupt metadata and mismatched child are reported without being overwritten
+[PASS] mobile/test/home_background_repository_test.dart :: export dimensions and preview share one aspect ratio
+[PASS] mobile/test/home_actions_test.dart :: tracking remains accessible from bottom navigation
+[PASS] mobile/test/growth_chart_zoom_test.dart :: headCircumference: vertical scale includes the first and all later values
+[PASS] mobile/test/growth_chart_zoom_test.dart :: headCircumference: zoom filters a 1000-row snapshot and reset restores every row
+[PASS] mobile/test/home_background_flow_test.dart :: default selection requires confirmation, cancel and Apply commit once
+[PASS] mobile/test/home_actions_test.dart :: care shortcut opens MilkCalculatorScreen
+[PASS] mobile/test/home_background_test.dart :: default follows caregiver role across child and gender changes
+[PASS] mobile/test/home_actions_test.dart :: care shortcut opens VaccinationScreen
+[PASS] mobile/test/home_actions_test.dart :: care shortcut opens TeethingScreen
+[PASS] mobile/test/home_actions_test.dart :: care shortcut opens ActivitiesScreen
+[PASS] mobile/test/home_actions_test.dart :: care shortcut opens JournalScreen
+[PASS] mobile/test/home_background_flow_test.dart :: opening indicator stays visible during selection and decoding without applying a background
+[PASS] mobile/test/home_background_test.dart :: custom config survives gender/role edits and switching away and back
+[PASS] mobile/test/home_background_flow_test.dart :: profile change during decoding closes progress and removes the pending image
+[PASS] mobile/test/home_background_test.dart :: cancel keeps the previous config, confirmed result persists after remount
+[PASS] mobile/test/home_layout_test.dart :: Home 320.0 at text scale 1.0
+[PASS] mobile/test/home_background_flow_test.dart :: crop applies directly, stays open while saving, and commits cropped JPEG once
+[PASS] mobile/test/home_background_test.dart :: default chooser opens the source sheet and has a 48dp accessible target
+[PASS] mobile/test/home_background_test.dart :: stale loads and pending chooser cannot cross account/profile boundaries
+[PASS] mobile/test/home_background_test.dart :: corrupt preferences show default and a readable status
+[PASS] mobile/test/home_background_test.dart :: missing local image retains the frame and handles errors
+[PASS] mobile/test/home_background_test.dart :: corrupt local image retains the frame and handles errors
+[PASS] mobile/test/home_background_test.dart :: valid local image retains the frame and handles errors
+[PASS] mobile/test/home_background_test.dart :: persisted default variants cannot override the current caregiver role
+[PASS] mobile/test/home_background_flow_test.dart :: small image error is visible above the source list and can retry
+[PASS] mobile/test/journal_sync_test.dart :: first sync uploads entries written before the backend existed
+[PASS] mobile/test/home_layout_test.dart :: Home 320.0 at text scale 1.3
+[PASS] mobile/test/journal_sync_test.dart :: saves offline and sends the entry when back online
+[PASS] mobile/test/journal_sync_test.dart :: online save reaches the backend without a manual sync
+[PASS] mobile/test/journal_sync_test.dart :: photos taken offline are uploaded later and kept on the device
+[PASS] mobile/test/journal_sync_test.dart :: removing a photo or deleting the entry frees local copies
+[PASS] mobile/test/journal_sync_test.dart :: old base64 photos become files and are uploaded
+[PASS] mobile/test/journal_sync_test.dart :: files from another device use a fresh download link
+[PASS] mobile/test/journal_sync_test.dart :: a file the backend refuses is not sent again
+[PASS] mobile/test/home_background_flow_test.dart :: picker denial/cancel and crop cancellation keep the background
+[PASS] mobile/test/journal_sync_test.dart :: deletes made offline are sent later and not brought back
+[PASS] mobile/test/journal_sync_test.dart :: entries from another device are fetched; deleted ones are dropped
+[PASS] mobile/test/home_layout_test.dart :: Home 320.0 at text scale 2.0
+[PASS] mobile/test/journal_test.dart :: journal persists, migrates legacy and stays isolated
+[PASS] mobile/test/journal_test.dart :: create, view and edit with large text on narrow screen
+[PASS] mobile/test/home_background_flow_test.dart :: failed Apply remains in crop, preserves edits and retries successfully
+[PASS] mobile/test/home_layout_test.dart :: Home 360.0 at text scale 1.0
+[PASS] mobile/test/home_layout_test.dart :: Home 360.0 at text scale 1.3
+[PASS] mobile/test/home_layout_test.dart :: Home 360.0 at text scale 2.0
+[PASS] mobile/test/home_background_flow_test.dart :: profile switch cancels crop and closes only owned routes
+[PASS] mobile/test/home_background_flow_test.dart :: default Apply failure is visible in confirmation and can cancel
+[PASS] mobile/test/home_layout_test.dart :: Home 393.0 at text scale 1.0
+[PASS] mobile/test/home_background_flow_test.dart :: Photobooth entry and injected collage use the shared crop
+[PASS] mobile/test/home_layout_test.dart :: Home 393.0 at text scale 1.3
+[PASS] mobile/test/keyboard_inset_layout_test.dart :: keyboard close and oversized/invalid viewport never create negative insets
+[PASS] mobile/test/home_layout_test.dart :: Home 393.0 at text scale 2.0
+[PASS] mobile/test/keyboard_inset_layout_test.dart :: scaffold action stays above keyboard and returns after dismiss
+[PASS] mobile/test/home_layout_test.dart :: Home 402.0 at text scale 1.0
+[PASS] mobile/test/home_layout_test.dart :: Home 402.0 at text scale 1.3
+[PASS] mobile/test/home_background_flow_test.dart :: default Photobooth editor callback cancels safely then applies through shared crop
+[PASS] mobile/test/home_layout_test.dart :: Home 402.0 at text scale 2.0
+[PASS] mobile/test/login_regression_test.dart :: restore preserves saved session on temporary server response 500 Internal Server Error
+[PASS] mobile/test/login_regression_test.dart :: restore preserves saved session on temporary server response 503 {"error":{"code":"DATABASE_UNAVAILABLE"}}
+[PASS] mobile/test/login_regression_test.dart :: restore preserves saved session on temporary server response 200 not JSON
+[PASS] mobile/test/login_regression_test.dart :: malformed success response has a distinct protocol error
+[PASS] mobile/test/login_regression_test.dart :: rejected password login: INVALID_CREDENTIALS leaves no session
+[PASS] mobile/test/login_regression_test.dart :: rejected password login: ACCOUNT_LOCKED leaves no session
+[PASS] mobile/test/login_regression_test.dart :: rejected password login: LOGIN_TEMPORARILY_LOCKED leaves no session
+[PASS] mobile/test/login_regression_test.dart :: rejected password login: RATE_LIMITED leaves no session
+[PASS] mobile/test/login_regression_test.dart :: rejected password login: ACCOUNT_UNAVAILABLE leaves no session
+[PASS] mobile/test/login_regression_test.dart :: rejected password login: AUTH_NOT_CONFIGURED leaves no session
+[PASS] mobile/test/login_regression_test.dart :: password login transport ClientException is retryable
+[PASS] mobile/test/login_regression_test.dart :: password login transport TimeoutException is retryable
+[PASS] mobile/test/login_regression_test.dart :: remembered login restores session after app restart
+[PASS] mobile/test/login_regression_test.dart :: offline restore preserves remembered refresh token for retry
+[PASS] mobile/test/login_regression_test.dart :: HTTP 500 HTML is a server error rather than a network failure
+[PASS] mobile/test/login_regression_test.dart :: Google SDK error SOCIAL_CANCELLED sends no backend request
+[PASS] mobile/test/login_regression_test.dart :: Google SDK error SOCIAL_SIGN_IN_FAILED sends no backend request
+[PASS] mobile/test/login_regression_test.dart :: Google SDK error SOCIAL_AUTH_NOT_CONFIGURED sends no backend request
+[PASS] mobile/test/login_regression_test.dart :: Google SDK error GOOGLE_CLIENT_ID_MISSING sends no backend request
+[PASS] mobile/test/login_regression_test.dart :: Google SDK error GOOGLE_OAUTH_CONFIGURATION_ERROR sends no backend request
+[PASS] mobile/test/login_regression_test.dart :: Google SDK error SOCIAL_TOKEN_INVALID sends no backend request
+[PASS] mobile/test/login_regression_test.dart :: Google SDK error SOCIAL_PLATFORM_UNSUPPORTED sends no backend request
+[PASS] mobile/test/login_regression_test.dart :: Google backend rejection SOCIAL_ACCOUNT_CONFLICT never saves tokens
+[PASS] mobile/test/login_regression_test.dart :: Google backend rejection SOCIAL_PROVIDER_UNAVAILABLE never saves tokens
+[PASS] mobile/test/login_regression_test.dart :: Google backend rejection SOCIAL_TOKEN_INVALID never saves tokens
+[PASS] mobile/test/login_regression_test.dart :: Google backend rejection SOCIAL_EMAIL_NOT_VERIFIED never saves tokens
+[PASS] mobile/test/login_regression_test.dart :: Google backend rejection ACCOUNT_UNAVAILABLE never saves tokens
+[PASS] mobile/test/login_regression_test.dart :: invalid account wrong@email is rejected before API call
+[PASS] mobile/test/home_layout_test.dart :: Home 430.0 at text scale 1.0
+[PASS] mobile/test/milk_calculator_screen_test.dart :: Home opens calculator for selected child
+[PASS] mobile/test/home_layout_test.dart :: Home 430.0 at text scale 1.3
+[PASS] mobile/test/login_regression_test.dart :: invalid account abc123 is rejected before API call
+[PASS] mobile/test/home_layout_test.dart :: Home 430.0 at text scale 2.0
+[PASS] mobile/test/login_regression_test.dart :: login shows INVALID_CREDENTIALS and allows retry without navigating
+[PASS] mobile/test/home_background_flow_test.dart :: framed Photobooth opens crop in one click and applies without rebuilding its artwork
+[PASS] mobile/test/milk_calculator_screen_test.dart :: calculates using explicit conditions and invalidates edited result
+[PASS] mobile/test/home_layout_test.dart :: Home 360 with due assessment banner
+[PASS] mobile/test/login_regression_test.dart :: login shows ACCOUNT_LOCKED and allows retry without navigating
+[PASS] mobile/test/login_regression_test.dart :: login shows NETWORK_ERROR and allows retry without navigating
+[PASS] mobile/test/home_layout_test.dart :: android SafeArea 320.0 text 1.3
+[PASS] mobile/test/login_regression_test.dart :: invalid empty form does not call API
+[PASS] mobile/test/login_regression_test.dart :: double submit sends one request and successful login navigates once
+[PASS] mobile/test/home_layout_test.dart :: android SafeArea 360.0 text 1.3
+[PASS] mobile/test/home_layout_test.dart :: android SafeArea 393.0 text 1.3
+[PASS] mobile/test/home_layout_test.dart :: android SafeArea 430.0 text 1.3
+[PASS] mobile/test/home_layout_test.dart :: iOS SafeArea 320.0 text 1.3
+[PASS] mobile/test/home_layout_test.dart :: iOS SafeArea 360.0 text 1.3
+[PASS] mobile/test/milk_calculator_test.dart :: daily volume is unchanged by dividing into different feed counts
+[PASS] mobile/test/milk_calculator_test.dart :: eligibility handles first week, calendar months and risk factors
+[PASS] mobile/test/home_layout_test.dart :: iOS SafeArea 393.0 text 1.3
+[PASS] mobile/test/home_layout_test.dart :: iOS SafeArea 430.0 text 1.3
+[PASS] mobile/test/native_startup_screen_test.dart :: native cover waits for initialization and the destination frame
+[PASS] mobile/test/native_startup_screen_test.dart :: initialization error reveals a usable retry page
+[PASS] mobile/test/notifications_test.dart :: read state persists, respects settings and isolates accounts
+[PASS] mobile/test/native_startup_screen_test.dart :: disposing while initializing never releases another screen
+[PASS] mobile/test/notifications_test.dart :: mark all read and filter at narrow width with large text
+[PASS] mobile/test/home_background_flow_test.dart :: no child shows a request instead of assigning a background
+[PASS] mobile/test/notification_inbox_test.dart :: read all includes unloaded pages and remote read state
+[PASS] mobile/test/notification_inbox_test.dart :: account switch hides cached notices and discards in-flight result
+[PASS] mobile/test/notification_inbox_test.dart :: failed mark-read does not optimistically discard unread state
+[PASS] mobile/test/home_background_flow_test.dart :: Home default confirmation commits once without a preview route
+[PASS] mobile/test/otp_status_test.dart :: cooldown and exact expiry boundaries come from server deadlines
+[PASS] mobile/test/otp_status_test.dart :: cooldown shows one countdown without an expiry countdown
+[PASS] mobile/test/notifications_test.dart :: assessment stays visible within thirty days and stops after expiry or completion
+[PASS] mobile/test/notifications_test.dart :: NotificationSettingsScreen and GrowthReminderSettingsScreen load children without empty error
+[PASS] mobile/test/home_background_flow_test.dart :: portrait Photobooth artwork fits Home without losing its edges
+[PASS] mobile/test/password_recovery_test.dart :: recovery opens password popup only after OTP verification
+[PASS] mobile/test/otp_status_test.dart :: resend becomes available before code expiry
+[PASS] mobile/test/otp_status_test.dart :: expired code offers a new code and no remaining-time counter
+[PASS] mobile/test/home_background_flow_test.dart :: crop/source error android 320.0 text 1.3
+[PASS] mobile/test/home_background_flow_test.dart :: crop/source error android 360.0 text 1.3
+[PASS] mobile/test/home_background_flow_test.dart :: crop/source error android 393.0 text 1.3
+[PASS] mobile/test/home_background_flow_test.dart :: crop/source error android 430.0 text 1.3
+[PASS] mobile/test/home_background_flow_test.dart :: crop/source error iOS 320.0 text 1.3
+[PASS] mobile/test/photobooth_controller_test.dart :: 15s: one countdown, timed pool independent of layout, no double jobs
+[PASS] mobile/test/home_background_flow_test.dart :: crop/source error iOS 360.0 text 1.3
+[PASS] mobile/test/photobooth_controller_test.dart :: 30s: one countdown, timed pool independent of layout, no double jobs
+[PASS] mobile/test/home_background_flow_test.dart :: crop/source error iOS 393.0 text 1.3
+[PASS] mobile/test/photobooth_controller_test.dart :: 60s: one countdown, timed pool independent of layout, no double jobs
+[PASS] mobile/test/photobooth_controller_test.dart :: stop during initial countdown takes no photo and keeps camera ready
+[PASS] mobile/test/photobooth_controller_test.dart :: graceful stop during native capture retains in-flight shot
+[PASS] mobile/test/photobooth_controller_test.dart :: graceful stop during save retains in-flight shot
+[PASS] mobile/test/photobooth_controller_test.dart :: deadline during slow capture waits for only that photo
+[PASS] mobile/test/photobooth_controller_test.dart :: stop between shots cancels future shutters
+[PASS] mobile/test/photobooth_controller_test.dart :: add more preserves pool, identity, layout and chosen order
+[PASS] mobile/test/photobooth_controller_test.dart :: slots swap without duplicates; layout changes never delete originals
+[PASS] mobile/test/photobooth_controller_test.dart :: failed capture in extra round keeps pool and selected photos
+[PASS] mobile/test/photobooth_controller_test.dart :: failed save in extra round keeps pool and selected photos
+[PASS] mobile/test/home_background_flow_test.dart :: crop/source error iOS 430.0 text 1.3
+[PASS] mobile/test/photobooth_controller_test.dart :: permission recovery and lens switch remain available only while ready
+[PASS] mobile/test/photobooth_controller_test.dart :: background cancels countdown; resume never auto shoots
+[PASS] mobile/test/photobooth_controller_test.dart :: pause preserves remaining time and existing pool on explicit resume
+[PASS] mobile/test/photobooth_controller_test.dart :: late native result is discarded after lifecycle interruption
+[PASS] mobile/test/photobooth_controller_test.dart :: shutdown waits for a late save and removes only its pending file
+[PASS] mobile/test/photobooth_controller_test.dart :: handoff requires full selection and preserves all originals plus slot order
+[PASS] mobile/test/photobooth_controller_test.dart :: handoff failure can retry without losing pool or selection
+[PASS] mobile/test/photobooth_controller_test.dart :: shutdown waits for manifest before cleaning session
+[PASS] mobile/test/home_background_flow_test.dart :: denied gallery offers Settings and retries without changing Home
+[PASS] mobile/test/photobooth_editor_model_test.dart :: frame dimensions use colons without changing asset formats
+[PASS] mobile/test/photobooth_editor_model_test.dart :: catalog has all measured frames and only transparent PNG stickers
+[PASS] mobile/test/photobooth_editor_model_test.dart :: Belonkhon contains six landscape frames and 45 distinct stickers
+[PASS] mobile/test/photobooth_editor_model_test.dart :: undo restores each edit, including deleted captions and stickers
+[PASS] mobile/test/photobooth_editor_model_test.dart :: continuous and nested edits undo once; unchanged actions add no history
+[PASS] mobile/test/photobooth_editor_model_test.dart :: undo history is bounded and clears when selected originals change
+[PASS] mobile/test/photobooth_editor_model_test.dart :: undo restores independent Home and strip drafts and highlighted photo order
+[PASS] mobile/test/photobooth_editor_model_test.dart :: cover/pan/zoom always stays inside source and preserves slot aspect
+[PASS] mobile/test/photobooth_editor_model_test.dart :: sticker count, rotation/hit testing, z order and frame changes retain edits
+[PASS] mobile/test/photobooth_editor_model_test.dart :: Home has an independent landscape draft; strip restores unchanged
+[PASS] mobile/test/photobooth_editor_model_test.dart :: returning from pool retains decorations and resets only changed photo crops
+[PASS] mobile/test/photobooth_editor_model_test.dart :: Home can reorder two highlights without changing the strip session
+[PASS] mobile/test/photobooth_editor_model_test.dart :: print sheets repeat source photos and never require extra originals
+[PASS] mobile/test/photobooth_editor_model_test.dart :: 1 photos support a matching frame and independent Home canvas
+[PASS] mobile/test/photobooth_editor_model_test.dart :: 3 photos support a matching frame and independent Home canvas
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 320.0: editor 1 photos, tabs, finish and return
+[PASS] mobile/test/photobooth_files_test.dart :: captured JPEG is oriented once, owned, and readable after cache removal
+[PASS] mobile/test/photobooth_gallery_test.dart :: only explicit save sends one image to native gallery
+[PASS] mobile/test/photobooth_gallery_test.dart :: permission denied offers Settings without disclosing native details
+[PASS] mobile/test/photobooth_gallery_test.dart :: false never reports success
+[PASS] mobile/test/photobooth_gallery_test.dart :: native never reports success
+[PASS] mobile/test/photobooth_gallery_test.dart :: missing never reports success
+[PASS] mobile/test/photobooth_files_test.dart :: cleanup cannot remove another child or the original camera source
+[PASS] mobile/test/photobooth_files_test.dart :: editor manifest preserves mode and order without moving originals
+[PASS] mobile/test/photobooth_renderer_test.dart :: classic 600: actual alpha geometry, correctly repeated photos and no bleed
+[PASS] mobile/test/photobooth_renderer_test.dart :: classic 1200: actual alpha geometry, correctly repeated photos and no bleed
+[PASS] mobile/test/photobooth_screen_test.dart :: android 320.0 one: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_files_test.dart :: invalid session ID cannot escape the managed folder
+[PASS] mobile/test/photobooth_renderer_test.dart :: film 600: actual alpha geometry, correctly repeated photos and no bleed
+[PASS] mobile/test/photobooth_renderer_test.dart :: film 1200: actual alpha geometry, correctly repeated photos and no bleed
+[PASS] mobile/test/photobooth_renderer_test.dart :: birthday 600: actual alpha geometry, correctly repeated photos and no bleed
+[PASS] mobile/test/photobooth_renderer_test.dart :: birthday 1200: actual alpha geometry, correctly repeated photos and no bleed
+[PASS] mobile/test/photobooth_renderer_test.dart :: christmas 600: actual alpha geometry, correctly repeated photos and no bleed
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 320.0: editor 2 photos, tabs, finish and return
+[PASS] mobile/test/photobooth_renderer_test.dart :: christmas 1200: actual alpha geometry, correctly repeated photos and no bleed
+[PASS] mobile/test/photobooth_renderer_test.dart :: halloween 600: actual alpha geometry, correctly repeated photos and no bleed
+[PASS] mobile/test/photobooth_renderer_test.dart :: halloween 1200: actual alpha geometry, correctly repeated photos and no bleed
+[PASS] mobile/test/photobooth_settings_test.dart :: Settings recovery opens app settings without requesting permissions
+[PASS] mobile/test/photobooth_settings_test.dart :: Settings recovery explains manual steps when OS returns false
+[PASS] mobile/test/photobooth_settings_test.dart :: Settings platform failure does not expose native error details
+[PASS] mobile/test/photobooth_renderer_test.dart :: separate preview layers compose to the same pixels as the export painter
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 320.0: editor 3 photos, tabs, finish and return
+[PASS] mobile/test/photobooth_text_test.dart :: long Vietnamese captions fit the canvas after movement, resize and rotation
+[PASS] mobile/test/photobooth_text_test.dart :: text edits participate in dirty state and share unchanged image/sticker state
+[PASS] mobile/test/photobooth_text_test.dart :: layout cache reuses paragraphs while dragging and invalidates styling and canvas changes
+[PASS] mobile/test/photobooth_text_test.dart :: layout cache bounds paragraph memory and evicts the least recently used layout
+[PASS] mobile/test/photobooth_text_test.dart :: Home preserves entered text independently from the memento draft
+[PASS] mobile/test/photobooth_text_test.dart :: raising a caption changes stacking order without changing its style or other layers
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 320.0: editor 4 photos, tabs, finish and return
+[PASS] mobile/test/photobooth_renderer_test.dart :: recently used assets are reused while inactive decoded memory stays bounded
+[PASS] mobile/test/photobooth_renderer_test.dart :: normalized rotated sticker and preview geometry match full export
+[PASS] mobile/test/photobooth_renderer_test.dart :: huge sticker is decoded with a bound and export survives session cleanup
+[PASS] mobile/test/photobooth_screen_test.dart :: android 320.0 two: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/progress_review_test.dart :: shows the time range and latest review; history on its own screen
+[PASS] mobile/test/photobooth_renderer_test.dart :: birthday templates paint the correct originals in every repeated aperture
+[PASS] mobile/test/photobooth_screen_test.dart :: android 320.0 three: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 360.0: editor 1 photos, tabs, finish and return
+[PASS] mobile/test/photobooth_renderer_test.dart :: christmas templates paint the correct originals in every repeated aperture
+[PASS] mobile/test/progress_review_test.dart :: one review over every usable video of all activities
+[PASS] mobile/test/progress_review_test.dart :: the chosen range limits videos and the review
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 360.0: editor 2 photos, tabs, finish and return
+[PASS] mobile/test/photobooth_screen_test.dart :: android 320.0 four: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 360.0: editor 3 photos, tabs, finish and return
+[PASS] mobile/test/progress_review_test.dart :: needs two usable videos in the range
+[PASS] mobile/test/progress_review_test.dart :: empty history and AI errors are shown
+[PASS] mobile/test/progress_review_test.dart :: no analysed video yet
+[PASS] mobile/test/photobooth_screen_test.dart :: android 360.0 one: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 360.0: editor 4 photos, tabs, finish and return
+[PASS] mobile/test/recovery_adapter_test.dart :: google recovery proves linked identity without creating session
+[PASS] mobile/test/recovery_adapter_test.dart :: apple recovery proves linked identity without creating session
+[PASS] mobile/test/photobooth_screen_test.dart :: android 360.0 two: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 393.0: editor 1 photos, tabs, finish and return
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 393.0: editor 2 photos, tabs, finish and return
+[PASS] mobile/test/recovery_screen_test.dart :: recovery validates Vietnamese password
+[PASS] mobile/test/photobooth_screen_test.dart :: android 360.0 three: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_renderer_test.dart :: halloween templates paint the correct originals in every repeated aperture
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 393.0: editor 3 photos, tabs, finish and return
+[PASS] mobile/test/photobooth_screen_test.dart :: android 360.0 four: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 393.0: editor 4 photos, tabs, finish and return
+[PASS] mobile/test/photobooth_renderer_test.dart :: belonkhon templates paint the correct originals in every repeated aperture
+[PASS] mobile/test/photobooth_screen_test.dart :: android 393.0 one: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/recovery_screen_test.dart :: recovery requires independent email
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 430.0: editor 1 photos, tabs, finish and return
+[PASS] mobile/test/registration_steps_test.dart :: OTP states preserve old code on failed resend and clear it only after success
+[PASS] mobile/test/photobooth_screen_test.dart :: android 393.0 two: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 430.0: editor 2 photos, tabs, finish and return
+[PASS] mobile/test/registration_test.dart :: invalid phone never calls registration API
+[PASS] mobile/test/photobooth_screen_test.dart :: android 393.0 three: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 430.0: editor 3 photos, tabs, finish and return
+[PASS] mobile/test/photobooth_screen_test.dart :: android 393.0 four: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/registration_steps_test.dart :: four steps require OTP and explicit profile consent
+[PASS] mobile/test/registration_test.dart :: social registration sends the entered name and selected relationship
+[PASS] mobile/test/registration_test.dart :: phone-first registration validates OTP before profile; invalid=false
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 430.0: editor 4 photos, tabs, finish and return
+[PASS] mobile/test/photobooth_screen_test.dart :: android 430.0 one: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/registration_test.dart :: phone-first registration validates OTP before profile; invalid=true
+[PASS] mobile/test/registration_steps_test.dart :: edit phone returns to step one without verification
+[PASS] mobile/test/registration_steps_test.dart :: production adapter fails safely without legacy register call
+[PASS] mobile/test/registration_test.dart :: OTP resend respects server Retry-After
+[PASS] mobile/test/registration_steps_test.dart :: social profile requires name role and consent; reading is not consent
+[PASS] mobile/test/registration_test.dart :: deployed legal documents can be read and accepted
+[PASS] mobile/test/photobooth_screen_test.dart :: android 430.0 two: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 320.0 text 1.3: completion actions and prominent save status remain usable
+[PASS] mobile/test/registration_steps_test.dart :: login small screen large text, shared mascot size
+[PASS] mobile/test/registration_steps_test.dart :: signup small screen large text, shared mascot size
+[PASS] mobile/test/registration_steps_test.dart :: social small screen large text, shared mascot size
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 393.0 text 1.3: completion actions and prominent save status remain usable
+[PASS] mobile/test/registration_steps_test.dart :: capture signup steps for visual review
+[PASS] mobile/test/photobooth_screen_test.dart :: android 430.0 three: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 320.0 text 1.8: completion actions and prominent save status remain usable
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: export/gallery failures stay visible and edits remain retryable
+[PASS] mobile/test/security_screen_test.dart :: legacy backend shows account details and supported actions
+[PASS] mobile/test/photobooth_screen_test.dart :: android 430.0 four: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/sharing_layout_test.dart :: drag permissions between zones and save
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: Home opens the next step with the finished artwork and preserves its frame
+[PASS] mobile/test/security_screen_test.dart :: legacy password change replaces the revoked session by signing in
+[PASS] mobile/test/security_screen_test.dart :: email change requires current proof then new-channel OTP
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: Home export failure never hands off the old memento and retries safely
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: canvas gestures pan photos and move, pinch and rotate stickers
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 320.0 one: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/sharing_layout_test.dart :: Sharing width 320.0 text scale 1.0
+[PASS] mobile/test/sharing_layout_test.dart :: Sharing width 320.0 text scale 2.0
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: screen Back keeps draft across photo pool; profile removal closes large preview
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 320.0 two: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/security_screen_test.dart :: setup password accepts replacement credentials and preserves confirmation
+[PASS] mobile/test/sharing_layout_test.dart :: Sharing width 430.0 text scale 1.0
+[PASS] mobile/test/sharing_layout_test.dart :: Sharing width 430.0 text scale 2.0
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 320.0 three: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/sharing_notifications_test.dart :: pending invitations become notifications, newest first
+[PASS] mobile/test/sharing_notifications_test.dart :: logout clears invitations of the previous account
+[PASS] mobile/test/sharing_notifications_test.dart :: tapping an invitation notification opens the invitations screen
+[PASS] mobile/test/sharing_permissions_test.dart :: owner refreshes a full sharing roster before blocking invites
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: workspace reserves more space and divider resizes without changing the draft
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 320.0 four: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: new catalog category, name and format appear without changing the UI
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: moving a sticker or photo keeps the library stable and only repaints its own layer
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 360.0 one: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/sharing_permissions_test.dart :: owner has full access; member follows the granted levels
+[PASS] mobile/test/sharing_permissions_test.dart :: view-only diary hides writing actions
+[PASS] mobile/test/sharing_permissions_test.dart :: no diary access shows the locked view
+[PASS] mobile/test/sharing_permissions_test.dart :: invitee accepts and declines invitations
+[PASS] mobile/test/social_registration_flow_test.dart :: Google requires profile and explicit consent; cancel=false
+[PASS] mobile/test/sharing_permissions_test.dart :: member sees own permissions and can leave
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 360.0 two: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/sharing_permissions_test.dart :: invite needs a relationship and sends chosen permissions
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: dirty draft confirmation keeps edits on return and cancel
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 360.0 three: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: four-photo Home layout chooses two highlights without changing the strip
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 360.0 four: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/sharing_permissions_test.dart :: invite blocks sending when every section is hidden
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: new collections and shape filter show compatible frames for one photo
+[PASS] mobile/test/social_registration_flow_test.dart :: Google requires profile and explicit consent; cancel=true
+[PASS] mobile/test/sharing_permissions_test.dart :: invite screen fits 320 px at text scale 1.0
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 320.0: Belonkhon 1-photo frames and nested stickers
+[PASS] mobile/test/social_registration_flow_test.dart :: Apple requires profile and explicit consent; cancel=false
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 393.0 one: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/sharing_permissions_test.dart :: invite screen fits 320 px at text scale 2.0
+[PASS] mobile/test/sharing_permissions_test.dart :: relationship labels cover new and legacy codes
+[PASS] mobile/test/sharing_permissions_test.dart :: child shared from another account on the same phone is listed
+[PASS] mobile/test/sharing_permissions_test.dart :: member saves vaccinations with vaccination edit, not teething
+[PASS] mobile/test/sharing_permissions_test.dart :: view-only sections reject every write in the app
+[PASS] mobile/test/sharing_permissions_test.dart :: reminders skip sections the member cannot view
+[PASS] mobile/test/social_registration_flow_test.dart :: Apple requires profile and explicit consent; cancel=true
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 393.0 two: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 320.0: Belonkhon 2-photo frames and nested stickers
+[PASS] mobile/test/splash_auth_performance_test.dart :: diagnose splash and auth first render costs
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 393.0 three: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/splash_layout_test.dart :: skip page 0 saves completion and calls login once
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 393.0 four: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/splash_layout_test.dart :: skip page 1 saves completion and calls login once
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 320.0: simple text edits on the photo, selects the correct caption and styles its background
+[PASS] mobile/test/splash_layout_test.dart :: splash 320.0 at text scale 1.0
+[PASS] mobile/test/splash_layout_test.dart :: splash 320.0 at text scale 2.0
+[PASS] mobile/test/splash_layout_test.dart :: splash 360.0 at text scale 1.0
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 430.0 one: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/splash_layout_test.dart :: splash 360.0 at text scale 2.0
+[PASS] mobile/test/splash_layout_test.dart :: splash 390.0 at text scale 1.0
+[PASS] mobile/test/splash_layout_test.dart :: splash 390.0 at text scale 2.0
+[PASS] mobile/test/splash_layout_test.dart :: splash 402.0 at text scale 1.0
+[PASS] mobile/test/splash_layout_test.dart :: splash 402.0 at text scale 2.0
+[PASS] mobile/test/splash_layout_test.dart :: splash 430.0 at text scale 1.0
+[PASS] mobile/test/splash_layout_test.dart :: splash 430.0 at text scale 2.0
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 430.0 two: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 430.0 three: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 393.0: Belonkhon 1-photo frames and nested stickers
+[PASS] mobile/test/photobooth_screen_test.dart :: iOS 430.0 four: duration, camera, pool, slots, add more, handoff
+[PASS] mobile/test/photobooth_screen_test.dart :: permission denial shows retry and Settings without leaving camera screen
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 393.0: Belonkhon 2-photo frames and nested stickers
+[PASS] mobile/test/photobooth_screen_test.dart :: Back asks before discarding and keeps the full photo pool
+[PASS] mobile/test/teething_api_test.dart :: a late fetch cannot reset the version returned by a successful save
+[PASS] mobile/test/start_screen_test.dart :: title is visible in its final position before artwork loads
+[PASS] mobile/test/teething_api_test.dart :: an unreviewed existing record cannot be overwritten on first save
+[PASS] mobile/test/teething_api_test.dart :: conflicts are surfaced without retrying or advancing the version
+[PASS] mobile/test/teething_api_test.dart :: teething API maps FDI records and authenticated operations
+[PASS] mobile/test/photobooth_screen_test.dart :: lifecycle stops countdown and requires a new shutter tap
+[PASS] mobile/test/photobooth_screen_test.dart :: profile replacement removes the discard dialog and session
+[PASS] mobile/test/photobooth_screen_test.dart :: start selects 15/30/60 seconds without lens or layout choices
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 393.0: simple text edits on the photo, selects the correct caption and styles its background
+[PASS] mobile/test/photobooth_screen_test.dart :: early stop with one photo offers add more and disables incomplete handoff
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 320.0: text quick toolbar styles, edits, raises and deletes only the selected caption
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 393.0: text quick toolbar styles, edits, raises and deletes only the selected caption
+[PASS] mobile/test/teething_date_picker_test.dart :: day and month wheels wrap without empty ends in a compact frame
+[PASS] mobile/test/start_screen_test.dart :: slow image decoding does not skip the first animation poses
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-01] twenty FDI records stay independent and persist after CRUD
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-02] invalid date and tooth never reach remote or change cache
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-03] Unicode note boundary is 1000 characters and rejects atomically
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-04] view and none permissions deny writes before API calls
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-05] failed remote save preserves the previous record
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-06] failed remote delete preserves the record and note
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-07] offline sync retains readable cache and reports offline state
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-08] revoked access from server clears cache and disables access
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-09] a fetch completing after permission revocation cannot apply
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-10] stale fetch cannot cross accounts sharing the same child ID
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-11] shared child ID writes and deletes only the active owner cache
+[PASS] mobile/test/start_screen_test.dart :: Start renders before initialization and waits for it to finish
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-12] permission revoked during save prevents a local commit
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-13] rapid double save sends only one write
+[PASS] mobile/test/teething_date_picker_test.dart :: numeric wheels handle leap years and lifetime boundaries
+[PASS] mobile/test/start_screen_test.dart :: initialization failure stays on Start and can retry
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 320.0: quick undo restores deletions, grouped gestures and text sliders
+[PASS] mobile/test/teething_date_picker_test.dart :: only recorded teeth have numbers in tracking mode
+[PASS] mobile/test/start_screen_test.dart :: asset failure still advances without an error widget
+[PASS] mobile/test/start_screen_test.dart :: unmount during mascot animation cancels timer and ticker
+[PASS] mobile/test/start_screen_test.dart :: Start safe area and large text at Size(320.0, 568.0)
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: 393.0: quick undo restores deletions, grouped gestures and text sliders
+[PASS] mobile/test/teething_high_risk_test.dart :: [TC-TEETH-14] rapid delete confirmation stays single and cancel preserves data
+[PASS] mobile/test/start_screen_test.dart :: Start safe area and large text at Size(360.0, 800.0)
+[PASS] mobile/test/teething_interaction_test.dart :: selecting a visible month does not move the age strip
+[PASS] mobile/test/start_screen_test.dart :: Start safe area and large text at Size(430.0, 932.0)
+[PASS] mobile/test/start_screen_test.dart :: pose timeline finishes once and disposes safely
+[PASS] mobile/test/start_screen_test.dart :: reduced motion preserves transition
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: quick undo restores a previous frame and its loaded overlay
+[SKIP] mobile/test/teething_knowledge_test.dart :: all care/safety entries match the approved JSON verbatim
+[PASS] mobile/test/teething_knowledge_test.dart :: care and safety change at the child age boundaries
+[PASS] mobile/test/teething_knowledge_test.dart :: ages 36–60 show only the complete toothpaste guide for the shared topic
+[PASS] mobile/test/teething_knowledge_test.dart :: age 2 knowledge entries open on a narrow screen at scale 1.0
+[PASS] mobile/test/teething_reference_test.dart :: large tooth targets select the correct tooth on a narrow screen
+[PASS] mobile/test/teething_interaction_test.dart :: external age update does not interrupt a drag
+[PASS] mobile/test/teething_interaction_test.dart :: reference taps update next frame without rebuilding tracking chart
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: single taps select immediately and motion bursts update once per frame without rebuilding tools
+[PASS] mobile/test/photobooth_editor_screen_test.dart :: overlapping captions select the top caption and cancel leaves its draft unchanged
+[PASS] mobile/test/teething_reference_test.dart :: age strip scrolls through intermediate positions
+[PASS] mobile/test/teething_reference_test.dart :: tooth color interpolates and respects reduced motion
+[PASS] mobile/test/teething_reference_test.dart :: reference schedule matches the supplied 0–60 month table
+[SKIP] mobile/test/teething_reference_test.dart :: all nine generated stages match source JSON and cover each month once
+[PASS] mobile/test/teething_reference_test.dart :: stage S01 shows exactly its count and one note
+[PASS] mobile/test/teething_test.dart :: teething layout at 320.0 with large text
+[PASS] mobile/test/teething_reference_test.dart :: stage S02 shows exactly its count and one note
+[PASS] mobile/test/teething_reference_test.dart :: stage S03 shows exactly its count and one note
+[PASS] mobile/test/vaccination_appointment_test.dart :: parent sets, then clears, an appointment for a scheduled dose
+[PASS] mobile/test/teething_reference_test.dart :: stage S04 shows exactly its count and one note
+[PASS] mobile/test/teething_reference_test.dart :: stage S05 shows exactly its count and one note
+[PASS] mobile/test/teething_reference_test.dart :: stage S06 shows exactly its count and one note
+[PASS] mobile/test/teething_reference_test.dart :: stage S07 shows exactly its count and one note
+[PASS] mobile/test/teething_reference_test.dart :: stage S08 shows exactly its count and one note
+[PASS] mobile/test/teething_reference_test.dart :: stage S09 shows exactly its count and one note
+[PASS] mobile/test/teething_knowledge_test.dart :: age 2 knowledge entries open on a narrow screen at scale 2.0
+[PASS] mobile/test/teething_reference_test.dart :: stage changes preserve all twenty tooth positions and sizes
+[PASS] mobile/test/teething_reference_test.dart :: all primary teeth have unique valid FDI identifiers
+[PASS] mobile/test/teething_reference_test.dart :: stage selection and minimal content at 320.0
+[PASS] mobile/test/teething_reference_test.dart :: stage selection and minimal content at 390.0
+[PASS] mobile/test/teething_test.dart :: teething layout at 768.0 with large text
+[PASS] mobile/test/vaccination_history_test.dart :: vaccine filter finds older doses and resets
+[PASS] mobile/test/teething_reference_test.dart :: stage selection and minimal content at 700.0
+[PASS] mobile/test/teething_knowledge_test.dart :: age 36 knowledge entries open on a narrow screen at scale 1.0
+[PASS] mobile/test/teething_reference_test.dart :: tapping a reference tooth selects its pair eruption month
+[PASS] mobile/test/teething_test.dart :: a delayed sync cannot overwrite a completed save
+[PASS] mobile/test/teething_test.dart :: a delayed sync cannot overwrite a completed delete
+[PASS] mobile/test/teething_test.dart :: large text list opens editor and saves on narrow screen
+[PASS] mobile/test/vaccination_schedule_test.dart :: default plan: TCMR options plus service vaccines
+[PASS] mobile/test/vaccination_schedule_test.dart :: choosing 6 trong 1 replaces the TCMR DTP option
+[PASS] mobile/test/vaccination_schedule_test.dart :: a recorded dose selects its option and is never hidden
+[PASS] mobile/test/vaccination_schedule_test.dart :: parent can stop following a service vaccine
+[PASS] mobile/test/vaccination_schedule_test.dart :: product dose count drops extra doses (Rotarix = 2 liều)
+[PASS] mobile/test/vaccination_schedule_test.dart :: weeks and intervals from the previous dose
+[PASS] mobile/test/vaccination_schedule_test.dart :: yearly flu booster repeats until 6 years old
+[PASS] mobile/test/vaccination_schedule_test.dart :: an appointment replaces the expected date and moves later doses
+[PASS] mobile/test/vaccination_schedule_test.dart :: a given dose keeps its scheduled date, else uses the expected date
+[PASS] mobile/test/vaccination_schedule_test.dart :: custom doses stay in the book
+[PASS] mobile/test/vaccination_schedule_test.dart :: repairs corrupted Vietnamese diacritics from catalog and entries
+[PASS] mobile/test/vaccination_history_test.dart :: year filter combines with vaccine filter and resets
+[PASS] mobile/test/teething_knowledge_test.dart :: age 36 knowledge entries open on a narrow screen at scale 2.0
+[PASS] mobile/test/teething_test.dart :: tooth updates persist, deduplicate and stay within family and child
+[PASS] mobile/test/teething_test.dart :: reference tooth selection preserves the child tab and its age filter
+[PASS] mobile/test/vaccination_sync_test.dart :: saves and removes on the backend before the local cache
+[PASS] mobile/test/vaccination_sync_test.dart :: sync replaces the cache, keeps it when offline
+[PASS] mobile/test/vaccination_sync_test.dart :: a child created on the device is registered and its local doses uploaded on the first sync
+[PASS] mobile/test/vaccination_sync_test.dart :: VaccinationApi registers the profile once, then sends dates as yyyy-mm-dd with the user id
+[PASS] mobile/test/vaccination_history_test.dart :: history filters stay accessible with large text on a small screen
+[PASS] mobile/test/vaccination_sync_test.dart :: profile linking follows the build flag and skips server children
+[PASS] mobile/test/vaccination_sync_test.dart :: VaccinationApi surfaces the backend error message
+[PASS] mobile/test/vaccination_test.dart :: records persist, remain isolated and reject future administration
+[PASS] mobile/test/vaccination_test.dart :: batch validation rejects all records if one date is invalid
+[PASS] mobile/test/vaccination_test.dart :: supplement saves multiple doses with independent dates and statuses
+[PASS] mobile/test/widget_test.dart :: first startup introduction completes into signup
+[PASS] mobile/test/teething_test.dart :: record and remove tooth on a new child
+[PASS] mobile/test/teething_test.dart :: view-only caregiver can read but cannot open the tooth editor
+[PASS] mobile/test/widget_test.dart :: completion persists while introduction remains visible on restart
+[PASS] mobile/test/teething_test.dart :: view-only caregiver cannot bypass the UI to save a tooth
+[PASS] mobile/test/teething_test.dart :: caregiver without teething access cannot see child records
+[PASS] mobile/test/vaccination_test.dart :: supplement shares vaccine info and renumbers doses after removal
+[PASS] mobile/test/widget_test.dart :: profile picker back preserves session (system: false)
+[PASS] mobile/test/vaccination_test.dart :: supplement fills screen and swipe confirms unsaved changes
+[PASS] mobile/test/widget_test.dart :: profile picker back preserves session (system: true)
+[PASS] mobile/test/vaccination_test.dart :: vaccination layout and add form at 320.0
+[PASS] mobile/test/vaccination_test.dart :: vaccination layout and add form at 768.0
+[PASS] mobile/test/widget_test.dart :: login validates and authenticates shared parent fixture
+[PASS] mobile/test/vaccination_test.dart :: visits group and edit only the current child without a picker
+[PASS] mobile/test/widget_test.dart :: profile role selection has no implicit choice
+[PASS] mobile/test/widget_test.dart :: signup verifies OTP and explicitly accepts policies before completion
+[PASS] mobile/test/vaccination_test.dart :: add action remains available while scrolling
+[PASS] mobile/test/vaccination_test.dart :: existing appointment can still be marked given
+[PASS] mobile/test/vaccination_test.dart :: save stays above keyboard in a narrow sheet
+[PASS] mobile/test/widget_test.dart :: signup starts with phone only and rejects an email in that field
+[PASS] mobile/test/vaccination_test.dart :: recording from a milestone updates the scheduled dose without duplicates
+[PASS] mobile/test/vaccination_test.dart :: closing a changed form confirms and can resume or discard
+[PASS] mobile/test/widget_test.dart :: standalone Home has shortcuts but no private measurements
+[PASS] mobile/test/vaccination_test.dart :: vaccine editor uses compact height for a scheduled dose
+[PASS] mobile/test/vaccination_test.dart :: short dose detail sizes to content
+[PASS] mobile/test/vaccination_test.dart :: dose detail supports large text and a fixed action
+[PASS] mobile/test/vaccination_test.dart :: age progress excludes custom doses and future milestones
+[PASS] mobile/test/vaccination_test.dart :: vaccine progress opens all doses and prevention details
+[PASS] mobile/test/vaccination_test.dart :: all age milestones can be selected with large text
+[PASS] mobile/test/vaccination_test.dart :: completed vaccine remains in vaccine progress
+[PASS] mobile/test/vaccination_test.dart :: pending doses appear once and completed doses move to history
