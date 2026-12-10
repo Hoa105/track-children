@@ -2,14 +2,14 @@
 .test-deps/
 .auth-test-pg/
 .auth-test-logs/
-.runtime/auth-high-risk/
-.runtime/auth-app-cutover/
-.runtime/precommit-full/
-.runtime/auth-cleanup/
-.runtime/auth-schema/
+/.runtime/
+
+# Local environment files and tracked templates
 .env
 .env.*
 !.env.example
+!/.env.local.example
+!/.env.live.example
 *.class
 *.log
 *.pyc
@@ -29,9 +29,7 @@ migrate_working_dir/
 *.iws
 .idea/
 
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
+# Ignore machine-specific VS Code files. Tracked launch settings remain in Git.
 .vscode/
 
 # Flutter/Dart/Pub related
@@ -54,11 +52,6 @@ app.*.symbols
 # Obfuscation related
 app.*.map.json
 
-# Android Studio will place build artifacts here
-/android/app/debug
-/android/app/profile
-/android/app/release
-
 # Widget Preview related
 .widget_preview/
 
@@ -74,18 +67,12 @@ node_modules/
 /android/
 /ios/
 
-.auth-test-logs/
-.test-deps/
-backend/.env
 backend/firebase-service-account.json
 mobile/firebase-config.local.json
 mobile/android/app/google-services.json
 mobile/ios/Runner/GoogleService-Info.plist
 backend/.runtime/
 backend/be-lon-khon-firebase-service-account.json
-
-# Biến môi trường cục bộ (mẫu nằm ở .env.example)
-.env
 
 # Ảnh admin tải lên cho hoạt động (dữ liệu, không phải mã nguồn)
 backend/static/activities/uploads/
@@ -100,11 +87,3 @@ __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
-**/.pytest_cache/
-<<<<<<< HEAD
-/.runtime/
-=======
-/backend/.pytest_tmp/
-/.runtime/auth-cleanup/
-/.runtime/auth-schema/
->>>>>>> origin/develop

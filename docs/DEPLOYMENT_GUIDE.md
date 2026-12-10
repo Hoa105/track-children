@@ -1,201 +1,78 @@
-# Hướng Dẫn Triển Khai Hệ Thống Track Children (Live 24/24)
+# Triển khai Track Children trên Windows
 
-> Tài liệu hướng dẫn thiết lập tên miền, hạ tầng mạng, Cloudflare Tunnel và khởi chạy toàn bộ hệ thống cho thành viên trong nhóm.
+Các lệnh hằng ngày nằm trong [README gốc](../README.md#lệnh-nhanh). Hướng dẫn này dành cho lần thiết lập đầu tiên, cập nhật và khôi phục môi trường live.
 
----
+## 1. Chuẩn bị cấu hình
 
-## 1. Kiến Trúc Triển Khai (Deployment Architecture)
-
-Hệ thống hoạt động theo mô hình Hybrid: **Chạy dịch vụ Docker cục bộ** kết hợp **Cloudflare Tunnel** để mở cổng Internet công khai an toàn có chứng chỉ SSL (HTTPS) miễn phí.
-
-```text
-[ Internet / Mobile App / Web Browser ]
-                  │
-                  ▼ (HTTPS / 443)
-       ┌──────────────────────────┐
-       │   Cloudflare Edge DNS    │  trackchildren.tech
-       └──────────┬───────────────┘
-                  │
-                  ▼ (Encrypted Cloudflare Tunnel)
-       ┌──────────────────────────┐
-       │   cloudflared (Service)  │  (Chạy ngầm trên máy chủ/PC)
-       └──────────┬───────────────┘
-                  │ (Localhost Routing)
-      ┌───────────┼───────────┐
-      ▼           ▼           ▼
-   Backend      Admin       MinIO
-  (Port 8000) (Port 5173) (Port 9000)
-      │
-   Postgres (Port 5433)
-   AI-Service (Port 8001)
-```
-
-### Các Endpoint Công Khai (Public URLs)
-
-| Dịch vụ | Tên miền công khai | Cổng nội bộ | Mô tả |
-| :--- | :--- | :--- | :--- |
-| **Backend API** | `https://api.trackchildren.tech` | `http://localhost:8000` | FastAPI Backend & WHO Anthro R Engine |
-| **Admin Web** | `https://admin.trackchildren.tech` | `http://localhost:5173` | Giao diện quản trị React |
-| **MinIO Storage** | `https://media.trackchildren.tech` | `http://localhost:9000` | S3 API tải/lưu ảnh & video nhật ký |
-
----
-
-## 2. Chuẩn Bị Môi Trường (Prerequisites)
-
-Các thành viên cần cài đặt trước:
-1. **Git**
-2. **Docker Desktop** (bật WSL2 trên Windows)
-3. **Flutter SDK** (nếu tham gia build ứng dụng Mobile)
-4. Công cụ **`cloudflared`** của Cloudflare
-
----
-
-## 3. Các Bước Cài Đặt và Khởi Chạy
-
-### Bước 1: Khởi động hệ thống Docker
-
-1. Clone mã nguồn về máy:
-   ```bash
-   git clone <repo-url>
-   cd track-children
-   ```
-
-2. Kiểm tra file cấu hình `.env` tại thư mục gốc:
-   Đảm bảo các biến sau đã được cấu hình:
-   ```env
-   CORS_ORIGINS='["http://localhost:5173","http://localhost:5174","http://127.0.0.1:5174","https://admin.trackchildren.tech"]'
-   MINIO_PUBLIC_URL=https://media.trackchildren.tech
-   APP_ENV=local
-   AUTH_V2_ENABLED=true
-   DEV_AUTH=true
-   AUTH_OTP_PREVIEW=true
-   GEMINI_API_KEY=<khoa-gemini-cua-ban>
-   AI_SERVICE_TOKEN=secret_token_for_belonkhon
-   LLM_PROVIDER=gemini
-   ```
-
-3. Khởi động tất cả các container:
-   ```powershell
-   docker compose up -d
-   ```
-
-4. Chạy migration cơ sở dữ liệu:
-   ```powershell
-   python scripts/migrate_system.py --target all
-   ```
-
----
-
-### Bước 2: Cài Đặt Cloudflare Tunnel (`cloudflared`)
-
-1. Tải công cụ `cloudflared`:
-   * Tải file [cloudflared-windows-amd64.exe](https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe).
-   * Đổi tên thành `cloudflared.exe` và lưu vào thư mục `D:\cloudflared` (hoặc thư mục tuỳ chọn).
-
-2. Mở PowerShell tại thư mục chứa `cloudflared.exe` và đăng nhập:
-   ```powershell
-   .\cloudflared.exe tunnel login
-   ```
-   * Trình duyệt sẽ tự động mở trang Cloudflare. Đăng nhập và chọn tên miền `trackchildren.tech` để ủy quyền.
-
-3. Tạo file cấu hình `config.yml`:
-   Tạo file `config.yml` đặt tại thư mục chứa `cloudflared.exe` hoặc tại `C:\Users\<Tên-User>\.cloudflared\config.yml` với nội dung:
-
-   ```yaml
-   tunnel: trackchildren-tunnel
-   credentials-file: C:\Users\<Tên-User>\.cloudflared\<TUNNEL_ID>.json
-
-   ingress:
-     - hostname: api.trackchildren.tech
-       service: http://localhost:8000
-     - hostname: admin.trackchildren.tech
-       service: http://localhost:5173
-     - hostname: media.trackchildren.tech
-       service: http://localhost:9000
-     - service: http_status:404
-   ```
-
-4. Gắn các DNS route (chỉ cần chạy một lần đầu):
-   ```powershell
-   .\cloudflared.exe tunnel route dns trackchildren-tunnel api.trackchildren.tech
-   .\cloudflared.exe tunnel route dns trackchildren-tunnel admin.trackchildren.tech
-   .\cloudflared.exe tunnel route dns trackchildren-tunnel media.trackchildren.tech
-   ```
-
----
-
-### Bước 3: Chạy Cloudflare Tunnel Ngầm 24/24
-
-Để không phải mở cửa sổ PowerShell liên tục:
-1. Mở PowerShell với quyền **Run as Administrator**.
-2. Chạy 2 lệnh sau để cài đặt và kích hoạt dịch vụ chạy ngầm của Windows:
-   ```powershell
-   cd D:\cloudflared
-   .\cloudflared.exe service install
-   Start-Service cloudflared
-   ```
-*(Từ lúc này, máy tính khởi động lại thì đường hầm cũng sẽ tự động bật theo).*
-
----
-
-### Bước 4: Thiết Lập Máy Tính Để Chạy 24/24 (Không Sleep khi gập nắp)
-
-Nếu chạy trên Laptop:
-1. Nhấn `Windows`, mở **Control Panel** $\rightarrow$ **Power Options**.
-2. Chọn **"Choose what closing the lid does"**.
-3. Tại dòng **When I close the lid**:
-   * Cột **Plugged in** (Khi cắm sạc): Chọn **Do nothing** (Không làm gì cả).
-   * Nhấn **Save changes**.
-4. Vào Windows **Settings** $\rightarrow$ **Power & sleep**: Đặt *"When plugged in, PC goes to sleep after"* thành **Never**.
-
----
-
-### Bước 5: Kiểm Tra Kết Quả Hoạt Động (Healthcheck)
-
-Mở trình duyệt hoặc điện thoại (dùng 4G) truy cập vào:
-* **API Health:** [https://api.trackchildren.tech/health](https://api.trackchildren.tech/health)
-  * Kết quả chuẩn: `{"status":"ok","growth_engine":"ready"}`
-* **Admin Web:** [https://admin.trackchildren.tech](https://admin.trackchildren.tech)
-
----
-
-## 4. Hướng Dẫn Build Ứng Dụng Mobile (Flutter APK)
-
-Để build file APK cho phụ huynh / giáo viên cài đặt trực tiếp lên điện thoại Android:
-
-### Trong Git Bash / Terminal:
-```bash
-./scripts/build-mobile -ApiBaseUrl https://api.trackchildren.tech/api/v1 -NoInstall
-```
-
-### Hoặc bằng PowerShell:
-```powershell
-.\scripts\build-mobile.ps1 -ApiBaseUrl https://api.trackchildren.tech/api/v1 -NoInstall
-```
-
-Khi cần build và cài bản release kết nối backend live qua USB, chạy:
+Cài Docker Desktop với Docker Compose 2.24.4 trở lên, Python 3 và Cloudflare Tunnel. Từ thư mục gốc chạy:
 
 ```powershell
-.\scripts\build-mobile.ps1 -Release
+.\track.ps1 setup -Live
 ```
 
-Script tự chọn thiết bị ADB duy nhất đang kết nối, cài bản vừa build và mở đúng ứng dụng. Khi kết nối nhiều thiết bị, thêm `-DeviceId <serial>`.
+Lệnh tạo `.env.live` từ `.env` cũ nếu có. Với máy mới, lệnh dùng `.env.live.example`. Chạy lại sẽ giữ file đã có. Môi trường local dùng `.env.local`, được tạo bằng `.\track.ps1 setup`. Các file `.env.local` và `.env.live` được Git bỏ qua. Các mẫu `.env.example` trong thư mục Backend và AI vẫn cung cấp giá trị mặc định và cấu hình khi chạy từng dịch vụ trực tiếp. Script ưu tiên file môi trường đã chọn cho các biến Compose nội suy.
 
-* **Vị trí file APK debug sau khi build:**
-  📂 `mobile/build/app/outputs/flutter-apk/app-debug.apk`
+| Cấu hình live | Việc cần kiểm tra |
+| --- | --- |
+| Auth | `AUTH_SECRET` tối thiểu 32 ký tự. Khi bật Auth v2, đặt `AUTH_OTP_SECRET` riêng, cấu hình nhà cung cấp OTP email và tệp văn bản pháp lý đã được duyệt. Docker đặt `APP_ENV=production`. |
+| Lưu trữ | Điền thông tin xác thực đang dùng cho hai PostgreSQL và MinIO. Các biến `TRACK_DB_PASSWORD` và `TRACK_AI_DB_PASSWORD` dùng ký tự an toàn trong URI. |
+| AI | `AI_SERVICE_TOKEN` được truyền cho cả Backend và AI Service. Chọn `LLM_PROVIDER` và điền khóa của Gemini hoặc Claude nếu muốn chạy phân tích. |
+| Tên miền | Đối chiếu `TRACK_API_URL`, `TRACK_ADMIN_URL` và `MINIO_PUBLIC_URL` với hostname trong Cloudflare. Giữ các URL ở dạng HTTPS origin. |
+| Worker thông báo | Đặt `TRACK_NOTIFICATIONS=true` và trỏ `FIREBASE_SERVICE_ACCOUNT_FILE` đến file service account trên máy chủ. Auth worker được bật cùng Auth v2. |
 
-Chỉ cần copy file `app-debug.apk` này gửi qua Zalo/Drive là cài đặt được lên mọi điện thoại Android và tự động kết nối vào server live `https://api.trackchildren.tech`.
+Project live giữ tên Docker Compose `track-children` để dùng lại volume hiện có. Kiểm tra tên project trên máy chủ trước lần chuyển đầu tiên. Project local là `track-children-local`, có volume và cổng riêng. Nếu đổi mật khẩu PostgreSQL đã khởi tạo, phải đổi mật khẩu của role trong database và cấu hình ứng dụng đồng bộ. Việc sửa `.env.live` chỉ thay giá trị Compose nhận được.
 
----
+## 2. Cloudflare Tunnel
 
-## 5. Xử Lý Sự Cố Thường Gặp (Troubleshooting)
+Cài `cloudflared` cho tài khoản Windows nếu máy chưa có:
 
-1. **Truy cập `https://api.trackchildren.tech` báo lỗi 502 Bad Gateway:**
-   * Nguyên nhân: Dịch vụ Backend chưa được bật ở cổng `8000`.
-   * Khắc phục: Kiểm tra Docker `docker compose ps` xem container `backend` đã ở trạng thái `running` hay chưa.
+```powershell
+winget install --id Cloudflare.cloudflared --exact --source winget --scope user
+```
 
-2. **Mobile app báo lỗi CORS hoặc không tải được ảnh/video:**
-   * Kiểm tra biến `CORS_ORIGINS` và `MINIO_PUBLIC_URL=https://media.trackchildren.tech` trong `.env`.
+Mở lại PowerShell sau khi cài. Dùng tunnel hiện có của dự án cùng thông tin xác thực tương ứng. File mặc định là `%USERPROFILE%\.cloudflared\config.yml`. Nếu dùng đường dẫn khác, đặt `TRACK_TUNNEL_CONFIG` trong `.env.live`. `TRACK_TUNNEL_NAME` mặc định là `trackchildren-tunnel`.
 
-3. **Cloudflare Tunnel bị ngắt kết nối:**
-   * Mở PowerShell chạy: `Restart-Service cloudflared` hoặc kiểm tra log tại `D:\cloudflared`.
+| Hostname | Origin trên máy Windows |
+| --- | --- |
+| `api.trackchildren.tech` | `http://127.0.0.1:8000` |
+| `admin.trackchildren.tech` | `http://127.0.0.1:5173` |
+| `media.trackchildren.tech` | `http://127.0.0.1:9000` |
+
+Khi dùng file ingress dạng YAML của tunnel do máy chủ quản lý, đặt các route trên và kết thúc bằng `service: http_status:404`. Việc tạo tunnel, chuyển tệp xác thực và gắn DNS thực hiện một lần theo [tài liệu Cloudflare](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/).
+
+`start -Live` dùng connector đang phục vụ API nếu có, hoặc khởi động Windows Service `cloudflared` đã cài. Nếu máy chưa cài service, script chạy connector nền với log dưới `.runtime/track/`. Với máy chủ chạy 24/7, cấu hình [Windows Service](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/as-a-service/windows/) và Docker Desktop tự khởi động theo hệ thống. `stop -Live` dừng container và connector do script tự mở. Windows Service được quản lý riêng.
+
+## 3. Khởi chạy và cập nhật
+
+```powershell
+.\track.ps1 status -Live
+.\track.ps1 deploy -Live
+```
+
+Dùng `deploy -Live` cho lần chuyển sang cấu hình chuẩn hoặc khi cập nhật mã. Lệnh dựng image, cập nhật container và kiểm tra các URL công khai. Dùng `start -Live` để chạy lại image có sẵn. Nếu thiếu migration, lệnh sẽ hiển thị danh sách trước khi cập nhật các dịch vụ ứng dụng.
+
+Khi cần áp dụng migration, chuẩn bị backup, xác nhận đúng project và chọn database nếu cần:
+
+```powershell
+.\track.ps1 migrate -Live
+.\track.ps1 migrate -Live -Target backend
+```
+
+Hai dòng trên là hai lựa chọn. Lệnh mặc định chạy cả hai database. Nếu migration Auth 025/026 đang chờ, cần phê duyệt sau khi xem xét dữ liệu rồi thêm `-ApproveAuthCompaction`. Mỗi database có một transaction và lịch sử riêng. Trường hợp nhận lại database có schema cũ nhưng thiếu lịch sử, dùng phương án `-BootstrapExisting` của [script migration](../scripts/migrate.ps1) sau khi đã xác minh baseline trên đúng database.
+
+## 4. Kiểm tra và xử lý sự cố
+
+| Dấu hiệu | Kiểm tra |
+| --- | --- |
+| Container dừng hoặc chưa sẵn sàng | `.\track.ps1 status -Live`, sau đó `.\track.ps1 logs backend -Live` hoặc chọn dịch vụ liên quan. |
+| Cloudflare báo `1033` | Kiểm tra connector, Windows Service hoặc `.runtime/track/tunnel.err.log`. |
+| Cloudflare báo `502` | Kiểm tra các origin cục bộ và cấu hình ingress trỏ về cổng live ở bảng trên. |
+| Auth v2 báo `AUTH_NOT_CONFIGURED` | Kiểm tra các tên biến bị thiếu mà `status -Live` báo. Kiểm tra gửi OTP bằng tài khoản thử nghiệm sau khi bổ sung cấu hình. |
+| APK báo chữ ký không khớp | Build lại bằng `.\track.ps1 apk -Release` với keystore đã ký bản đang cài. |
+
+Lệnh `start` chờ HTTP của các dịch vụ và thử kết nối PostgreSQL từ Backend và AI Service.
+`status` đối chiếu riêng lịch sử migration. Kiểm tra đăng nhập, media có URL ký sẵn và xử lý video trên dữ liệu thử nghiệm trước khi đưa một bản cập nhật vào sử dụng.
+
+## 5. Sao lưu và khôi phục
+
+Trước khi cập nhật schema, chuẩn bị bản sao lưu đọc được của cả hai PostgreSQL, dữ liệu MinIO và thư mục `backend/static` đang gắn với live. Lưu riêng cấu hình live, tệp pháp lý và thông tin xác thực theo quyền vận hành. Kiểm thử phục hồi ở môi trường riêng. Khi cần quay về bản đã biết hoạt động, dùng image phù hợp với schema hoặc phục hồi database theo kế hoạch của bản phát hành. Lệnh `stop` giữ các volume.

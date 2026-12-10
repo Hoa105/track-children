@@ -1,0 +1,39 @@
+services:
+  db:
+    container_name: !reset null
+    ports: !reset []
+  ai-db:
+    container_name: !reset null
+    ports: !reset []
+  minio:
+    container_name: !reset null
+    ports: !override
+      - "127.0.0.1:19000:9000"
+      - "127.0.0.1:19001:9001"
+  backend:
+    ports: !override
+      - "127.0.0.1:18000:8000"
+    volumes: !override
+      - type: bind
+        source: ${LEGAL_DOCUMENTS_FILE:-./backend/legal-documents.local.json}
+        target: /app/local-config/legal-documents.local.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - local_static:/app/static
+      - auth_runtime:/app/auth-runtime
+    environment:
+      APP_ENV: local
+      MINIO_PUBLIC_PORT: "19000"
+  auth-worker:
+    environment:
+      APP_ENV: local
+  ai-service:
+    ports: !override
+      - "127.0.0.1:18001:8001"
+  admin-web:
+    ports: !override
+      - "127.0.0.1:15173:5173"
+
+volumes:
+  local_static:

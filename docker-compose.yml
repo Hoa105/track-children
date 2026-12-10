@@ -7,7 +7,7 @@ services:
     environment:
       POSTGRES_DB: track_children
       POSTGRES_USER: track_children
-      POSTGRES_PASSWORD: track_children_dev
+      POSTGRES_PASSWORD: ${TRACK_DB_PASSWORD:-track_children_dev}
     ports:
       - "5433:5432"
     volumes:
@@ -26,7 +26,7 @@ services:
     environment:
       POSTGRES_DB: track_children_ai
       POSTGRES_USER: track_children
-      POSTGRES_PASSWORD: track_children_dev
+      POSTGRES_PASSWORD: ${TRACK_AI_DB_PASSWORD:-track_children_dev}
     ports:
       - "5434:5432"
     volumes:
@@ -45,8 +45,8 @@ services:
     restart: unless-stopped
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
-      MINIO_ROOT_USER: track_children
-      MINIO_ROOT_PASSWORD: track_children_dev
+      MINIO_ROOT_USER: ${TRACK_MINIO_USER:-track_children}
+      MINIO_ROOT_PASSWORD: ${TRACK_MINIO_PASSWORD:-track_children_dev}
     ports:
       - "9000:9000"   # S3 API: backend + link tải có thời hạn cho mobile
       - "9001:9001"   # web console
@@ -75,7 +75,7 @@ services:
     env_file:
       - ./backend/.env.example
     environment:
-      DATABASE_URL: postgresql://track_children:track_children_dev@db:5432/track_children
+      DATABASE_URL: postgresql://track_children:${TRACK_DB_PASSWORD:-track_children_dev}@db:5432/track_children
       AUTH_RATE_LIMIT_PATH: /app/auth-runtime/limits.sqlite3
       AUTH_RATE_LIMIT_BACKEND: ${AUTH_RATE_LIMIT_BACKEND:-sqlite}
       AUTH_SECURITY_WEBHOOK_URL: ${AUTH_SECURITY_WEBHOOK_URL:-}
@@ -112,8 +112,16 @@ services:
       AI_SERVICE_URL: http://ai-service:8001
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
       MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${TRACK_MINIO_USER:-track_children}
+      MINIO_SECRET_KEY: ${TRACK_MINIO_PASSWORD:-track_children_dev}
       # Link tải dùng host mà mobile gọi backend + cổng 9000; production đặt URL công khai
       MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
     depends_on:
       db:
         condition: service_healthy
@@ -126,7 +134,7 @@ services:
     restart: unless-stopped
     command: ["python", "-m", "scripts.notification_worker"]
     environment:
-      DATABASE_URL: postgresql://track_children:track_children_dev@db:5432/track_children
+      DATABASE_URL: postgresql://track_children:${TRACK_DB_PASSWORD:-track_children_dev}@db:5432/track_children
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase.json
     volumes:
       - type: bind
@@ -153,7 +161,7 @@ services:
     env_file:
       - ./backend/.env.example
     environment:
-      DATABASE_URL: postgresql://track_children:track_children_dev@db:5432/track_children
+      DATABASE_URL: postgresql://track_children:${TRACK_DB_PASSWORD:-track_children_dev}@db:5432/track_children
       AUTH_V2_ENABLED: ${AUTH_V2_ENABLED:-false}
       AUTH_SECRET: ${AUTH_SECRET:-}
       AUTH_OTP_SECRET: ${AUTH_OTP_SECRET:-}
@@ -192,7 +200,7 @@ services:
     env_file:
       - ./ai-service/.env.example
     environment:
-      DATABASE_URL: postgresql://track_children:track_children_dev@ai-db:5432/track_children_ai
+      DATABASE_URL: postgresql://track_children:${TRACK_AI_DB_PASSWORD:-track_children_dev}@ai-db:5432/track_children_ai
       BACKEND_API_URL: http://backend:8000
       INTERNAL_TOKEN: ${AI_SERVICE_TOKEN:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
@@ -200,6 +208,7 @@ services:
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash,gemini-3.5-flash-lite}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-claude-opus-5-5}
+      WORKER_ENABLED: ${WORKER_ENABLED:-true}
       VIDEO_DIR: /app/data/videos
       POSE_MODEL_PATH: /app/models/pose_landmarker_full.task
       HAND_MODEL_PATH: /app/models/hand_landmarker.task
@@ -208,20 +217,27 @@ services:
     volumes:
       # Video tạm chờ phân tích: giữ lại khi container bị tạo lại (build lại image)
       - track_children_ai_videos:/app/data/videos
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8001/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
     depends_on:
       ai-db:
         condition: service_healthy
       backend:
-        condition: service_started
+        condition: service_healthy
 
   admin-web:
     build: ./admin-web
     ports:
       - "5173:5173"
-    environment:
-      BACKEND_URL: http://backend:8000
-      AI_SERVICE_URL: http://ai-service:8001
-      __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: ${__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS:-}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5173/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 volumes:
   auth_runtime:
