@@ -36,14 +36,32 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
   void initState() {
     super.initState();
     // Lấy "Đã làm" / "Yêu thích" mới nhất (vd bố đánh dấu trên máy khác).
-    DemoStore.instance.syncActivities(widget.childId);
+    _refreshActivity();
   }
 
   @override
   void didUpdateWidget(ActivitiesScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.childId != widget.childId) {
-      DemoStore.instance.syncActivities(widget.childId);
+      _refreshActivity();
+    }
+  }
+
+  Future<void> _refreshActivity({bool userInitiated = false}) async {
+    final childId = widget.childId;
+    if (DemoStore.activityRemote case final ActivityApi api) {
+      try {
+        await api.refreshCatalog();
+      } catch (_) {
+        // The last catalog stays available during a network failure.
+      }
+    }
+    if (!mounted || childId != widget.childId) return;
+    final synced = await DemoStore.instance.syncActivities(childId);
+    if (userInitiated && !synced && mounted && DemoStore.instance.canShareOnServer) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Chưa đồng bộ được hoạt động. Vui lòng thử lại.')),
+      );
     }
   }
 
@@ -98,7 +116,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
         widget.childId,
         store.revision,
         age,
-        activityCatalog.length,
+        activityCatalog,
       );
       List<ChildActivity> ranked;
       List<ChildActivity> suggestions;
@@ -153,7 +171,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                 overflow: TextOverflow.ellipsis,
               ),
               Text(
-                'Hoạt động phù hợp cho $childName · $age tháng',
+                'Hoạt động phù hợp cho $childName ($age tháng)',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: _secondary.copyWith(fontSize: 12),
@@ -161,6 +179,12 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
             ],
           ),
           actions: [
+            if (store.canShareOnServer)
+              IconButton(
+                tooltip: 'Làm mới hoạt động',
+                onPressed: () => _refreshActivity(userInitiated: true),
+                icon: const Icon(Icons.refresh_rounded),
+              ),
             IconButton.filledTonal(
               tooltip: 'Hoạt động yêu thích',
               style: IconButton.styleFrom(
@@ -222,38 +246,43 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: ActivitiesColors.primarySoft,
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.auto_awesome_rounded,
-                                    size: 14,
-                                    color: ActivitiesColors.primary,
-                                  ),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    'GỢI Ý HÔM NAY',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      letterSpacing: 1.2,
-                                      fontWeight: FontWeight.w800,
+                            Flexible(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: ActivitiesColors.primarySoft,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.auto_awesome_rounded,
+                                      size: 14,
                                       color: ActivitiesColors.primary,
                                     ),
-                                  ),
-                                ],
+                                    SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        'GỢI Ý HÔM NAY',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          letterSpacing: 1.2,
+                                          fontWeight: FontWeight.w800,
+                                          color: ActivitiesColors.primary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                            const Spacer(),
+                            const SizedBox(width: 8),
                             IconButton.filledTonal(
                               tooltip: 'Đổi gợi ý',
                               style: IconButton.styleFrom(
@@ -499,24 +528,56 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                             ),
                             const SizedBox(height: 6),
                             Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Icon(
-                                  Icons.schedule_rounded,
-                                  size: 13,
-                                  color: ActivitiesColors.textSecondary,
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: ActivitiesColors.primarySoft,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.schedule_rounded,
+                                        size: 12,
+                                        color: ActivitiesColors.primaryDark,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        a.durationLabel,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: ActivitiesColors.primaryDark,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  a.durationLabel,
-                                  style: _secondary,
-                                ),
-                                const SizedBox(width: 6),
-                                const Text('·', style: _secondary),
-                                const SizedBox(width: 6),
-                                Text(
-                                  a.ageLabel,
-                                  style: _secondary,
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: ActivitiesColors.primarySoft,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    a.ageLabel,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: ActivitiesColors.primaryDark,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
@@ -609,7 +670,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
               ),
               const SizedBox(height: 12),
               for (final a
-                  in activityCatalog.where((a) => done.contains(a.id)).take(3))
+                  in activityCatalogWithSaved(done).where((a) => done.contains(a.id)).take(3))
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _PressCard(
@@ -634,10 +695,31 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(a.name, style: _title),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${a.durationLabel} · ${a.ageLabel}',
-                                style: _secondary,
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  for (final tag in [a.durationLabel, a.ageLabel])
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: ActivitiesColors.primarySoft,
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        tag,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: ActivitiesColors.primaryDark,
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ],
                           ),
@@ -689,12 +771,14 @@ class _MetaPill extends StatelessWidget {
       children: [
         Icon(icon, size: 14, color: color),
         const SizedBox(width: 4),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: color,
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
           ),
         ),
       ],

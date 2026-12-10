@@ -63,6 +63,11 @@ foreach ($mode in @('offline', 'unhealthy', 'ready')) {
     Assert-Check (($warnings.Count -gt 0) -eq ($mode -ne 'ready')) 'Unexpected backend warning state'
 }
 
+$global:buildMobileTestCommands.Clear()
+& $buildScript -DeviceId test-device -ApiBaseUrl 'http://127.0.0.1:18000/api/v1' -MediaPort 19000
+Assert-Check ([bool]($global:buildMobileTestCommands -match 'adb .* reverse tcp:18000 tcp:18000')) 'Missing local API forwarding'
+Assert-Check ([bool]($global:buildMobileTestCommands -match 'adb .* reverse tcp:19000 tcp:19000')) 'Missing local media forwarding'
+
 foreach ($url in @('http://127.0.0.1:8000/api/v1', 'https://api.example.test/api/v1')) {
     $global:buildMobileTestCommands.Clear()
     $global:buildMobileTestHealthMode = 'offline'
@@ -116,4 +121,4 @@ try { & $buildScript -Release }
 catch { $failed = $_.Exception.Message -match 'Multiple Android devices' }
 Assert-Check $failed 'Multiple devices were accepted without a device ID'
 Assert-Check (-not ($global:buildMobileTestCommands -match '^flutter')) 'Started a build before selecting a device'
-Write-Host 'All 11 build-mobile regression checks passed.'
+Write-Host 'All build-mobile regression checks passed.'

@@ -4,7 +4,8 @@ param(
     [switch]$Release,
     [switch]$NoInstall,
     [switch]$RequireBackend,
-    [string]$DeviceId = ''
+    [string]$DeviceId = '',
+    [ValidateRange(0, 65535)][int]$MediaPort = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -79,7 +80,9 @@ try {
             if ($health.status -ne 'ok') { throw 'Health response status is not ok.' }
             Write-Host "Backend ready: $healthUrl"
         } catch {
-            $hint = if ($isLocalApi) {
+            $hint = if ($isLocalApi -and $api.Port -eq 18000) {
+                'Start the local stack from the repository root with .\track.ps1 start.'
+            } elseif ($isLocalApi) {
                 "Start the backend from the backend directory: python -m uvicorn app.main:app --env-file .env --host 127.0.0.1 --port $($api.Port)."
             } else {
                 'Check ApiBaseUrl and that the backend is running and reachable.'
@@ -90,11 +93,15 @@ try {
         }
     }
     if ($isLocalApi) {
-        & $adb -s $DeviceId reverse "tcp:$($api.Port)" "tcp:$($api.Port)"
-        if ($LASTEXITCODE -ne 0) {
-            throw "Could not forward localhost:$($api.Port) to device $DeviceId."
+        $forwardPorts = @($api.Port)
+        if ($MediaPort -and $MediaPort -ne $api.Port) { $forwardPorts += $MediaPort }
+        foreach ($port in $forwardPorts) {
+            & $adb -s $DeviceId reverse "tcp:$port" "tcp:$port"
+            if ($LASTEXITCODE -ne 0) {
+                throw "Could not forward localhost:$port to device $DeviceId."
+            }
+            Write-Host "ADB reverse: device localhost:$port -> host localhost:$port"
         }
-        Write-Host "ADB reverse: device localhost:$($api.Port) -> host $healthUrl"
     }
     $installOutput = & $adb -s $DeviceId install -r --user 0 $apk
     $installExitCode = $LASTEXITCODE

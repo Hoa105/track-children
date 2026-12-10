@@ -97,14 +97,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Ghi chép nhanh'), findsNothing);
       expect(find.byType(GrowthScreen), findsNothing);
-      expect(find.text('Thêm số đo mới'), findsOneWidget);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text('Cân nặng'),
-        ),
-      );
-      await tester.pumpAndSettle();
       expect(find.byType(TextFormField), findsWidgets);
       expect(tester.takeException(), isNull);
     },

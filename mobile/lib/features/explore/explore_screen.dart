@@ -1,8 +1,7 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
+import '../../profile_avatar.dart';
 import '../../services/demo_store.dart';
 import '../activities/activities_screen.dart';
 import '../assessment/assessment_screen.dart';
@@ -82,7 +81,6 @@ class ExploreScreen extends StatelessWidget {
                       ? 'Bé'
                       : 'Bé $rawChildName'));
           final entriesCount = store.journalEntryCount(id);
-          final growthCount = store.recordCount(id);
           final vaxCount = store.vaccinationCount(id);
           final teethCount = store.toothCount(id);
 
@@ -152,8 +150,8 @@ class ExploreScreen extends StatelessWidget {
                 const _SectionHeader('Hành trình của bé'),
                 _ModernExploreTile(
                   title: 'Lịch sử nhật ký',
-                  subtitle:
-                      '$entriesCount ghi chép · Những khoảnh khắc đáng nhớ bên bé',
+                  badge: '$entriesCount ghi chép',
+                  subtitle: 'Những khoảnh khắc đáng nhớ bên bé',
                   icon: Icons.auto_stories_rounded,
                   tint: const Color(0xFFFFE8CF),
                   iconColor: const Color(0xFFD36E1A),
@@ -172,8 +170,7 @@ class ExploreScreen extends StatelessWidget {
                 ),
                 _ModernExploreTile(
                   title: 'Lịch sử tăng trưởng',
-                  subtitle:
-                      '$growthCount lần đo · Chiều cao, cân nặng chuẩn WHO',
+                  subtitle: 'Chiều cao, cân nặng chuẩn WHO',
                   icon: Icons.insights_rounded,
                   tint: const Color(0xFFE5EFE3),
                   iconColor: ExploreColors.primary,
@@ -202,8 +199,8 @@ class ExploreScreen extends StatelessWidget {
                 ),
                 _ModernExploreTile(
                   title: 'Tiêm chủng',
-                  subtitle:
-                      '$vaxCount mũi đã ghi nhận · Theo dõi lịch hẹn tiêm phòng',
+                  badge: '$vaxCount mũi đã ghi nhận',
+                  subtitle: 'Theo dõi lịch hẹn tiêm phòng',
                   icon: Icons.vaccines_rounded,
                   tint: const Color(0xFFE2EDFD),
                   iconColor: const Color(0xFF1E88E5),
@@ -211,8 +208,8 @@ class ExploreScreen extends StatelessWidget {
                 ),
                 _ModernExploreTile(
                   title: 'Hành trình mọc răng',
-                  subtitle:
-                      '$teethCount chiếc răng sữa đã mọc · Lưu lại từng chiếc răng nhỏ',
+                  badge: '$teethCount răng đã mọc',
+                  subtitle: 'Lưu lại từng chiếc răng nhỏ',
                   icon: Icons.sentiment_satisfied_alt_rounded,
                   tint: const Color(0xFFEDE7F6),
                   iconColor: const Color(0xFF7E57C2),
@@ -256,51 +253,15 @@ class _JourneyHeroBanner extends StatelessWidget {
             ? rawName
             : (rawName.toLowerCase() == 'bé' ? 'Bé' : 'Bé $rawName'));
 
-    Widget avatarWidget;
-    if (avatarBase64 != null && avatarBase64!.isNotEmpty) {
-      try {
-        final bytes = base64Decode(avatarBase64!);
-        avatarWidget = ClipOval(
-          child: Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            width: 60,
-            height: 60,
-            errorBuilder: (_, _, _) => const Icon(
-              Icons.child_care_rounded,
-              color: ExploreColors.primary,
-              size: 32,
-            ),
-          ),
-        );
-      } catch (_) {
-        avatarWidget = const Icon(
-          Icons.child_care_rounded,
-          color: ExploreColors.primary,
-          size: 32,
-        );
-      }
-    } else if (avatarUrl != null && avatarUrl!.isNotEmpty) {
-      avatarWidget = ClipOval(
-        child: Image.network(
-          avatarUrl!,
-          fit: BoxFit.cover,
-          width: 60,
-          height: 60,
-          errorBuilder: (_, _, _) => const Icon(
-            Icons.child_care_rounded,
-            color: ExploreColors.primary,
-            size: 32,
-          ),
-        ),
-      );
-    } else {
-      avatarWidget = const Icon(
+    final avatarWidget = ProfileAvatar(
+      url: avatarUrl,
+      base64Data: avatarBase64,
+      fallback: const Icon(
         Icons.child_care_rounded,
         color: ExploreColors.primary,
         size: 32,
-      );
-    }
+      ),
+    );
 
     return Container(
         padding: const EdgeInsets.all(20),
@@ -430,10 +391,12 @@ class _ModernExploreTile extends StatelessWidget {
     required this.tint,
     required this.iconColor,
     required this.onTap,
+    this.badge,
   });
 
   final String title;
   final String subtitle;
+  final String? badge;
   final IconData icon;
   final Color tint;
   final Color iconColor;
@@ -481,15 +444,41 @@ class _ModernExploreTile extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                            color: ExploreColors.textPrimary,
-                          ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                                color: ExploreColors.textPrimary,
+                              ),
+                            ),
+                            if (badge != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: tint,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  badge!,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: iconColor,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                         const SizedBox(height: 4),
                         Text(

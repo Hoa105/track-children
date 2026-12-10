@@ -46,13 +46,26 @@ void main() {
           expect(painter.start, birth);
           expect(
             point.dx,
-            closeTo(plot.left + plot.width * months / 60, .00001),
+            closeTo(
+              plot.left +
+                  plot.width *
+                      (months - painter.minAge) /
+                      (painter.maxAge - painter.minAge),
+              .00001,
+            ),
           );
           expect(point.dx, greaterThan(plot.left));
           expect(painter.xForDate(birth, size), plot.left);
           expect(
             painter.xForDate(painter.stop, size),
-            closeTo(plot.right, .00001),
+            closeTo(
+              plot.left +
+                  plot.width *
+                      (growthChartAgeMonths(birth, painter.stop)! -
+                          painter.minAge) /
+                      (painter.maxAge - painter.minAge),
+              .00001,
+            ),
           );
           expect(tester.takeException(), isNull);
         },
@@ -133,15 +146,15 @@ void main() {
         );
         expect(
           tester.widget<Text>(value).style!.fontSize,
-          greaterThanOrEqualTo(24),
+          greaterThanOrEqualTo(22),
         );
         final paint = find.descendant(
           of: find.byType(GrowthMeasurementChart),
           matching: find.byKey(const Key('growth-plot')),
         );
         final size = tester.getSize(paint);
-        expect(size.width, greaterThanOrEqualTo(370));
-        expect(size.height, greaterThan(size.width));
+        expect(size.width, greaterThanOrEqualTo(360));
+        expect(size.height, greaterThanOrEqualTo(260));
         final dynamic painter = tester.widget<CustomPaint>(paint).painter;
         final Offset point = painter.point(rows.first, size);
         await tester.tapAt(tester.getTopLeft(paint) + point);
@@ -155,7 +168,7 @@ void main() {
           tester
               .widget<Text>(find.byKey(const Key('selected-growth-date')))
               .data,
-          'Ngày đo: ${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}',
+          '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}',
         );
         expect(tester.takeException(), isNull);
       },

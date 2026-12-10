@@ -167,9 +167,16 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
               ),
             ),
             const SizedBox(height: 10),
-            Text(
-              '${state!['set']['count']} câu hỏi · 5 lĩnh vực phát triển',
-              style: assessmentMuted,
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                AssessmentPill(
+                  '${state!['set']['count']} câu hỏi',
+                  neutral: true,
+                ),
+                const AssessmentPill('5 lĩnh vực phát triển', neutral: true),
+              ],
             ),
             const SizedBox(height: 16),
             const Text(
@@ -466,7 +473,7 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
               _tipRow(
                 Icons.fact_check_outlined,
                 'Cách lựa chọn câu trả lời',
-                '• Đã làm được: Bé làm thường xuyên, thuần thục.\n• Chưa làm được: Bé chưa thể thực hiện được.\n• Chưa quan sát: Chưa có dịp thử hoặc chưa quan sát thấy.',
+                '• Đã làm được: Bé làm thường xuyên, thuần thục.\n• Chưa làm được: Bé chưa thể thực hiện được.\n• Chưa chắc chắn: Chưa có đủ thông tin để biết bé đã làm được hay chưa.',
               ),
               _tipRow(
                 Icons.play_circle_outline_rounded,
@@ -595,9 +602,17 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Lần ${r['attempt_number']} · ${assessmentDate(r['completed_at'], time: true)}',
-                    style: assessmentMuted,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      AssessmentPill('Lần ${r['attempt_number']}', neutral: true),
+                      Text(
+                        assessmentDate(r['completed_at'], time: true),
+                        style: assessmentMuted,
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   AssessmentCounts(summary: assessmentMap(r['summary'])),

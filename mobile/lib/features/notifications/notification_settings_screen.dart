@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -20,119 +22,142 @@ class _NotificationSettingsScreenState
   Map<String, dynamic>? _prefs;
   List<Map<String, dynamic>>? _children;
   bool _saving = false;
+  String? _loadError;
+  String? _saveError;
+  String? _deviceNotice;
+  bool _childrenUnavailable = false;
+  int _saveAttempt = 0;
+  late final bool _demo;
 
   @override
   void initState() {
     super.initState();
+    final auth = AuthService.instance;
+    final store = DemoStore.instance;
+    _demo =
+        auth.demoMode ||
+        (!auth.signedIn &&
+            store.signedIn &&
+            store.parent['serverAccount'] != true);
     _load();
   }
 
   Future<void> _load() async {
+    setState(() => _loadError = null);
     try {
-      final value = await AuthService.instance.authorizedRequest(
-        'GET',
-        '/notifications/preferences',
-      );
-      if (mounted) {
-        setState(() {
-          _prefs = {
-            ...value,
-            'send_hour': value['send_hour'] as int? ?? 8,
-            'send_minute': value['send_minute'] as int? ?? 0,
-          };
-        });
-      }
+      final parent = DemoStore.instance.parent;
+      final value = _demo
+          ? <String, dynamic>{
+              'push_enabled': parent['notifications'] != false,
+              'send_hour': parent['notificationSendHour'] ?? 8,
+              'send_minute': parent['notificationSendMinute'] ?? 0,
+            }
+          : await AuthService.instance.authorizedRequest(
+              'GET',
+              '/notifications/preferences',
+            );
+      if (!mounted) return;
+      setState(() => _prefs = value);
     } catch (_) {
       if (mounted) {
-        final localEnabled = DemoStore.instance.signedIn
-            ? DemoStore.instance.parent['notifications'] != false
-            : true;
-        setState(() {
-          _prefs = {
-            'push_enabled': localEnabled,
-            'send_hour': 8,
-            'send_minute': 0,
-            'growth_interval_days': 30,
-            'timezone_offset': DateTime.now().timeZoneOffset.inMinutes,
-          };
-        });
+        setState(() => _loadError = 'Chưa tải được cài đặt thông báo.');
       }
+      return;
     }
+    await _loadChildren();
+  }
 
-    List<Map<String, dynamic>> childList = [];
+  Future<void> _loadChildren() async {
+    final store = DemoStore.instance;
+    if (_demo) {
+      setState(() => _children = store.children);
+      return;
+    }
     try {
       final data = await AuthService.instance.authorizedRequest(
         'GET',
         '/children',
       );
-      if (data['children'] is List) {
-        childList = List<Map<String, dynamic>>.from(
-          (data['children'] as List).map(
-            (c) => Map<String, dynamic>.from(c as Map),
-          ),
-        );
-      } else if (data['items'] is List) {
-        childList = List<Map<String, dynamic>>.from(
-          (data['items'] as List).map(
-            (c) => Map<String, dynamic>.from(c as Map),
-          ),
-        );
-      }
+      if (!mounted) return;
+      final rows = (data['children'] ?? data['items']) as List;
+      final children = rows.map((c) => Map<String, dynamic>.from(c as Map));
+      setState(() {
+        _children = children
+            .where((child) => child['growthAccess'] != 'none')
+            .toList();
+        _childrenUnavailable = false;
+      });
     } catch (_) {
-      // Fallback local
-    }
-
-    if (childList.isEmpty) {
-      childList = List<Map<String, dynamic>>.from(DemoStore.instance.children);
-    }
-
-    if (mounted) {
-      setState(() => _children = childList);
+      if (!mounted) return;
+      setState(() {
+        _children = [];
+        _childrenUnavailable = true;
+      });
     }
   }
 
   Future<void> _save() async {
-    setState(() => _saving = true);
+    if (_saving || _prefs == null) return;
+    final attempt = ++_saveAttempt;
+    setState(() {
+      _saving = true;
+      _saveError = null;
+      _deviceNotice = null;
+    });
+    final p = _prefs!;
+    final pushEnabled = p['push_enabled'] == true;
     try {
-      final p = _prefs!;
-      final pushEnabled = p['push_enabled'] == true;
-      if (DemoStore.instance.signedIn) {
-        await DemoStore.instance.saveParent({'notifications': pushEnabled});
+      if (_demo) {
+        await DemoStore.instance.saveParent({
+          'notifications': pushEnabled,
+          'notificationSendHour': p['send_hour'] ?? 8,
+          'notificationSendMinute': p['send_minute'] ?? 0,
+        });
+      } else {
+        await AuthService.instance.authorizedRequest(
+          'PUT',
+          '/notifications/preferences',
+          body: {
+            'push_enabled': pushEnabled,
+            'send_hour': p['send_hour'] ?? 8,
+            'send_minute': p['send_minute'] ?? 0,
+            'growth_interval_days': p['growth_interval_days'] ?? 30,
+            'timezone_offset': DateTime.now().timeZoneOffset.inMinutes,
+          },
+        );
       }
-      await AuthService.instance.authorizedRequest(
-        'PUT',
-        '/notifications/preferences',
-        body: {
-          'push_enabled': pushEnabled,
-          'send_hour': p['send_hour'] ?? 8,
-          'send_minute': p['send_minute'] ?? 0,
-          'growth_interval_days': p['growth_interval_days'] ?? 30,
-          'timezone_offset': DateTime.now().timeZoneOffset.inMinutes,
-        },
-      );
-      final enabled = pushEnabled
-          ? await PushNotifications.instance.enable()
-          : true;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              enabled
-                  ? 'Đã lưu cài đặt thông báo.'
-                  : 'Đã lưu lịch nhắc. Hãy kiểm tra quyền thông báo trên thiết bị.',
+              _demo
+                  ? 'Đã lưu cài đặt cho chế độ thử.'
+                  : 'Đã lưu cài đặt thông báo.',
             ),
           ),
         );
       }
-      await NotificationInbox.instance.refresh();
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Đã lưu cài đặt trên thiết bị.')),
+        setState(
+          () =>
+              _saveError = 'Chưa lưu được cài đặt thông báo. Vui lòng thử lại.',
         );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+    if (!mounted || _saveError != null || _demo) return;
+    unawaited(NotificationInbox.instance.refresh());
+    if (pushEnabled) {
+      final enabled = await PushNotifications.instance.enable();
+      if (mounted &&
+          attempt == _saveAttempt &&
+          _prefs?['push_enabled'] == true) {
+        setState(() {
+          _deviceNotice = enabled ? 'Thiết bị đã sẵn sàng nhận thông báo đẩy.' : 'Thiết bị chưa sẵn sàng nhận thông báo đẩy. Hãy kiểm tra quyền thông báo.';
+        });
+      }
     }
   }
 
@@ -161,8 +186,10 @@ class _NotificationSettingsScreenState
               : () => Navigator.of(context).push<void>(
                   MaterialPageRoute(
                     builder: (_) => GrowthReminderSettingsScreen(
-                      childId: childId,
+                      childId:
+                          DemoStore.instance.serverChildId(childId) ?? childId,
                       childName: name,
+                      demoPreview: _demo,
                     ),
                   ),
                 ),
@@ -209,7 +236,7 @@ class _NotificationSettingsScreenState
 
   @override
   Widget build(BuildContext context) {
-    final ready = _prefs != null && _children != null;
+    final ready = _prefs != null;
     final pushEnabled = _prefs?['push_enabled'] == true;
     final sendHour = _prefs?['send_hour'] as int? ?? 8;
     final sendMinute = _prefs?['send_minute'] as int? ?? 0;
@@ -229,14 +256,30 @@ class _NotificationSettingsScreenState
         ),
       ),
       body: !ready
-          ? const Center(
-              child: CircularProgressIndicator(
-                color: NotificationColors.primary,
-              ),
+          ? Center(
+              child: _loadError == null
+                  ? const CircularProgressIndicator(
+                      color: NotificationColors.primary,
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(_loadError!),
+                        FilledButton(
+                          onPressed: _load,
+                          child: const Text('Thử lại'),
+                        ),
+                      ],
+                    ),
             )
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
+                if (_deviceNotice != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(_deviceNotice!),
+                  ),
                 // Thẻ 1: Nút Bật/Tắt thông báo (tách riêng)
                 Container(
                   decoration: BoxDecoration(
@@ -389,7 +432,16 @@ class _NotificationSettingsScreenState
                           ),
                         ),
 
-                        if (_children!.isEmpty)
+                        if (_children == null)
+                          const Center(child: CircularProgressIndicator())
+                        else if (_childrenUnavailable)
+                          TextButton(
+                            onPressed: _saving ? null : _loadChildren,
+                            child: const Text(
+                              'Chưa tải được hồ sơ trẻ. Thử lại',
+                            ),
+                          )
+                        else if (_children!.isEmpty)
                           Container(
                             padding: const EdgeInsets.all(24),
                             decoration: BoxDecoration(
@@ -434,28 +486,39 @@ class _NotificationSettingsScreenState
                     top: BorderSide(color: NotificationColors.border),
                   ),
                 ),
-                child: SizedBox(
-                  height: 54,
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: _saving ? null : _save,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: NotificationColors.primary,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(18),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_saveError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(_saveError!),
                       ),
-                      elevation: 0,
-                    ),
-                    icon: const Icon(Icons.check_rounded, size: 20),
-                    label: Text(
-                      _saving ? 'Đang lưu…' : 'Lưu cài đặt',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
+                    SizedBox(
+                      height: 54,
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: _saving ? null : _save,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: NotificationColors.primary,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          elevation: 0,
+                        ),
+                        icon: const Icon(Icons.check_rounded, size: 20),
+                        label: Text(
+                          _saving ? 'Đang lưu…' : 'Lưu cài đặt',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),

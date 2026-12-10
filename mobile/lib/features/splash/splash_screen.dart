@@ -37,7 +37,6 @@ class _SplashScreenState extends State<SplashScreen> {
   bool _isFinishing = false;
   bool _artworkPreloaded = false;
   bool _transitioning = false;
-  Object? _error;
 
   @override
   void initState() {
@@ -105,40 +104,13 @@ class _SplashScreenState extends State<SplashScreen> {
     }
   }
 
-  Future<void> _retry() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
-    await _initialize();
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (_isLoading || _error != null) {
-      return Scaffold(
+    if (_isLoading) {
+      return const Scaffold(
         backgroundColor: HomeColors.background,
         body: Center(
-          child: _error == null
-              ? const CircularProgressIndicator(color: HomeColors.primary)
-              : Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        'Chưa thể khởi tạo ứng dụng. Vui lòng thử lại.',
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        onPressed: _retry,
-                        icon: const Icon(Icons.refresh_rounded),
-                        label: const Text('Thử lại'),
-                      ),
-                    ],
-                  ),
-                ),
+          child: CircularProgressIndicator(color: HomeColors.primary),
         ),
       );
     }

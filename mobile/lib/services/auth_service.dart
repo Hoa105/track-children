@@ -917,6 +917,78 @@ class AuthService {
     return result;
   }
 
+  static final _avatarPath = RegExp(
+    r'^/(?:auth/me|children/[0-9a-fA-F-]{36})/avatar(?:\?v=[0-9a-f]{32})?$',
+  );
+
+  Future<Uint8List?> loadAvatar(String path) async {
+    if (!_avatarPath.hasMatch(path)) return null;
+    return (await _avatarRequest('GET', path)).bodyBytes;
+  }
+
+  Future<String?> saveAvatar(String path, Uint8List? image) async {
+    if (!_avatarPath.hasMatch(path)) {
+      throw AuthException('SERVER_RESPONSE_INVALID', {});
+    }
+    final response = await _avatarRequest(image == null ? 'DELETE' : 'PUT', path, image);
+    final result = jsonDecode(response.body);
+    if (result is! Map || !result.containsKey('avatarUrl')) {
+      throw AuthException('SERVER_RESPONSE_INVALID', {});
+    }
+    final url = result['avatarUrl'];
+    if (url != null && (url is! String || !_avatarPath.hasMatch(url))) {
+      throw AuthException('SERVER_RESPONSE_INVALID', {});
+    }
+    return url as String?;
+  }
+
+  Future<void> updateAccountAvatar(Uint8List? image) async {
+    final generation = _generation;
+    final url = await saveAvatar('/auth/me/avatar', image);
+    if (generation != _generation || user == null) {
+      throw AuthException('SESSION_CHANGED', {});
+    }
+    _profileRevision++;
+    user = {...user!, 'avatarUrl': url};
+    await DemoStore.instance.updateAuthenticatedProfile({
+      ...user!,
+      'avatar_base64': null,
+    });
+  }
+
+  Future<http.Response> _avatarRequest(
+    String method,
+    String path, [
+    Uint8List? image,
+  ]) async {
+    if (!signedIn || demoMode) throw AuthException('SESSION_EXPIRED', {});
+    final generation = _generation;
+    final uri = Uri.parse('$baseUrl$path');
+    try {
+      final token = await accessToken();
+      if (generation != _generation) throw AuthException('SESSION_CHANGED', {});
+      final request = image == null
+          ? http.Request(method, uri)
+          : (http.MultipartRequest(method, uri)
+              ..files.add(http.MultipartFile.fromBytes(
+                'file', image, filename: 'avatar',
+              )));
+      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      final response = await _client.send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 30));
+      if (generation != _generation) throw AuthException('SESSION_CHANGED', {});
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw AuthException('HTTP_${response.statusCode}', {});
+      }
+      return response;
+    } on TimeoutException {
+      throw AuthException('NETWORK_ERROR', {});
+    } on http.ClientException {
+      throw AuthException('NETWORK_ERROR', {});
+    }
+  }
+
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,

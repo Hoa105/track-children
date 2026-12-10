@@ -20,6 +20,8 @@ class _Linker implements VaccinationRemote {
 class _FakeActivities implements ActivityRemote {
   final done = <String, Set<String>>{};
   final favorites = <String, Set<String>>{};
+  final seenDone = <(String, String)>{};
+  final seenFavorites = <(String, String)>{};
   bool offline = false;
 
   void _check() {
@@ -36,27 +38,33 @@ class _FakeActivities implements ActivityRemote {
   Future<void> setDone(
     VaccinationAccount account,
     String activityId,
-    bool value,
-  ) async {
+    bool value, {
+    bool legacyImport = false,
+  }) async {
     _check();
+    final first = seenDone.add((account.childId, activityId));
+    if (legacyImport && !first) return;
     final ids = done.putIfAbsent(account.childId, () => {});
     value ? ids.add(activityId) : ids.remove(activityId);
   }
 
   @override
-  Future<Set<String>> fetchFavorites(VaccinationAccount account) async {
+  Future<Set<String>> fetchFavorites(String userId) async {
     _check();
-    return {...?favorites[account.userId]};
+    return {...?favorites[userId]};
   }
 
   @override
   Future<void> setFavorite(
-    VaccinationAccount account,
+    String userId,
     String activityId,
-    bool value,
-  ) async {
+    bool value, {
+    bool legacyImport = false,
+  }) async {
     _check();
-    final ids = favorites.putIfAbsent(account.userId, () => {});
+    final first = seenFavorites.add((userId, activityId));
+    if (legacyImport && !first) return;
+    final ids = favorites.putIfAbsent(userId, () => {});
     value ? ids.add(activityId) : ids.remove(activityId);
   }
 }
@@ -145,5 +153,71 @@ void main() {
     server.offline = true;
     expect(await DemoStore.instance.syncActivities(an), isFalse);
     expect(DemoStore.instance.completedActivities(an), {_massage});
+  });
+
+  test(
+    'mapped legacy marks use the catalog UUID and keep unmatched ideas visible',
+    () async {
+      final store = DemoStore.instance;
+      const alias = 'g0-0';
+      const unmatched = 'g0-2';
+      final target = bundledActivityAliases[alias]!;
+      activityCatalogState.value = bundledActivityCatalog;
+      DemoStore.activityRemote = null;
+      for (final id in [alias, unmatched]) {
+        await store.setActivityDone(an, id, true);
+        await store.setActivityFavorite(id, true);
+      }
+      DemoStore.activityRemote = server;
+      applyActivityCatalog([
+        ChildActivity(target, 'g0', 'Remote activity', 0, 3, 0, remote: true),
+      ]);
+      expect(await store.syncActivities(an), isTrue);
+      expect(server.done.values.single, {target});
+      expect(server.favorites.values.single, {target});
+      expect(store.completedActivities(an), {target, unmatched});
+      expect(store.favoriteActivities, {target, unmatched});
+      expect(
+        activityCatalogWithSaved(store.favoriteActivities).map((a) => a.id),
+        contains(unmatched),
+      );
+
+      await store.setActivityDone(an, alias, false);
+      await store.setActivityFavorite(alias, false);
+      expect(await store.syncActivities(an), isTrue);
+      expect(store.completedActivities(an), {unmatched});
+      expect(store.favoriteActivities, {unmatched});
+    },
+  );
+
+  test('old marks arriving after a remote removal do not restore it', () async {
+    final store = DemoStore.instance;
+    const alias = 'g0-0';
+    final target = bundledActivityAliases[alias]!;
+    activityCatalogState.value = bundledActivityCatalog;
+    DemoStore.activityRemote = null;
+    await store.setActivityDone(an, alias, true);
+    await store.setActivityFavorite(alias, true);
+    final account = (await store.linkedAccount(an))!;
+    await server.setDone(account, target, false);
+    await server.setFavorite(account.userId, target, false);
+    DemoStore.activityRemote = server;
+    applyActivityCatalog([
+      ChildActivity(target, 'g0', 'Remote activity', 0, 3, 0, remote: true),
+    ]);
+    expect(await store.syncActivities(an), isTrue);
+    expect(store.completedActivities(an), isEmpty);
+    expect(store.favoriteActivities, isEmpty);
+  });
+
+  test('favorites only need an account, even without a child or vaccination remote', () async {
+    final store = DemoStore.instance;
+    const id = '00000000-0000-4000-8000-000000009905';
+    await store.bindAuthenticatedUser({'id': id});
+    DemoStore.vaccinationRemote = null;
+    await store.setActivityFavorite(_massage, true);
+    expect(server.favorites[id], {_massage});
+    expect(store.children, isEmpty);
+    expect(store.favoriteActivities, {_massage});
   });
 }

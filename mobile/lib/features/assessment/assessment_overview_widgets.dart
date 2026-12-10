@@ -228,9 +228,17 @@ class _AssessmentMilestonesState extends State<AssessmentMilestones> {
               ],
             ),
             const SizedBox(height: 6),
-            Text(
-              '${_status(detail)} · Đến mốc ${assessmentDate(detail['opens_on'])}',
-              style: assessmentMuted,
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                AssessmentPill(_status(detail), neutral: true),
+                Text(
+                  'Đến mốc ${assessmentDate(detail['opens_on'])}',
+                  style: assessmentMuted,
+                ),
+              ],
             ),
             if (widget.completed.contains(selected)) ...[
               const SizedBox(height: 8),

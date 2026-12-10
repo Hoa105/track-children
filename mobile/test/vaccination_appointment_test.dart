@@ -52,9 +52,11 @@ void main() {
       find.byKey(const ValueKey('appointment-place')),
       'Trạm y tế phường',
     );
-    await tester.tap(find.byKey(const ValueKey('appointment-product')));
+    final product = find.byKey(const ValueKey('appointment-product'));
+    await tester.ensureVisible(product);
+    await tester.tap(product);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('MVVac · Việt Nam').last);
+    await tester.tap(find.text('MVVac - Việt Nam').last);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('appointment-save')));
     await tester.pumpAndSettle();
@@ -75,7 +77,7 @@ void main() {
     expect(booked.plannedProduct, 'mvvac');
 
     await openSheet(tester);
-    await tester.tap(find.text('Xóa thông tin đã lưu · dùng ngày dự kiến'));
+    await tester.tap(find.text('Xóa thông tin đã lưu - dùng ngày dự kiến'));
     await tester.pumpAndSettle();
     expect(store.vaccinations('child_an'), isEmpty);
   });

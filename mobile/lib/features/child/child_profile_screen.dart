@@ -6,10 +6,12 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../app_colors.dart';
 import '../../app_date_picker.dart';
+import '../../profile_avatar.dart';
 import '../../services/demo_store.dart';
+import '../growth/api_growth_repository.dart';
 import '../sharing/child_sharing_screen.dart';
 
-/// UI boundary: the host uploads [avatar] and persists the database fields.
+/// UI boundary for hosts that persist the profile and avatar change.
 typedef SaveChildProfile = Future<void> Function(
   Map<String, Object?> fields,
   XFile? avatar,
@@ -37,6 +39,7 @@ class ChildProfileScreen extends StatefulWidget {
 
 class _ChildProfileScreenState extends State<ChildProfileScreen> {
   final _formKey = GlobalKey<FormState>();
+  late final String _creationId = DemoStore.newChildId();
   late final TextEditingController _name;
   late final TextEditingController _weeks;
   late final TextEditingController _weight;
@@ -44,11 +47,14 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
   bool _saving = false;
   bool _attempted = false;
   bool _created = false;
+  String? _savedChildId;
   late bool _premature;
   String? _gender;
   DateTime? _birth;
   XFile? _avatarFile;
   Uint8List? _avatarBytes;
+  String? _avatarUrl;
+  bool _avatarChanged = false;
   late final List<SharingMember> _members;
   late final List<String> _pending;
 
@@ -75,12 +81,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
       );
     }
     final fields = widget.initialFields ?? {};
-    if (fields['avatar_base64'] != null &&
-        (fields['avatar_base64'] as String).isNotEmpty) {
-      try {
-        _avatarBytes = base64Decode(fields['avatar_base64'] as String);
-      } catch (_) {}
-    }
+    _setAvatar(fields);
     _editing = widget.initialFields == null;
     _name = TextEditingController(text: fields['full_name'] as String?);
     _weeks = TextEditingController(
@@ -92,6 +93,21 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
     _gender = fields['gender'] as String?;
     _birth = DateTime.tryParse(fields['date_of_birth']?.toString() ?? '');
     _premature = (int.tryParse(_weeks.text) ?? 40) < 37;
+  }
+
+  void _setAvatar(Map<String, Object?> fields) {
+    _avatarChanged = false;
+    _avatarFile = null;
+    _avatarUrl = fields['avatar_url'] as String?;
+    _avatarBytes = null;
+    final encoded = fields['avatar_base64'] as String?;
+    if (_avatarUrl == null && encoded != null && encoded.isNotEmpty) {
+      try {
+        _avatarBytes = base64Decode(encoded);
+      } on FormatException {
+        // An older cached avatar may be unreadable.
+      }
+    }
   }
 
   @override
@@ -111,6 +127,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
   }
 
   Future<void> _pickAvatar() async {
+    if (_saving) return;
     final source = await showModalBottomSheet<ImageSource?>(
       context: context,
       backgroundColor: SettingsColors.surface,
@@ -186,7 +203,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
                 ),
                 onTap: () => Navigator.pop(ctx, ImageSource.camera),
               ),
-              if (_avatarBytes != null)
+              if (_avatarBytes != null || _avatarUrl != null)
                 ListTile(
                   leading: Container(
                     width: 40,
@@ -211,7 +228,9 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
                     Navigator.pop(ctx);
                     setState(() {
                       _avatarBytes = null;
+                      _avatarUrl = null;
                       _avatarFile = null;
+                      _avatarChanged = true;
                     });
                   },
                 ),
@@ -230,11 +249,16 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
         imageQuality: 85,
       );
       if (file == null) return;
+      if (await file.length() > 5 * 1024 * 1024) {
+        if (mounted) _toast('Ảnh đại diện tối đa 5 MB.');
+        return;
+      }
       final bytes = await file.readAsBytes();
       if (mounted) {
         setState(() {
           _avatarFile = file;
           _avatarBytes = bytes;
+          _avatarChanged = true;
         });
       }
     } catch (_) {
@@ -264,6 +288,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     FocusScope.of(context).unfocus();
     setState(() => _attempted = true);
     if (!_formKey.currentState!.validate() ||
@@ -272,6 +297,8 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
       _toast('Vui lòng điền đủ thông tin tên, ngày sinh và giới tính.');
       return;
     }
+    final childId = _savedChildId ?? widget.initialFields?['id'] as String?;
+    final creating = widget.initialFields == null && !_created;
     final fields = <String, Object?>{
       'full_name': _name.text.trim(),
       'gender': _gender,
@@ -279,9 +306,10 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
           '${_birth!.year}-${_birth!.month.toString().padLeft(2, '0')}-${_birth!.day.toString().padLeft(2, '0')}',
       'gestational_weeks': int.tryParse(_weeks.text),
       'birth_weight_kg': double.tryParse(_weight.text.replaceAll(',', '.')),
-      'avatar_url': widget.initialFields?['avatar_url'],
-      'avatar_base64':
-          _avatarBytes != null ? base64Encode(_avatarBytes!) : null,
+      if (_avatarChanged)
+        'avatar_base64': _avatarBytes == null
+            ? null
+            : base64Encode(_avatarBytes!),
     };
 
     setState(() => _saving = true);
@@ -289,27 +317,34 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
       if (widget.onSave != null) {
         await widget.onSave!(fields, _avatarFile);
       } else {
-        final childId = await DemoStore.instance.saveChild(
-          widget.initialFields?['id'] as String?,
+        _savedChildId = await DemoStore.instance.saveChild(
+          childId,
           fields,
+          creationId: _creationId,
         );
-        if (childId.isNotEmpty) {
-          DemoStore.instance.selectChild(childId);
-        }
       }
+      ApiGrowthRepository.clearSharedCache();
       if (!mounted) return;
       setState(() {
+        final id = _savedChildId ?? childId;
+        final saved = id == null ? null : DemoStore.instance.childById(id);
+        if (saved != null) _setAvatar(saved);
         _editing = false;
         _created = true;
       });
       _toast(
-        widget.initialFields == null
-            ? 'Đã tạo hồ sơ bé thành công.'
-            : 'Đã lưu thay đổi hồ sơ bé.',
+        creating ? 'Đã tạo hồ sơ bé thành công.' : 'Đã lưu thay đổi hồ sơ bé.',
       );
 
-      if (widget.initialFields == null && widget.onOpenHomePreview != null) {
+      if (creating && widget.onOpenHomePreview != null) {
         widget.onOpenHomePreview!(_name.text.trim());
+      }
+    } on ChildAvatarSaveException catch (error) {
+      _savedChildId = error.childId;
+      if (mounted) {
+        _toast(
+          'Đã lưu hồ sơ. Chưa cập nhật được ảnh đại diện. Vui lòng thử lại.',
+        );
       }
     } catch (_) {
       if (mounted) _toast('Chưa lưu được hồ sơ. Vui lòng thử lại.');
@@ -372,7 +407,10 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
               ),
               const SizedBox(height: 6),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: SettingsColors.primarySoft,
                   borderRadius: BorderRadius.circular(12),
@@ -399,11 +437,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
                       value: birth,
                     ),
                   ),
-                  Container(
-                    width: 1,
-                    height: 38,
-                    color: SettingsColors.border,
-                  ),
+                  Container(width: 1, height: 38, color: SettingsColors.border),
                   Expanded(
                     child: _infoBlock(
                       icon: _gender == 'male' ? Icons.male : Icons.female,
@@ -484,12 +518,15 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
         children: [
           Icon(icon, size: 16, color: SettingsColors.textSecondary),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12,
-              color: SettingsColors.textSecondary,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                color: SettingsColors.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -532,6 +569,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
       ),
       const SizedBox(width: 12),
       Expanded(
+        flex: 3,
         child: Text(
           label,
           style: const TextStyle(
@@ -541,14 +579,19 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
           ),
         ),
       ),
-      Text(
-        value,
-        style: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-          color: isAccent
-              ? SettingsColors.primaryDark
-              : SettingsColors.textPrimary,
+      const SizedBox(width: 8),
+      Flexible(
+        flex: 2,
+        child: Text(
+          value,
+          textAlign: TextAlign.end,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: isAccent
+                ? SettingsColors.primaryDark
+                : SettingsColors.textPrimary,
+          ),
         ),
       ),
     ],
@@ -576,7 +619,11 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final isNewChild = widget.initialFields == null && !_created;
-    final avatarUrl = widget.initialFields?['avatar_url'] as String?;
+    final avatarUrl = _avatarUrl;
+    final childId = _savedChildId ?? widget.initialFields?['id'] as String?;
+    final canEdit =
+        DemoStore.instance.isChildOwner(childId) &&
+        widget.initialFields?['role'] != 'member';
 
     return Scaffold(
       backgroundColor: SettingsColors.background,
@@ -594,10 +641,13 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
         ),
         centerTitle: true,
         actions: [
-          if (!_editing)
+          if (!_editing && canEdit)
             IconButton(
               tooltip: 'Chỉnh sửa hồ sơ',
-              icon: const Icon(Icons.edit_outlined, color: SettingsColors.primary),
+              icon: const Icon(
+                Icons.edit_outlined,
+                color: SettingsColors.primary,
+              ),
               onPressed: () => setState(() => _editing = true),
             ),
         ],
@@ -641,26 +691,15 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
                                   ],
                                 ),
                                 clipBehavior: Clip.antiAlias,
-                                child: _avatarBytes != null
-                                    ? Image.memory(
-                                        _avatarBytes!,
-                                        fit: BoxFit.cover,
-                                      )
-                                    : (avatarUrl != null && avatarUrl.isNotEmpty)
-                                    ? Image.network(
-                                        avatarUrl,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (context, error, stackTrace) => const Icon(
-                                          Icons.child_care_rounded,
-                                          size: 44,
-                                          color: SettingsColors.textPrimary,
-                                        ),
-                                      )
-                                    : const Icon(
-                                        Icons.child_care_rounded,
-                                        size: 44,
-                                        color: SettingsColors.textPrimary,
-                                      ),
+                                child: ProfileAvatar(
+                                  preview: _avatarBytes,
+                                  url: avatarUrl,
+                                  fallback: const Icon(
+                                    Icons.child_care_rounded,
+                                    size: 44,
+                                    color: SettingsColors.textPrimary,
+                                  ),
+                                ),
                               ),
                               Positioned(
                                 right: 0,
@@ -771,9 +810,8 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
                                       const SizedBox(width: 12),
                                     Expanded(
                                       child: OutlinedButton.icon(
-                                        onPressed: () => setState(
-                                          () => _gender = item.$1,
-                                        ),
+                                        onPressed: () =>
+                                            setState(() => _gender = item.$1),
                                         style: OutlinedButton.styleFrom(
                                           minimumSize: const Size(0, 48),
                                           backgroundColor: _gender == item.$1
@@ -788,8 +826,9 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
                                             width: _gender == item.$1 ? 1.5 : 1,
                                           ),
                                           shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(14),
+                                            borderRadius: BorderRadius.circular(
+                                              14,
+                                            ),
                                           ),
                                         ),
                                         icon: Icon(
@@ -892,12 +931,14 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
                                       color: SettingsColors.textSecondary,
                                     ),
                                     const SizedBox(width: 8),
-                                    Text(
-                                      'Tuổi hiện tại: $_age',
-                                      style: const TextStyle(
-                                        color: SettingsColors.textPrimary,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
+                                    Expanded(
+                                      child: Text(
+                                        'Tuổi hiện tại: $_age',
+                                        style: const TextStyle(
+                                          color: SettingsColors.textPrimary,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -919,21 +960,24 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            SwitchListTile.adaptive(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text(
-                                'Bé sinh non (dưới 37 tuần)',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: SettingsColors.textPrimary,
+                            Material(
+                              type: MaterialType.transparency,
+                              child: SwitchListTile.adaptive(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  'Bé sinh non (dưới 37 tuần)',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: SettingsColors.textPrimary,
+                                  ),
                                 ),
+                                value: _premature,
+                                activeTrackColor: SettingsColors.primary,
+                                onChanged: (val) => setState(() {
+                                  _premature = val;
+                                  _weeks.text = val ? '35' : '40';
+                                }),
                               ),
-                              value: _premature,
-                              activeTrackColor: SettingsColors.primary,
-                              onChanged: (val) => setState(() {
-                                _premature = val;
-                                _weeks.text = val ? '35' : '40';
-                              }),
                             ),
                             const SizedBox(height: 12),
                             _field(
@@ -979,12 +1023,37 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
                                     setState(() => _premature = w < 37);
                                   }
                                 },
+                                validator: (value) {
+                                  final t = value?.trim() ?? '';
+                                  if (t.isEmpty) return null;
+                                  final w = int.tryParse(t);
+                                  if (w == null || w < 22 || w > 45) {
+                                    return 'Tuổi thai từ 22 đến 45 tuần.';
+                                  }
+                                  return null;
+                                },
                               ),
                             ),
                             _field(
                               'Cân nặng lúc sinh',
                               TextFormField(
                                 controller: _weight,
+                                validator: (value) {
+                                  final text = value?.trim() ?? '';
+                                  if (text.isEmpty) return null;
+                                  final weight = double.tryParse(
+                                    text.replaceAll(',', '.'),
+                                  );
+                                  if (weight == null ||
+                                      !weight.isFinite ||
+                                      weight <= 0 ||
+                                      weight > 99.99 ||
+                                      !RegExp(r'^\d+(?:[.,]\d{1,2})?$')
+                                          .hasMatch(text)) {
+                                    return 'Nhập cân nặng dương, tối đa 2 chữ số thập phân.';
+                                  }
+                                  return null;
+                                },
                                 keyboardType:
                                     const TextInputType.numberWithOptions(
                                       decimal: true,
@@ -1037,14 +1106,14 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
                           await Navigator.of(context).push<void>(
                             MaterialPageRoute(
                               builder: (_) => ChildSharingScreen(
-                                childId: widget.initialFields?['id'] as String?,
+                                childId: childId,
                                 members: _members,
                                 pending: _pending,
                               ),
                             ),
                           );
                           if (mounted) {
-                            final id = widget.initialFields?['id'] as String?;
+                            final id = childId;
                             if (id != null) {
                               setState(() {
                                 _members
@@ -1073,98 +1142,115 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-          decoration: const BoxDecoration(
-            color: SettingsColors.surface,
-            border: Border(top: BorderSide(color: SettingsColors.border)),
-          ),
-          child: !_editing
-              ? SizedBox(
-                  height: 52,
-                  child: FilledButton.icon(
-                    onPressed: () => setState(() => _editing = true),
-                    icon: const Icon(Icons.edit_outlined, size: 20),
-                    label: const Text(
-                      'Chỉnh sửa hồ sơ bé',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: SettingsColors.primary,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                    ),
-                  ),
-                )
-              : Row(
-                  children: [
-                    if (!isNewChild) ...[
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _saving
-                              ? null
-                              : () => setState(() => _editing = false),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(52),
-                            foregroundColor: SettingsColors.textSecondary,
-                            side: const BorderSide(color: SettingsColors.border),
+      bottomNavigationBar: !canEdit
+          ? null
+          : SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                decoration: const BoxDecoration(
+                  color: SettingsColors.surface,
+                  border: Border(top: BorderSide(color: SettingsColors.border)),
+                ),
+                child: !_editing
+                    ? SizedBox(
+                        height: 52,
+                        child: FilledButton.icon(
+                          onPressed: () => setState(() => _editing = true),
+                          icon: const Icon(Icons.edit_outlined, size: 20),
+                          label: const Text(
+                            'Chỉnh sửa hồ sơ bé',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: SettingsColors.primary,
+                            foregroundColor: Colors.white,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
                             ),
                           ),
-                          child: const Text(
-                            'Hủy',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                    ],
-                    Expanded(
-                      flex: isNewChild ? 1 : 2,
-                      child: FilledButton.icon(
-                        onPressed: _saving ? null : _save,
-                        icon: _saving
-                            ? const SizedBox.square(
-                                dimension: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
+                      )
+                    : Row(
+                        children: [
+                          if (!isNewChild) ...[
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: _saving
+                                    ? null
+                                    : () => setState(() {
+                                        _editing = false;
+                                        final saved = childId == null
+                                            ? null
+                                            : DemoStore.instance.childById(
+                                                childId,
+                                              );
+                                        _setAvatar(
+                                          saved ?? widget.initialFields ?? {},
+                                        );
+                                      }),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(52),
+                                  foregroundColor: SettingsColors.textSecondary,
+                                  side: const BorderSide(
+                                    color: SettingsColors.border,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
                                 ),
-                              )
-                            : const Icon(Icons.check_circle_rounded, size: 20),
-                        label: Text(
-                          _saving
-                              ? 'Đang lưu…'
-                              : isNewChild
-                              ? 'Lưu hồ sơ bé'
-                              : 'Lưu thay đổi',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
+                                child: const Text(
+                                  'Hủy',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                          ],
+                          Expanded(
+                            flex: isNewChild ? 1 : 2,
+                            child: FilledButton.icon(
+                              onPressed: _saving ? null : _save,
+                              icon: _saving
+                                  ? const SizedBox.square(
+                                      dimension: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.check_circle_rounded,
+                                      size: 20,
+                                    ),
+                              label: Text(
+                                _saving
+                                    ? 'Đang lưu…'
+                                    : isNewChild
+                                    ? 'Lưu hồ sơ bé'
+                                    : 'Lưu thay đổi',
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size.fromHeight(52),
+                                backgroundColor: SettingsColors.primary,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
-                          backgroundColor: SettingsColors.primary,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
-        ),
-      ),
+              ),
+            ),
     );
   }
 }
@@ -1191,23 +1277,15 @@ class _AvatarViewer extends StatelessWidget {
       ],
     ),
     clipBehavior: Clip.antiAlias,
-    child: bytes != null
-        ? Image.memory(bytes!, fit: BoxFit.cover)
-        : url != null && url!.isNotEmpty
-        ? Image.network(
-            url!,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) => const Icon(
-              Icons.child_care_rounded,
-              size: 44,
-              color: SettingsColors.textPrimary,
-            ),
-          )
-        : const Icon(
-            Icons.child_care_rounded,
-            size: 44,
-            color: SettingsColors.textPrimary,
-          ),
+    child: ProfileAvatar(
+      preview: bytes,
+      url: url,
+      fallback: const Icon(
+        Icons.child_care_rounded,
+        size: 44,
+        color: SettingsColors.textPrimary,
+      ),
+    ),
   );
 }
 
@@ -1272,7 +1350,10 @@ class _SharingCard extends StatelessWidget {
             if (pending > 0)
               Container(
                 margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: SettingsColors.primarySoft,
                   borderRadius: BorderRadius.circular(8),

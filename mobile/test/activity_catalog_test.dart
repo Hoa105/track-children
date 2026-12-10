@@ -35,6 +35,26 @@ void main() {
     expect(activityCatalog, same(bundledActivityCatalog));
   });
 
+  test('a mapped activity is shown once even if its backend group differs', () {
+    const local = 'g0-0';
+    final target = bundledActivityAliases[local]!;
+    expect(activityDisplayId(target), local);
+    applyActivityCatalog([
+      ChildActivity(
+        target,
+        'g3',
+        'Tư thế nằm sấp mỗi ngày',
+        0,
+        3,
+        5,
+        remote: true,
+      ),
+    ]);
+    expect(activityDisplayId(local), target);
+    expect(activityCatalog.any((a) => a.id == local), isFalse);
+    expect(activityCatalog.where((a) => a.id == target), hasLength(1));
+  });
+
   test('ActivityApi loads catalog, detail and image urls', () async {
     final api = ActivityApi(
       baseUrl: 'http://host:8000',
@@ -49,7 +69,10 @@ void main() {
                 'needsAdult': true,
                 'lyrics': null,
                 'sections': [
-                  {'title': 'Chuẩn bị', 'body': '- **Không gian:** Trên giường.'},
+                  {
+                    'title': 'Chuẩn bị',
+                    'body': '- **Không gian:** Trên giường.',
+                  },
                 ],
                 'steps': [
                   {

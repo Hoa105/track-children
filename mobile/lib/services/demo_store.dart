@@ -25,6 +25,12 @@ import '../models/video_insight.dart';
 
 export 'vaccination_remote.dart';
 
+class ChildAvatarSaveException implements Exception {
+  const ChildAvatarSaveException(this.childId, this.cause);
+  final String childId;
+  final Object cause;
+}
+
 /// Local, fictional test database. Never authenticates against a real service.
 /// Vaccination records are the exception: with [vaccinationRemote] set they are
 /// saved to the backend first and cached here. Diary entries are saved here
@@ -70,6 +76,8 @@ class DemoStore extends ChangeNotifier {
   Future<void>? _loading;
   Future<void>? _queue;
   final Map<String, int> _growthRevisions = {};
+  final Map<(String, String), Future<String>> _profileImports = {};
+  int _profileWrites = 0;
   late final _TeethingStore _teething = _TeethingStore(this);
   int _ownerEpoch = 0;
   int _revision = 0;
@@ -269,10 +277,13 @@ class DemoStore extends ChangeNotifier {
     return true;
   }
 
-  Future<void> logout() => _write((d) {
-    d['parentId'] = null;
-    d['childId'] = null;
-  });
+  Future<void> logout() async {
+    GrowthApi.instance.clear();
+    await _write((d) {
+      d['parentId'] = null;
+      d['childId'] = null;
+    });
+  }
 
   /// Local feature cache for a server-authenticated user, without credentials.
   Future<void> bindAuthenticatedUser(Map<String, dynamic> user) => _write((d) {
@@ -284,6 +295,10 @@ class DemoStore extends ChangeNotifier {
     parents.add(<String, dynamic>{
       ...?existing,
       ...user,
+      if (user['avatarUrl'] != null) 'avatar_base64': null,
+      if (!AuthService.instance.demoMode &&
+          AuthService.instance.user?['id'] == user['id'])
+        'serverAccount': true,
       'fullName': user['displayName'] ?? user['fullName'] ?? '',
       'username': user['username'] ?? '',
       'email': user['email'] ?? '',
@@ -308,6 +323,7 @@ class DemoStore extends ChangeNotifier {
         .firstOrNull;
     if (parent == null) return;
     parent.addAll(user);
+    if (user['avatarUrl'] != null) parent.remove('avatar_base64');
     parent['email'] = user['email'] ?? '';
     parent['phone'] = user['phone'] ?? '';
     parent['fullName'] = user['displayName'] ?? user['fullName'] ?? '';
@@ -316,38 +332,63 @@ class DemoStore extends ChangeNotifier {
   });
 
   Future<void> clearAuthenticatedCache() => _write((d) {
-    // Child features are still local: do not delete authored data on logout.
-    // Clear active selections; reads remain scoped to the authenticated owner.
+    // Keep offline drafts while clearing the active account and selection.
     d['parentId'] = null;
     d['childId'] = null;
   });
 
   Future<void> cacheAuthenticatedChildren(
     String owner,
-    List<Map<String, dynamic>> profiles,
-  ) => _write((d) {
-    if (d['parentId'] != owner) return;
-    (d['children'] as List).removeWhere(
-      (c) => c['parentId'] == owner && c['server'] == true,
-    );
-    // Bé do chính tài khoản này tạo trên máy và đã đăng ký lên máy chủ (serverIds)
-    // đã có sẵn: không thêm bản trùng. Bé của tài khoản khác dùng chung máy (vd.
-    // bé được chia sẻ cho mình) vẫn phải thêm.
-    final linked = <String>{
-      for (final entry in (d['serverIds'] as Map? ?? const {}).entries)
-        if ((d['children'] as List).any(
-          (c) => c['id'] == entry.key && c['parentId'] == owner,
-        ))
-          entry.value as String,
+    List<Map<String, dynamic>> profiles, {
+    int? beforeProfileWrites,
+  }) => _write((d) {
+    if (d['parentId'] != owner ||
+        (beforeProfileWrites != null && beforeProfileWrites != _profileWrites)) {
+      return;
+    }
+    final cached = (d['children'] as List).cast<Map<String, dynamic>>();
+    final mappings = d['serverIds'] as Map? ?? const {};
+    final localIds = <String, String>{
+      for (final child in cached.where((c) => c['parentId'] == owner))
+        (mappings[child['id']] ?? child['id']) as String: child['id'] as String,
     };
+    final visible = profiles.map((profile) => profile['id']).toSet();
+    cached.removeWhere(
+      (c) =>
+          c['parentId'] == owner &&
+          c['server'] == true &&
+          !visible.contains(mappings[c['id']] ?? c['id']),
+    );
     for (final profile in profiles) {
-      if (linked.contains(profile['id'])) continue;
-      (d['children'] as List).removeWhere(
-        (c) => c['id'] == profile['id'] && c['parentId'] == owner,
-      );
-      (d['children'] as List).add(GrowthApi.childFromApi(profile, owner));
+      final id = profile['id'] as String;
+      _mergeServerProfile(cached, owner, localIds[id] ?? id, profile);
+    }
+    if (!cached.any((c) => c['parentId'] == owner && c['id'] == d['childId'])) {
+      d['childId'] = null;
     }
   });
+
+  void _mergeServerProfile(
+    List<Map<String, dynamic>> cached,
+    String owner,
+    String localId,
+    Map<String, dynamic> profile,
+  ) {
+    final next = GrowthApi.childFromApi(profile, owner)..['id'] = localId;
+    final index = cached.indexWhere(
+      (c) => c['parentId'] == owner && c['id'] == localId,
+    );
+    if (index == -1) {
+      cached.add(next);
+      return;
+    }
+    // Keep the local ID and feature caches, including pending diary/media writes.
+    next.remove('records');
+    next.remove('members');
+    next.remove('pending');
+    if (next['avatar_url'] != null) cached[index].remove('avatar_base64');
+    cached[index].addAll(next);
+  }
   /// Chủ hồ sơ (hoặc bé tạo trên máy) có toàn quyền; người được chia sẻ chỉ có
   /// quyền theo từng mục do chủ hồ sơ cấp (F23).
   bool isChildOwner(String? childId) {
@@ -376,12 +417,15 @@ class DemoStore extends ChangeNotifier {
   bool get canShareOnServer =>
       AuthService.instance.user != null && !AuthService.instance.demoMode;
 
-  /// Id trên máy chủ của bé để chia sẻ. Bé tạo trên máy được đăng ký lên máy chủ
-  /// trước (PUT /dev/profiles, như khi đồng bộ nhật ký / tiêm chủng).
+  /// Resolve the canonical server ID before sharing or starting an assessment.
   Future<String> sharingChildId(String childId) async {
     final child = childById(childId);
     if (child == null) throw StateError('Không tìm thấy hồ sơ bé');
-    if (child['server'] == true) return childId;
+    if (child['server'] == true) return serverChildId(childId)!;
+    final owner = _profileOwner;
+    if (owner != null && !demoServerIds.containsKey(childId)) {
+      return _importChildProfile(owner, childId, child);
+    }
     final account = await linkedAccount(childId);
     if (account == null) {
       throw StateError('Cần kết nối máy chủ để chia sẻ hồ sơ bé');
@@ -394,19 +438,36 @@ class DemoStore extends ChangeNotifier {
     final user = AuthService.instance.user;
     if (user == null || AuthService.instance.demoMode) return;
     final owner = user['id'] as String;
+    final epoch = _ownerEpoch;
+    final beforeWrites = _profileWrites;
     final response = await AuthService.instance.authorizedRequest('GET', '/children');
-    if (AuthService.instance.user?['id'] != owner) return;
+    if (_profileOwner != owner || _ownerEpoch != epoch) return;
     final profiles = (response['children'] as List)
         .map((c) => Map<String, dynamic>.from(c as Map))
         .toList();
-    await cacheAuthenticatedChildren(owner, profiles);
-    final selected = _data['childId'] as String?;
-    if (selected != null && childById(selected) == null) {
-      await _write((d) => d['childId'] = null);
+    await cacheAuthenticatedChildren(
+      owner,
+      profiles,
+      beforeProfileWrites: beforeWrites,
+    );
+    for (final child in children) {
+      if (_profileOwner != owner || _ownerEpoch != epoch) return;
+      final id = child['id'] as String;
+      if (child['server'] != true && !demoServerIds.containsKey(id)) {
+        try {
+          await _importChildProfile(owner, id, child);
+        } on AuthException catch (error) {
+          if (error.code == 'NETWORK_ERROR' || !AuthService.instance.signedIn) {
+            break;
+          }
+          // A rejected older profile remains available on this device for correction.
+        }
+      }
     }
   }
 
   Future<void> selectChild(String id) async {
+    final epoch = _ownerEpoch;
     if (childById(id) == null) {
       throw StateError('Hồ sơ không thuộc tài khoản hiện tại');
     }
@@ -414,7 +475,25 @@ class DemoStore extends ChangeNotifier {
         childById(id)?['growthAccess'] != 'none') {
       await refreshGrowth(id);
     }
-    await _write((d) => d['childId'] = id);
+    final owner = _profileOwner;
+    final local = _findChild(id);
+    if (owner != null &&
+        local != null &&
+        local['server'] != true &&
+        !demoServerIds.containsKey(id)) {
+      try {
+        await _importChildProfile(owner, id, local);
+      } on AuthException {
+        if (_profileOwner != owner || _ownerEpoch != epoch) rethrow;
+        // The old profile remains usable locally until it can be synced or edited.
+      }
+    }
+    await _write((d) {
+      if (_ownerEpoch != epoch || _findChild(id) == null) {
+        throw AuthException('SESSION_CHANGED', {});
+      }
+      d['childId'] = id;
+    });
   }
 
   Future<void> saveParent(Map<String, Object?> fields) => _write((d) {
@@ -449,7 +528,141 @@ class DemoStore extends ChangeNotifier {
     d['parentId'] = id;
     d['childId'] = null;
   });
-  Future<String> saveChild(String? id, Map<String, Object?> fields) async {
+  String? get _profileOwner {
+    final auth = AuthService.instance;
+    final owner = auth.user?['id'] as String?;
+    return !auth.demoMode && owner == _data['parentId'] ? owner : null;
+  }
+
+  static String newChildId() => _uuidV4();
+
+  Map<String, dynamic> _profileBody(Map<String, Object?> fields) => {
+    'fullName': fields['full_name'],
+    'dateOfBirth': fields['date_of_birth'],
+    'gender': fields['gender'],
+    'gestationalWeeks': fields['gestational_weeks'],
+    'birthWeightKg': fields['birth_weight_kg'],
+  };
+
+  Future<String> _importChildProfile(
+    String owner,
+    String localId,
+    Map<String, Object?> fields,
+  ) {
+    final key = (owner, localId);
+    return _profileImports.putIfAbsent(key, () async {
+      try {
+        final epoch = _ownerEpoch;
+        final ids = await _serverIds([localId]);
+        if (_profileOwner != owner || _ownerEpoch != epoch) {
+          throw AuthException('SESSION_CHANGED', {});
+        }
+        final id = ids[localId]!;
+        final profile = await AuthService.instance.authorizedRequest(
+          'POST',
+          '/children',
+          body: {'id': id, ..._profileBody(fields)},
+        );
+        await _cacheSavedProfile(owner, epoch, localId, profile);
+        return id;
+      } finally {
+        _profileImports.remove(key);
+      }
+    });
+  }
+
+  Future<void> _cacheSavedProfile(
+    String owner,
+    int epoch,
+    String localId,
+    Map<String, dynamic> profile, {
+    bool select = false,
+  }) => _write((d) {
+    if (_profileOwner != owner || _ownerEpoch != epoch) {
+      throw AuthException('SESSION_CHANGED', {});
+    }
+    final cached = (d['children'] as List).cast<Map<String, dynamic>>();
+    _mergeServerProfile(cached, owner, localId, profile);
+    _profileWrites++;
+    if (select) d['childId'] = localId;
+  });
+
+  Future<String> saveChild(
+    String? id,
+    Map<String, Object?> fields, {
+    String? creationId,
+  }) async {
+    if (!signedIn) throw AuthException('SESSION_EXPIRED', {});
+    final owner = _profileOwner;
+    if (owner != null) {
+      final epoch = _ownerEpoch;
+      final existing = id == null ? null : _findChild(id);
+      if (id != null && (existing == null || !isChildOwner(id))) {
+        throw StateError('Không có quyền sửa hồ sơ');
+      }
+      final values = {...?existing, ...fields};
+      final localId = id ?? creationId ?? newChildId();
+      Map<String, dynamic> profile;
+      if (id == null) {
+        profile = await AuthService.instance.authorizedRequest(
+          'POST',
+          '/children',
+          body: {'id': localId, ..._profileBody(values)},
+        );
+      } else {
+        final remoteId = existing!['server'] == true
+            ? serverChildId(id)!
+            : await _importChildProfile(owner, id, values);
+        if (_profileOwner != owner || _ownerEpoch != epoch) {
+          throw AuthException('SESSION_CHANGED', {});
+        }
+        profile = await AuthService.instance.authorizedRequest(
+          'PUT',
+          '/children/$remoteId',
+          body: _profileBody(values),
+        );
+      }
+      await _cacheSavedProfile(
+        owner,
+        epoch,
+        localId,
+        profile,
+        select: id == null,
+      );
+      if (fields.containsKey('avatar_base64')) {
+        try {
+          final base64 = fields['avatar_base64'] as String?;
+          if (_profileOwner != owner || _ownerEpoch != epoch) {
+            throw AuthException('SESSION_CHANGED', {});
+          }
+          final remoteId = profile['id'] as String;
+          final url = await AuthService.instance.saveAvatar(
+            '/children/$remoteId/avatar',
+            base64 == null ? null : base64Decode(base64),
+          );
+          await _write((d) {
+            if (_profileOwner != owner || _ownerEpoch != epoch) {
+              throw AuthException('SESSION_CHANGED', {});
+            }
+            final cached = (d['children'] as List).firstWhere(
+              (c) => c['parentId'] == owner && c['id'] == localId,
+            ) as Map;
+            cached['avatar_url'] = url;
+            cached.remove('avatar_base64');
+            _profileWrites++;
+          });
+        } catch (error) {
+          throw ChildAvatarSaveException(localId, error);
+        }
+      }
+      return localId;
+    }
+    if (AuthService.instance.signedIn && !AuthService.instance.demoMode) {
+      throw AuthException('SESSION_CHANGED', {});
+    }
+    if (parent['serverAccount'] == true) {
+      throw AuthException('SESSION_EXPIRED', {});
+    }
     if (id != null &&
         childById(id)?['server'] == true &&
         !GrowthApi.instance.signedIn) {
@@ -463,13 +676,7 @@ class DemoStore extends ChangeNotifier {
       final result = await GrowthApi.instance.request(
         id == null ? 'POST' : 'PUT',
         id == null ? '/children' : '/children/$id',
-        {
-          'fullName': fields['full_name'],
-          'dateOfBirth': fields['date_of_birth'],
-          'gender': fields['gender'],
-          'gestationalWeeks': fields['gestational_weeks'],
-          'birthWeightKg': fields['birth_weight_kg'],
-        },
+        _profileBody(fields),
       );
       final next = GrowthApi.childFromApi(result, owner as String);
       await _write((d) {
@@ -535,7 +742,7 @@ class DemoStore extends ChangeNotifier {
     _growthRevisions[key] = revision;
     final result = await GrowthApi.instance.request(
       'GET',
-      '/children/$id/growth',
+      '/children/$id/growth/tracking',
     );
     await _write((d) {
       if (d['parentId'] != owner || _growthRevisions[key] != revision) return;
@@ -547,7 +754,7 @@ class DemoStore extends ChangeNotifier {
       c.addAll({
         'records': GrowthApi.recordsFromApi(result),
         'full_name': result['child']['fullName'],
-        'gender': result['child']['gender'],
+        'gender': result['child']['sex'] ?? result['child']['gender'],
         'date_of_birth': result['child']['dateOfBirth'],
         'growthAccess': result['child']['growthAccess'],
       });
@@ -991,141 +1198,200 @@ class DemoStore extends ChangeNotifier {
     }
   }
 
-  Set<String> completedActivities(String childId) => Set<String>.from(
-    _findChild(childId)?['completedActivities'] as List? ?? const [],
-  );
+  Set<String> completedActivities(String childId) => {
+    for (final id in _activityMarks(_findChild(childId), 'completedActivities'))
+      if (canEditChild(childId, 'activities') || id == activityDisplayId(id))
+        activityDisplayId(id),
+  };
 
-  Set<String> get favoriteActivities {
-    final activeParent = _parents.firstWhere(
-      (p) => p['id'] == _data['parentId'],
-      orElse: () => _parents.first,
-    );
-    return Set<String>.from(
-      activeParent['favoriteActivities'] as List? ?? const [],
-    );
+  Set<String> get favoriteActivities => {
+    for (final id in _activityMarks(
+      _parents.where((p) => p['id'] == _data['parentId']).firstOrNull,
+      'favoriteActivities',
+    ))
+      activityDisplayId(id),
+  };
+
+  Set<String> _activityMarks(Map? row, String field) =>
+      Set<String>.from(row?[field] as List? ?? const []);
+
+  Future<void>? _activityQueue;
+  Future<T> _queueActivity<T>(Future<T> Function() action) {
+    final previous = _activityQueue;
+    final result = (() async {
+      await previous;
+      return action();
+    })();
+    _activityQueue = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
   }
 
-  /// Library activities (uuid ids) are saved to the backend first, so a failed
-  /// request leaves the local state unchanged. Bundled ideas stay local.
-  Future<void> setActivityDone(
-    String childId,
-    String activityId,
-    bool done,
-  ) async {
-    if (childById(childId) == null) {
-      throw StateError('Không có quyền sửa hồ sơ');
+  void _checkActivitySession(String owner, int epoch) {
+    if (_data['parentId'] != owner || _ownerEpoch != epoch) {
+      throw AuthException('SESSION_CHANGED', {});
     }
-    if (!canEditChild(childId, 'activities')) throw StateError('Bạn chỉ có quyền xem mục này');
-    if (!activityCatalog.any((a) => a.id == activityId)) {
-      throw ArgumentError('Hoạt động không tồn tại');
+    if (parent['serverAccount'] == true && _profileOwner != owner) {
+      throw AuthException('SESSION_EXPIRED', {});
     }
-    final remote = activityRemote;
-    if (remote != null && _uuid.hasMatch(activityId)) {
-      final account = await linkedAccount(childId);
-      if (account != null) await remote.setDone(account, activityId, done);
-    }
-    return _write((d) {
-      final child = (d['children'] as List).firstWhere(
-        (c) => c['id'] == childId,
-      );
-      final ids = Set<String>.from(child['completedActivities'] as List? ?? []);
-      done ? ids.add(activityId) : ids.remove(activityId);
-      child['completedActivities'] = ids.toList();
-    });
   }
 
-  Future<void> setActivityFavorite(String activityId, bool favorite) async {
-    if (!signedIn) throw StateError('Vui lòng đăng nhập');
-    if (!activityCatalog.any((a) => a.id == activityId)) {
-      throw ArgumentError('Hoạt động không tồn tại');
-    }
-    final parentId = parent['id'];
-    final remote = activityRemote;
-    final anyChild = child;
-    // Yêu thích theo phụ huynh; cần 1 bé để đăng ký tài khoản (PUT /dev/profiles).
-    if (remote != null && anyChild != null && _uuid.hasMatch(activityId)) {
-      final account = await linkedAccount(anyChild['id'] as String);
-      if (account != null) {
-        await remote.setFavorite(account, activityId, favorite);
+  Map _activityRow(Map data, String owner, String? childId) {
+    final row = childId == null
+        ? (data['parents'] as List).cast<Map>().firstWhere((p) => p['id'] == owner)
+        : (data['children'] as List).cast<Map>().where(
+            (c) => c['id'] == childId && c['parentId'] == owner,
+          ).firstOrNull;
+    if (row == null) throw StateError('Hồ sơ không thuộc tài khoản hiện tại');
+    return row;
+  }
+
+  Future<void> setActivityDone(String childId, String activityId, bool done) =>
+      _saveActivityMark(childId, activityId, done);
+
+  Future<void> setActivityFavorite(String activityId, bool favorite) =>
+      _saveActivityMark(null, activityId, favorite);
+
+  Future<void> _saveActivityMark(String? childId, String id, bool value) {
+    final owner = _data['parentId'] as String?;
+    if (owner == null) return Future.error(StateError('Vui lòng đăng nhập'));
+    final epoch = _ownerEpoch;
+    return _queueActivity(() async {
+      _checkActivitySession(owner, epoch);
+      _activityRow(_data, owner, childId);
+      if (childId != null && !canEditChild(childId, 'activities')) {
+        throw StateError('Bạn chỉ có quyền xem mục này');
       }
-    }
-    return _write((d) {
-      final account = (d['parents'] as List).firstWhere(
-        (p) => p['id'] == parentId,
-      );
-      final ids = Set<String>.from(
-        account['favoriteActivities'] as List? ?? [],
-      );
-      favorite ? ids.add(activityId) : ids.remove(activityId);
-      account['favoriteActivities'] = ids.toList();
-    });
-  }
-
-  /// Replaces the library part of [childId]'s "Đã làm" and the parent's
-  /// favorites with the backend copy; bundled ideas (non-uuid ids) are kept.
-  ///
-  /// The first sync on this device uploads what was marked only locally.
-  /// Returns false when offline (the cache is kept).
-  Future<bool> syncActivities(String childId) async {
-    final remote = activityRemote;
-    if (remote == null) return false;
-    final parentId = _data['parentId'];
-    final Set<String> done, favorites;
-    try {
-      final account = await linkedAccount(childId);
-      if (account == null) return false;
-      Future<Set<String>> fetch() => remote.fetchDone(account);
-      final synced = Set<String>.from(_data['activitySynced'] as List? ?? []);
-      final keys = (child: 'child:$childId', parent: 'parent:$parentId');
-      var serverDone = await fetch();
-      var serverFavorites = await remote.fetchFavorites(account);
-      if (!synced.contains(keys.child) && canEditChild(childId, 'activities')) {
-        final localOnly = completedActivities(childId)
-            .where((id) => _uuid.hasMatch(id) && !serverDone.contains(id));
-        for (final id in localOnly) {
-          await remote.setDone(account, id, true);
+      if (!activityCatalog.any((activity) => activity.id == id) &&
+          !bundledActivityCatalog.any((activity) => activity.id == id)) {
+        throw ArgumentError('Hoạt động không tồn tại');
+      }
+      final remote = activityRemote;
+      final canonical = bundledActivityAliases[id] ?? id;
+      final synced = remote != null && _uuid.hasMatch(canonical);
+      if (remote != null && synced) {
+        if (childId == null) {
+          final userId = (await _serverIds([owner]))[owner]!;
+          _checkActivitySession(owner, epoch);
+          await remote.setFavorite(userId, canonical, value);
+        } else {
+          final account = await linkedAccount(childId);
+          _checkActivitySession(owner, epoch);
+          if (account == null) throw StateError('Hồ sơ chưa đồng bộ');
+          await remote.setDone(account, canonical, value);
         }
-        if (localOnly.isNotEmpty) serverDone = await fetch();
       }
-      if (!synced.contains(keys.parent)) {
-        final localOnly = favoriteActivities.where(
-          (id) => _uuid.hasMatch(id) && !serverFavorites.contains(id),
+      final field = childId == null ? 'favoriteActivities' : 'completedActivities';
+      await _write((data) {
+        _checkActivitySession(owner, epoch);
+        final row = _activityRow(data, owner, childId);
+        final marks = _activityMarks(row, field)
+          ..removeWhere((mark) => (bundledActivityAliases[mark] ?? mark) == canonical);
+        if (value) marks.add(synced ? canonical : id);
+        row[field] = marks.toList();
+      });
+    });
+  }
+
+  Future<bool> syncActivities(String childId) {
+    final owner = _data['parentId'] as String?;
+    final remote = activityRemote;
+    if (owner == null || remote == null) return Future.value(false);
+    final epoch = _ownerEpoch;
+    return _queueActivity(() async {
+      var favoritesSynced = false;
+      var progressSynced = false;
+      try {
+        _checkActivitySession(owner, epoch);
+        final userId = (await _serverIds([owner]))[owner]!;
+        _checkActivitySession(owner, epoch);
+        await _syncActivityMarks(
+          owner, epoch, null,
+          fetch: () => remote.fetchFavorites(userId),
+          importMark: (id) => remote.setFavorite(userId, id, true, legacyImport: true),
+          canImport: true,
         );
-        for (final id in localOnly) {
-          await remote.setFavorite(account, id, true);
-        }
-        if (localOnly.isNotEmpty) {
-          serverFavorites = await remote.fetchFavorites(account);
-        }
+        favoritesSynced = true;
+      } catch (_) {
+        // Keep cached favorites and try again on the next refresh.
       }
-      (done, favorites) = (serverDone, serverFavorites);
-    } catch (_) {
-      return false;
-    }
-    if (_data['parentId'] != parentId || childById(childId) == null) {
-      return false;
-    }
-    List<String> merge(List? local, Set<String> server) => [
-      ...?local?.cast<String>().where((id) => !_uuid.hasMatch(id)),
-      ...server,
-    ];
-    await _write((d) {
-      final c = (d['children'] as List).firstWhere((c) => c['id'] == childId);
-      c['completedActivities'] = merge(c['completedActivities'] as List?, done);
-      final account = (d['parents'] as List).firstWhere(
-        (p) => p['id'] == parentId,
-      );
-      account['favoriteActivities'] = merge(
-        account['favoriteActivities'] as List?,
-        favorites,
-      );
-      d['activitySynced'] = {
-        ...?(d['activitySynced'] as List?)?.cast<String>(),
-        'child:$childId',
-        'parent:$parentId',
-      }.toList();
+      try {
+        _checkActivitySession(owner, epoch);
+        if (childById(childId) != null && canViewChild(childId, 'activities')) {
+          final account = await linkedAccount(childId);
+          _checkActivitySession(owner, epoch);
+          if (account != null) {
+            await _syncActivityMarks(
+              owner, epoch, childId,
+              fetch: () => remote.fetchDone(account),
+              importMark: (id) => remote.setDone(account, id, true, legacyImport: true),
+              canImport: canEditChild(childId, 'activities'),
+            );
+            progressSynced = true;
+          }
+        }
+      } catch (_) {
+        // Keep cached progress and try again on the next refresh.
+      }
+      return favoritesSynced && (progressSynced || !canViewChild(childId, 'activities'));
     });
-    return true;
+  }
+
+  Future<void> _syncActivityMarks(
+    String owner,
+    int epoch,
+    String? childId, {
+    required Future<Set<String>> Function() fetch,
+    required Future<void> Function(String) importMark,
+    required bool canImport,
+  }) async {
+    final field = childId == null ? 'favoriteActivities' : 'completedActivities';
+    final key = childId == null ? 'parent:$owner' : 'child:$owner:$childId';
+    final synced = Set<String>.from(_data['activitySynced'] as List? ?? []);
+    final firstSync = !synced.contains(key) &&
+        (childId == null || !synced.contains('child:$childId'));
+    final published = {for (final a in activityCatalog) if (a.remote) a.id};
+    final original = _activityMarks(_activityRow(_data, owner, childId), field);
+    var server = await fetch();
+    final imported = <String>{};
+    if (canImport) {
+      final sent = <String>{};
+      for (final id in original) {
+        final mapped = bundledActivityAliases[id];
+        final target = mapped ?? (firstSync && _uuid.hasMatch(id) ? id : null);
+        if (target == null || !published.contains(target)) continue;
+        if (!server.contains(target) && sent.add(target)) {
+          _checkActivitySession(owner, epoch);
+          await importMark(target);
+        }
+        imported.add(id);
+      }
+      if (sent.isNotEmpty) {
+        _checkActivitySession(owner, epoch);
+        server = await fetch();
+      }
+    }
+
+    // A failed or unavailable catalog must not discard unsent old marks.
+    final unresolved = {
+      if (firstSync && canImport)
+        for (final id in original)
+          if (_uuid.hasMatch(id) && !imported.contains(id) && !server.contains(id)) id,
+    };
+    await _write((data) {
+      _checkActivitySession(owner, epoch);
+      final row = _activityRow(data, owner, childId);
+      row[field] = {
+        ...original.where((id) => !_uuid.hasMatch(id) && !imported.contains(id)),
+        ...unresolved,
+        ...server,
+      }.toList();
+      if (unresolved.isEmpty && canImport) {
+        data['activitySynced'] = {
+          ...?(data['activitySynced'] as List?)?.cast<String>(),
+          key,
+        }.toList();
+      }
+    });
   }
 
   Map<String, DateTime> teeth(String id) => {
@@ -1287,13 +1553,21 @@ class DemoStore extends ChangeNotifier {
   /// Backend identity for an accessible child. The remote can register a local
   /// profile when its development linking mode is enabled.
   Future<VaccinationAccount?> linkedAccount(String childId) async {
-    final remote = vaccinationRemote;
-    if (remote == null) return null;
+    final owner = _profileOwner;
+    final child = _findChild(childId);
+    if (owner != null && child != null && child['server'] != true &&
+        !demoServerIds.containsKey(childId)) {
+      await _importChildProfile(owner, childId, child);
+    }
     final account = await _account(childId);
     if (account == null) return null;
     // Bé người khác chia sẻ đã có trên máy chủ và thuộc chủ hồ sơ: không đăng ký
     // lại dưới tài khoản này (máy chủ từ chối 403), quyền do chia sẻ quyết định.
-    if (!isChildOwner(childId)) return account;
+    if (childById(childId)?['server'] == true || !isChildOwner(childId)) {
+      return account;
+    }
+    final remote = vaccinationRemote;
+    if (remote == null) return null;
     await remote.link(account);
     return account;
   }
@@ -1692,21 +1966,25 @@ final class _TeethingStore {
   }
 
   Future<void> refreshAccess(String childId) async {
+    final owner = root._data['parentId'];
+    final epoch = root._ownerEpoch;
     if (root.childById(childId)?['server'] != true ||
         AuthService.instance.user == null) {
       return;
     }
+    final serverId = root.serverChildId(childId);
     final response = await AuthService.instance.authorizedRequest(
       'GET',
       '/children',
     );
     final profile = (response['children'] as List)
         .cast<Map>()
-        .where((item) => item['id'] == childId)
+        .where((item) => item['id'] == serverId)
         .firstOrNull;
     await root._write((data) {
+      if (data['parentId'] != owner || root._ownerEpoch != epoch) return;
       final matches = (data['children'] as List).where(
-        (item) => item['id'] == childId,
+        (item) => item['id'] == childId && item['parentId'] == owner,
       );
       if (matches.isEmpty) return;
       final child = matches.first as Map;

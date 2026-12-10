@@ -1,5 +1,3 @@
-import 'dart:convert';
-import 'dart:typed_data';
 
 import '../../services/demo_store.dart';
 import '../notifications/notification_settings_screen.dart';
@@ -7,6 +5,7 @@ import '../notifications/notification_settings_screen.dart';
 import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
+import '../../profile_avatar.dart';
 import '../account/account_settings_screen.dart';
 import '../auth/parent_role.dart';
 import '../child/add_child_profile_screen.dart';
@@ -114,56 +113,6 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
                         size: 22,
                       ),
                       onTap: () => Navigator.of(context).pop(),
-                    ),
-                    const Divider(height: 1, color: SettingsColors.border),
-                    ListTile(
-                      leading: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: SettingsColors.border.withValues(alpha: 0.5),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Center(
-                          child: Text('🇬🇧', style: TextStyle(fontSize: 18)),
-                        ),
-                      ),
-                      title: const Text(
-                        'English',
-                        style: TextStyle(
-                          color: SettingsColors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      subtitle: const Text(
-                        'Tiếng Anh',
-                        style: TextStyle(
-                          color: SettingsColors.textSecondary,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                      trailing: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: SettingsColors.border,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Text(
-                          'Sắp ra mắt',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: SettingsColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        _toast('Ngôn ngữ Tiếng Anh sẽ được hỗ trợ trong phiên bản kế tiếp.');
-                      },
                     ),
                   ],
                 ),
@@ -377,7 +326,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
         builder: (_) => AddChildProfileScreen(
           onOpenHomePreview: (name) {
             Navigator.of(context).pop();
-            _toast('Đã lưu hồ sơ $name trong dữ liệu test.');
+            _toast('Đã lưu hồ sơ $name.');
           },
         ),
       ),
@@ -450,9 +399,6 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
                               onSessionExpired: widget.onLogout,
                               fullName:
                                   DemoStore.instance.parent['fullName']
-                                      as String,
-                              username:
-                                  DemoStore.instance.parent['username']
                                       as String,
                               email:
                                   DemoStore.instance.parent['email'] as String,
@@ -627,11 +573,11 @@ class _SettingsScreenState extends State<SettingsScreen> with DemoStoreBinding {
                         ),
                         icon: const Icon(Icons.science_outlined),
                         label: const Text(
-                          'Dữ liệu kiểm thử · chỉ lưu trên thiết bị',
+                          'Dữ liệu kiểm thử (chỉ lưu trên thiết bị)',
                         ),
                       ),
                       Text(
-                        'Bé Lớn Khôn · phiên bản 1.0.0',
+                        'Bé Lớn Khôn — phiên bản 1.0.0',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: SettingsColors.textSecondary,
@@ -662,13 +608,6 @@ class _ParentSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final fullName = DemoStore.instance.parent['fullName'] as String;
     final initial = fullName.isEmpty ? '?' : fullName.substring(0, 1);
-    final avatarBase64 = DemoStore.instance.parent['avatar_base64'] as String?;
-    Uint8List? avatarBytes;
-    if (avatarBase64 != null && avatarBase64.isNotEmpty) {
-      try {
-        avatarBytes = base64Decode(avatarBase64);
-      } catch (_) {}
-    }
     return Material(
       color: SettingsColors.surface,
       borderRadius: BorderRadius.circular(22),
@@ -693,21 +632,18 @@ class _ParentSummaryCard extends StatelessWidget {
                   border: Border.all(color: SettingsColors.surface, width: 2),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: avatarBytes != null
-                    ? Image.memory(
-                        avatarBytes,
-                        fit: BoxFit.cover,
-                        width: 64,
-                        height: 64,
-                      )
-                    : Text(
-                        initial,
-                        style: const TextStyle(
-                          color: SettingsColors.textPrimary,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 24,
-                        ),
-                      ),
+                child: ProfileAvatar(
+                  url: DemoStore.instance.parent['avatarUrl'] as String?,
+                  base64Data: DemoStore.instance.parent['avatar_base64'] as String?,
+                  fallback: Text(
+                    initial,
+                    style: const TextStyle(
+                      color: SettingsColors.textPrimary,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 24,
+                    ),
+                  ),
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -936,13 +872,6 @@ class _ChildProfilesSettingsScreen extends StatelessWidget {
           for (final child in children) ...[
             Builder(
               builder: (context) {
-                Uint8List? avatarBytes;
-                final base64Str = child['avatar_base64'] as String?;
-                if (base64Str != null && base64Str.isNotEmpty) {
-                  try {
-                    avatarBytes = base64Decode(base64Str);
-                  } catch (_) {}
-                }
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   decoration: BoxDecoration(
@@ -963,18 +892,15 @@ class _ChildProfilesSettingsScreen extends StatelessWidget {
                         shape: BoxShape.circle,
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: avatarBytes != null
-                          ? Image.memory(
-                              avatarBytes,
-                              fit: BoxFit.cover,
-                              width: 44,
-                              height: 44,
-                            )
-                          : const Icon(
-                              Icons.child_care_rounded,
-                              color: SettingsColors.textPrimary,
-                              size: 24,
-                            ),
+                      child: ProfileAvatar(
+                        url: child['avatar_url'] as String?,
+                        base64Data: child['avatar_base64'] as String?,
+                        fallback: const Icon(
+                          Icons.child_care_rounded,
+                          color: SettingsColors.textPrimary,
+                          size: 24,
+                        ),
+                      ),
                     ),
                     title: Row(
                       children: [

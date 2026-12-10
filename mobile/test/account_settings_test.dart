@@ -65,8 +65,8 @@ void main() {
         expect(DemoStore.instance.parent['fullName'], 'Fresh');
         expect(AuthService.instance.user!['displayName'], 'Fresh');
         if (!editing) {
-          expect(fields[2].controller!.text, 'fresh@example.com');
-          expect(fields[3].controller!.text, '');
+          expect(fields[1].controller!.text, 'fresh@example.com');
+          expect(fields[2].controller!.text, '');
         }
       },
     );
@@ -122,7 +122,6 @@ void main() {
     expect(fields[0].readOnly, false);
     expect(fields[1].readOnly, true);
     expect(fields[2].readOnly, true);
-    expect(fields[3].readOnly, true);
   });
 
   testWidgets('wrong password keeps dialog open for correction', (

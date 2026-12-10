@@ -1,8 +1,7 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
+import '../../profile_avatar.dart';
 import '../../services/demo_store.dart';
 import 'growth_repository.dart';
 export 'growth_repository.dart';
@@ -119,12 +118,14 @@ class _GrowthOverviewState extends State<GrowthOverview> {
       children: [
         Icon(icon, size: 14, color: GrowthColors.primary),
         const SizedBox(width: 4),
-        Text(
-          label,
-          style: const TextStyle(
-            color: GrowthColors.textSecondary,
-            fontSize: 12.5,
-            fontWeight: FontWeight.w700,
+        Flexible(
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: GrowthColors.textSecondary,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ],
@@ -149,54 +150,15 @@ class _GrowthOverviewState extends State<GrowthOverview> {
         ? (DemoStore.instance.childById(_repository.childId!) ??
             DemoStore.instance.child)
         : DemoStore.instance.child;
-    final avatarBase64 = child?['avatar_base64'] as String?;
-    final avatarUrl = child?['avatar_url'] as String?;
-
-    Widget avatarWidget;
-    if (avatarBase64 != null && avatarBase64.isNotEmpty) {
-      try {
-        final bytes = base64Decode(avatarBase64);
-        avatarWidget = ClipOval(
-          child: Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            width: 52,
-            height: 52,
-            errorBuilder: (_, _, _) => const Icon(
-              Icons.child_care_rounded,
-              color: GrowthColors.primary,
-              size: 28,
-            ),
-          ),
-        );
-      } catch (_) {
-        avatarWidget = const Icon(
-          Icons.child_care_rounded,
-          color: GrowthColors.primary,
-          size: 28,
-        );
-      }
-    } else if (avatarUrl != null && avatarUrl.isNotEmpty) {
-      avatarWidget = ClipOval(
-        child: Image.network(
-          avatarUrl,
-          fit: BoxFit.cover,
-          width: 52,
-          height: 52,
-          errorBuilder: (_, _, _) => const Icon(
-            Icons.child_care_rounded,
-            color: GrowthColors.primary,
-            size: 28,
-          ),
-        ),
-      );
-    } else {
-      avatarWidget = const Icon(
+    final avatarWidget = ProfileAvatar(
+      url: child?['avatar_url'] as String?,
+      base64Data: child?['avatar_base64'] as String?,
+      fallback: const Icon(
         Icons.child_care_rounded,
         color: GrowthColors.primary,
         size: 28,
-      );
-    }
+      ),
+    );
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -501,6 +463,7 @@ class _GrowthOverviewState extends State<GrowthOverview> {
                       TrackingHistoryScreen(
                         repository: _repository,
                         metric: metric,
+                        initialTabIndex: 1,
                       ),
                     ),
                     child: const Padding(

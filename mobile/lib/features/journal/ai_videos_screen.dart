@@ -58,7 +58,8 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
   /// Null = từ video đầu tiên đến video mới nhất (tự mở rộng khi có video mới).
   DateTimeRange? _picked;
   List<ProgressReview> _history = [];
-  String? _error;
+  String? _historyError;
+  String? _reviewError;
   bool _loadingHistory = true;
   bool _reviewing = false;
 
@@ -95,18 +96,20 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
   Future<void> _loadHistory() async {
     setState(() {
       _loadingHistory = true;
-      _error = null;
+      _historyError = null;
     });
     try {
       final history = await DemoStore.instance.progressReviews(widget.childId);
       if (!mounted) return;
       setState(() => _history = history);
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) setState(() => _historyError = e.message);
     } finally {
       if (mounted) setState(() => _loadingHistory = false);
     }
   }
+
+  Future<void> _refreshAll() => Future.wait([_refreshPending(), _loadHistory()]);
 
   DateTimeRange _fullRange(List<Map<String, dynamic>> entries) {
     final days = entries.map(_entryDay).toList()..sort();
@@ -139,7 +142,7 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
   Future<void> _review(List<String> insightIds) async {
     setState(() {
       _reviewing = true;
-      _error = null;
+      _reviewError = null;
     });
     try {
       final review = await DemoStore.instance.createProgressReview(
@@ -152,7 +155,7 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
         () => _history = [review, ..._history.where((r) => r.id != review.id)],
       );
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) setState(() => _reviewError = e.message);
     } finally {
       if (mounted) setState(() => _reviewing = false);
     }
@@ -208,14 +211,18 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
             iconTheme: const IconThemeData(color: JournalColors.textPrimary),
             title: const Text('Video đã phân tích AI', style: _heading),
           ),
-          body: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              AppLayout.pagePadding,
-              8,
-              AppLayout.pagePadding,
-              32,
-            ),
-            children: [
+          body: RefreshIndicator(
+            color: JournalColors.primary,
+            onRefresh: _refreshAll,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(
+                AppLayout.pagePadding,
+                8,
+                AppLayout.pagePadding,
+                32,
+              ),
+              children: [
               if (all.isEmpty)
                 const _Panel(
                   child: Column(
@@ -277,21 +284,38 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      usable.length >= 2
-                          ? '${usable.length} video AI đã nhận xét · '
-                                '$activities hoạt động trong khoảng này'
-                          : '${usable.length} video AI đã nhận xét trong khoảng '
-                                'này — cần ít nhất 2 video để tổng hợp',
-                      style: _caption,
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        _StatPill(
+                          label: '${usable.length} video AI đã nhận xét',
+                          highlight: usable.length >= 2,
+                        ),
+                        _StatPill(label: '$activities hoạt động'),
+                        if (inRange.length > usable.length)
+                          _StatPill(
+                            label:
+                                '${inRange.length - usable.length} chưa đạt',
+                          ),
+                      ],
                     ),
-                    if (usable.length > maxReviewVideos)
+                    if (usable.length < 2) ...[
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Bạn cần ít nhất 2 video AI đã nhận xét để tổng hợp.',
+                        style: _caption,
+                      ),
+                    ],
+                    if (usable.length > maxReviewVideos) ...[
+                      const SizedBox(height: 6),
                       const Text(
                         'Khoảng này có nhiều video, AI sẽ tổng hợp '
                         '$maxReviewVideos video gần nhất.',
                         style: _caption,
                       ),
+                    ],
                     const SizedBox(height: 12),
                     FilledButton.icon(
                       // Tạo đánh giá tổng hợp cần quyền sửa "Nhật ký" (người chỉ xem chỉ đọc lại)
@@ -324,14 +348,12 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
                             : 'Đánh giá tổng hợp',
                       ),
                     ),
-                    if (_error != null) ...[
+                    if (_reviewError != null) ...[
                       const SizedBox(height: 12),
-                      Text(_error!, style: _body.copyWith(color: _errorText)),
-                      if (!_loadingHistory && _history.isEmpty)
-                        TextButton(
-                          onPressed: _loadHistory,
-                          child: const Text('Tải lại lịch sử'),
-                        ),
+                      Text(
+                        _reviewError!,
+                        style: _body.copyWith(color: _errorText),
+                      ),
                     ],
                   ],
                 ),
@@ -365,6 +387,23 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
                     child: CircularProgressIndicator(),
                   ),
                 )
+              else if (_historyError != null && latest == null)
+                _Panel(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _historyError!,
+                        style: _body.copyWith(color: _errorText),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: _loadHistory,
+                        child: const Text('Tải lại lịch sử'),
+                      ),
+                    ],
+                  ),
+                )
               else if (latest == null)
                 const _Panel(
                   child: Text(
@@ -378,16 +417,37 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
               const SizedBox(height: 24),
               Text('Video trong khoảng này (${inRange.length})', style: _title),
               const SizedBox(height: 8),
-              for (final group in groups)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _ActivityPanel(childId: widget.childId, group: group),
-                ),
+              if (inRange.isEmpty)
+                _Panel(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Không có video nào trong khoảng thời gian đã chọn.',
+                        style: _body,
+                      ),
+                      if (_picked != null) ...[
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: () => setState(() => _picked = null),
+                          child: const Text('Xem tất cả video'),
+                        ),
+                      ],
+                    ],
+                  ),
+                )
+              else
+                for (final group in groups)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _ActivityPanel(childId: widget.childId, group: group),
+                  ),
             ],
           ],
+            ),
+          ),
         ),
-      ),
-    );
+      );
   },
 );
 }
@@ -448,24 +508,33 @@ class _ActivityPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(group.name, style: _title),
-          const SizedBox(height: 4),
-          Text(
-            '${group.entries.length} video · $usable video AI đã nhận xét',
-            style: _caption,
+          Row(
+            children: [
+              Expanded(child: Text(group.name, style: _title)),
+              const SizedBox(width: 8),
+              _StatPill(
+                label: '$usable/${group.entries.length} đạt',
+                highlight: usable > 0,
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          for (final (entry, insight) in group.entries)
+          const SizedBox(height: 10),
+          for (var i = 0; i < group.entries.length; i++) ...[
+            if (i > 0)
+              const Divider(height: 1, color: JournalColors.border),
             _VideoRow(
-              entry: entry,
-              insight: insight,
+              entry: group.entries[i].$1,
+              insight: group.entries[i].$2,
               onTap: () => Navigator.of(context).push<void>(
                 MaterialPageRoute(
-                  builder: (_) =>
-                      JournalEditorScreen(childId: childId, entry: entry),
+                  builder: (_) => JournalEditorScreen(
+                    childId: childId,
+                    entry: group.entries[i].$1,
+                  ),
                 ),
               ),
             ),
+          ],
         ],
       ),
     );
@@ -484,22 +553,28 @@ class _VideoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (icon, color, text) = switch (insight) {
+    final (icon, iconColor, badgeBg, statusLabel, text) = switch (insight) {
       _ when !insight.finished => (
         Icons.hourglass_top_rounded,
         JournalColors.textSecondary,
+        JournalColors.background,
+        'Đang xem',
         'AI đang xem video…',
       ),
       _ when usableInsight(insight) => (
         Icons.check_circle_outline_rounded,
         JournalColors.primary,
+        JournalColors.primarySoft,
+        'Đã nhận xét',
         insight.result!.comment.isNotEmpty
             ? insight.result!.comment
             : insight.result!.observations.firstOrNull ?? 'Đã có nhận xét',
       ),
       _ => (
         Icons.videocam_off_outlined,
-        JournalColors.textSecondary,
+        _errorText,
+        const Color(0xFFFFF4E0),
+        'Chưa đạt',
         insight.message ??
             (insight.result?.videoIssue.isNotEmpty ?? false
                 ? insight.result!.videoIssue
@@ -510,20 +585,54 @@ class _VideoRow extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 20, color: color),
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: badgeBg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 18, color: iconColor),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    _dateLabel(DateTime.parse(entry['date'] as String)),
-                    style: _caption,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        _dateLabel(DateTime.parse(entry['date'] as String)),
+                        style: _caption,
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: badgeBg,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          statusLabel,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: iconColor,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 4),
                   Text(
                     text,
                     style: _body,
@@ -533,15 +642,46 @@ class _VideoRow extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              color: JournalColors.textSecondary,
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Icon(
+                Icons.chevron_right_rounded,
+                color: JournalColors.textSecondary,
+              ),
             ),
           ],
         ),
       ),
     );
   }
+}
+
+class _StatPill extends StatelessWidget {
+  const _StatPill({required this.label, this.highlight = false});
+  final String label;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: highlight ? JournalColors.primarySoft : JournalColors.background,
+      borderRadius: BorderRadius.circular(999),
+      border: Border.all(
+        color: highlight
+            ? JournalColors.primary.withValues(alpha: 0.25)
+            : JournalColors.border,
+      ),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: highlight ? JournalColors.primary : JournalColors.textSecondary,
+      ),
+    ),
+  );
 }
 
 class _Panel extends StatelessWidget {

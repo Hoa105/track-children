@@ -104,7 +104,7 @@ abstract final class GrowthMeasurementGuides {
       imageAsset: 'measure_weight_infant.webp',
       imageCaption: 'Đặt bé nằm giữa cân em bé và chờ số ổn định.',
       imageAnnotations: ['Cân về 0', 'Bé nằm giữa cân', 'Luôn ở cạnh bé'],
-      shortHint: 'Nếu cân nằm, hãy cho bé nằm giữa cân.',
+      shortHint: 'Nếu có cân em bé, hãy cho bé nằm giữa cân.',
       preparation: 'Cân em bé đặt chắc chắn, khăn mỏng nếu cần.',
       steps: [
         'Đặt cân ở chỗ chắc chắn và chờ cân hiện số 0.',

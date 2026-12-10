@@ -77,6 +77,10 @@ void main() {
     (tester) async {
       DemoStore.resetInstanceForTesting();
       SharedPreferences.setMockInitialValues({});
+      await DemoStore.instance.login(
+        'demo@trackchildren.vn',
+        DemoStore.password,
+      );
       final childId = await DemoStore.instance.saveChild(null, {
         'full_name': 'Interaction test',
         'date_of_birth': '2025-01-01',

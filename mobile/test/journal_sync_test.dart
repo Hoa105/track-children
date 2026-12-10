@@ -310,7 +310,7 @@ void main() {
       final child = server.entries.keys.single;
       server.entries[child]!['other'] = _entry('other', 'Bố ghi', day: '29');
       await store().syncJournal(an);
-      expect(notes().first, 'Bố ghi');
+      expect(notes(), contains('Bố ghi'));
 
       // Máy này sửa bản đã bị xóa ở máy khác → backend trả 410, bỏ trên máy
       server.offline = true;

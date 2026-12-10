@@ -130,7 +130,7 @@ void main() {
       repo.failLoad = false;
       await tester.tap(find.text('Thử lại'));
       await tester.pumpAndSettle();
-      expect(find.text('Mốc 12 tháng · 06/11/2026'), findsOneWidget);
+      expect(find.text('Mốc 12 tháng (06/11/2026)'), findsOneWidget);
       expect(find.text('2'), findsOneWidget);
       expect(find.text('Chưa chắc chắn (1)'), findsOneWidget);
       expect(repo.starts, 0);

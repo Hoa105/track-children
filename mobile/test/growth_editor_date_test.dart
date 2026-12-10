@@ -128,7 +128,7 @@ void main() {
       );
       expect(dialog.firstDate, birth);
       expect(dialog.lastDate, today);
-      await tester.tap(find.text('Cancel'));
+      await tester.tap(find.text('Hủy'));
       await tester.pumpAndSettle();
       expect(repo.saved, isEmpty);
       expect(tester.takeException(), isNull);

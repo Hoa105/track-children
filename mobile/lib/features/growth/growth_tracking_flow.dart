@@ -1367,9 +1367,11 @@ class TrackingHistoryScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.metric,
+    this.initialTabIndex = 0,
   });
   final GrowthRepository repository;
   final GrowthMetric metric;
+  final int initialTabIndex;
   @override
   State<TrackingHistoryScreen> createState() => _TrackingHistoryScreenState();
 }
@@ -1409,6 +1411,7 @@ class _TrackingHistoryScreenState extends State<TrackingHistoryScreen> {
   Widget build(BuildContext context) => GrowthTheme(
     child: DefaultTabController(
       length: 2,
+      initialIndex: widget.initialTabIndex,
       child: Scaffold(
         backgroundColor: GrowthColors.background,
         appBar: AppBar(
@@ -1577,9 +1580,10 @@ class _TrackingHistoryScreenState extends State<TrackingHistoryScreen> {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  runSpacing: 4,
                   children: [
                     Text(
                       formatGrowthValue(latest.value).replaceAll('.', ','),
@@ -1590,7 +1594,6 @@ class _TrackingHistoryScreenState extends State<TrackingHistoryScreen> {
                         letterSpacing: -0.5,
                       ),
                     ),
-                    const SizedBox(width: 5),
                     Text(
                       widget.metric.unit,
                       style: const TextStyle(
@@ -1599,8 +1602,7 @@ class _TrackingHistoryScreenState extends State<TrackingHistoryScreen> {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    if (diffText != null) ...[
-                      const SizedBox(width: 10),
+                    if (diffText != null)
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
@@ -1623,7 +1625,6 @@ class _TrackingHistoryScreenState extends State<TrackingHistoryScreen> {
                           ),
                         ),
                       ),
-                    ],
                   ],
                 ),
                 const SizedBox(height: 4),

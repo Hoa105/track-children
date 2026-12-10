@@ -102,7 +102,7 @@ void main() {
     );
     expect(find.textContaining('Hôm nay'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField), '12,25');
-    await tester.tap(find.text('Lưu số đo'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Thêm số đo'));
     await tester.pumpAndSettle();
     final after = await repository.measurements(GrowthMetric.weight);
     expect(after.length, before + 1);
@@ -124,7 +124,14 @@ void main() {
       ),
     );
     await tester.enterText(find.byType(TextFormField), '90');
-    await tester.tap(find.text('Lưu số đo'));
+    final addBtn = find.widgetWithText(FilledButton, 'Thêm số đo');
+    await tester.scrollUntilVisible(
+      addBtn,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(addBtn);
+    await tester.tap(addBtn);
     await tester.pumpAndSettle();
     expect(
       find.text('Mẹ hãy xác nhận bé được đo nằm hay đứng.'),
@@ -136,7 +143,8 @@ void main() {
     );
     await tester.tap(find.text('Đứng đo chiều cao'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Lưu số đo'));
+    await tester.ensureVisible(addBtn);
+    await tester.tap(addBtn);
     await tester.pumpAndSettle();
     expect(
       (await repository.measurements(GrowthMetric.lengthHeight)).last.method,
@@ -154,7 +162,7 @@ void main() {
       ),
     );
     await tester.enterText(find.byType(TextFormField), '12,5');
-    await tester.tap(find.text('Lưu số đo'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Thêm số đo'));
     await tester.pumpAndSettle();
     expect(
       tester.widget<TextFormField>(find.byType(TextFormField)).controller!.text,
@@ -179,8 +187,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(PopupMenuButton<String>).first);
+    await tester.tap(find.text('Lịch sử'));
     await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('kg').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Xóa'));
     await tester.tap(find.text('Xóa'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Hủy'));
@@ -189,8 +200,7 @@ void main() {
       (await repository.measurements(GrowthMetric.weight)).length,
       weights,
     );
-    await tester.tap(find.byType(PopupMenuButton<String>).first);
-    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Xóa'));
     await tester.tap(find.text('Xóa'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Xóa'));
@@ -235,8 +245,19 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Bé có thể có nguy cơ thừa cân.'), findsOneWidget);
-      expect(find.text('01/11/2026'), findsOneWidget);
-      expect(find.text('02/11/2026'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Cân nặng: 10,0 kg'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Cân nặng: 10,0 kg'), findsOneWidget);
+      expect(find.text('Chiều cao: 76,0 cm'), findsOneWidget);
+      await tester.ensureVisible(find.text('Cân nặng: 10,0 kg'));
+      await tester.tap(find.text('Cân nặng: 10,0 kg'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('01/11/2026'), findsOneWidget);
+      await tester.tap(find.text('Đóng'));
+      await tester.pumpAndSettle();
       expect(find.textContaining('Z-score:'), findsNothing);
       expect(find.textContaining('xu hướng'), findsNothing);
     },

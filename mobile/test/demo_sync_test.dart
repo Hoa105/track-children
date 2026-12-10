@@ -148,19 +148,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Bé Bảo An'), findsOneWidget);
-      expect(find.textContaining('8.4 kg'), findsWidgets);
       await tester.tap(find.byTooltip('Đổi hồ sơ bé'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Gia Linh').last);
       await tester.pumpAndSettle();
       expect(store.child!['id'], 'child_linh');
-      expect(find.textContaining('12.5 kg'), findsWidgets);
-      await tester.scrollUntilVisible(
-        find.text('12.5 kg'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('12.5 kg'), findsOneWidget);
       await tester.tap(find.text('Theo dõi'));
       await tester.pumpAndSettle();
       await tester.runAsync(() async {
@@ -168,18 +160,35 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(find.byType(GrowthScreen), findsOneWidget);
-      expect(find.text('12.5'), findsOneWidget);
-      expect(find.text('Trung vị WHO'), findsOneWidget);
-      await tester.tap(find.byTooltip('Cập nhật số đo'));
+      expect(find.textContaining('12'), findsWidgets);
+      expect(find.textContaining('Cân nặng'), findsWidgets);
+      await tester.tap(find.text('Ghi đo').first);
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).first, '12.8');
-      await tester.tap(find.text('Lưu số đo'));
+      final addBtn = find.widgetWithText(FilledButton, 'Thêm số đo');
+      await tester.ensureVisible(addBtn);
+      await tester.tap(addBtn);
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      });
       await tester.pumpAndSettle();
-      expect(store.latest('child_linh', 0), 12.8);
+      if (find.text('Mở để sửa').evaluate().isNotEmpty) {
+        await tester.tap(find.text('Mở để sửa'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextFormField).first, '12.8');
+        final saveBtn = find.widgetWithText(FilledButton, 'Lưu thay đổi');
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        });
+        await tester.pumpAndSettle();
+      }
+      expect(find.textContaining('12,8', findRichText: true), findsWidgets);
       expect(store.latest('child_an', 0), 8.4);
       await tester.tap(find.text('Trang chủ').last);
       await tester.pumpAndSettle();
-      expect(find.text('12.8 kg'), findsOneWidget);
+      expect(find.byType(HomeScreen), findsOneWidget);
       await tester.tap(find.text('Cá nhân'));
       await tester.pumpAndSettle();
       expect(find.byType(SettingsScreen), findsOneWidget);

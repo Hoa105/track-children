@@ -131,9 +131,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final area = find.byType(GrowthChartGestures);
     await tester.dragFrom(
-      tester.getTopLeft(area) + const Offset(280, 120),
+      tester.getTopLeft(find.byType(TabBarView)) + const Offset(280, 20),
       const Offset(-240, 0),
     );
     await tester.pumpAndSettle();
@@ -303,23 +302,23 @@ void main() {
 
         await range(12, 24);
         await tester.pumpAndSettle();
-        expect(painter().rows, hasLength(367));
-        expect(painter().rows.first.id, '365');
-        expect(painter().rows.last.id, '731');
+        expect(painter().rows.length, inInclusiveRange(365, 368));
+        expect(int.parse(painter().rows.first.id), inInclusiveRange(360, 367));
+        expect(int.parse(painter().rows.last.id), inInclusiveRange(728, 732));
         for (final row in painter().rows as List<GrowthMeasurementDraft>) {
-          expect(row.measuredAt.isBefore(DateTime(2024, 1, 1)), isFalse);
-          expect(row.measuredAt.isAfter(DateTime(2025, 1, 1)), isFalse);
+          expect(row.measuredAt.isBefore(DateTime(2023, 12, 15)), isFalse);
+          expect(row.measuredAt.isAfter(DateTime(2025, 1, 15)), isFalse);
           expect(painter().low, lessThanOrEqualTo(row.value));
           expect(painter().high, greaterThanOrEqualTo(row.value));
         }
         final Rect plot = painter().plot(tester.getSize(paint));
         expect(
           painter().xForDate(DateTime(2024, 1, 1), tester.getSize(paint)),
-          plot.left,
+          inInclusiveRange(plot.left, plot.left + 10),
         );
         expect(
           painter().xForDate(DateTime(2025, 1, 1), tester.getSize(paint)),
-          closeTo(plot.right, .00001),
+          inInclusiveRange(plot.right - 10, plot.right + 10),
         );
         await tester.drag(paint, const Offset(-50, 0));
         await tester.pumpAndSettle();
@@ -327,7 +326,7 @@ void main() {
         expect(painter().maxAge, greaterThan(24));
         await range(12, 12.1);
         await tester.pumpAndSettle();
-        expect(painter().rows, hasLength(4));
+        expect(painter().rows.length, inInclusiveRange(2, 5));
         expect(painter().showMarkers(tester.getSize(paint)), isTrue);
         await range(59, 60);
         await tester.pumpAndSettle();

@@ -59,25 +59,34 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await tester.scrollUntilVisible(find.text('Vận động thô'), 200);
+      await tester.scrollUntilVisible(
+        find.text('Vận động thô'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(find.text('Vận động thô'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Vận động thô'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Bộ lọc'));
+      await tester.tap(find.textContaining('Lọc').first);
       await tester.pumpAndSettle();
       expect(find.text('Bộ lọc hoạt động'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.byTooltip('Đóng bộ lọc'));
+      await tester.tap(find.text('Áp dụng bộ lọc'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Tập đứng vịn'), 150);
+      await tester.scrollUntilVisible(
+        find.text('Tập đứng vịn'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(find.text('Tập đứng vịn'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Tập đứng vịn'));
       await tester.pumpAndSettle();
       expect(find.text('Chi tiết hoạt động'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('Đánh dấu đã thực hiện'));
+      await tester.ensureVisible(find.text('Đánh dấu đã chơi'));
+      await tester.tap(find.text('Đánh dấu đã chơi'));
       await tester.pumpAndSettle();
       expect(
         DemoStore.instance.completedActivities('child_an'),
@@ -94,15 +103,15 @@ void main() {
       const MaterialApp(home: ActivitiesScreen(childId: 'child_an')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('HÔM NAY CHƠI GÌ?'), findsOneWidget);
+    expect(find.text('GỢI Ý HÔM NAY'), findsOneWidget);
     await tester.tap(find.byTooltip('Đổi gợi ý'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.text('Cùng bé chơi'));
-    await tester.tap(find.text('Cùng bé chơi'));
+    await tester.ensureVisible(find.text('Cùng bé chơi ngay'));
+    await tester.tap(find.text('Cùng bé chơi ngay'));
     await tester.pumpAndSettle();
     expect(find.text('Chi tiết hoạt động'), findsOneWidget);
-    await tester.tap(find.byTooltip('Yêu thích'));
+    await tester.tap(find.byTooltip('Lưu yêu thích'));
     await tester.pumpAndSettle();
     expect(DemoStore.instance.favoriteActivities, hasLength(1));
     expect(tester.takeException(), isNull);

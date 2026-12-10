@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../profile_avatar.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app_colors.dart';
@@ -440,23 +441,21 @@ class AssessmentChildHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final child = DemoStore.instance.childById(childId),
         name = child?['full_name'] as String? ?? 'Bé';
-    final avatar = subtitle == null ? null : child?['avatar_url'] as String?;
-    final image = avatar == null || avatar.isEmpty
-        ? null
-        : NetworkImage(avatar);
     return Row(
       children: [
         CircleAvatar(
           radius: 24,
           backgroundColor: AssessmentColors.primarySoft,
-          foregroundImage: image,
-          onForegroundImageError: image == null ? null : (_, _) {},
-          child: Text(
+          child: ProfileAvatar(
+            url: child?['avatar_url'] as String?,
+            base64Data: child?['avatar_base64'] as String?,
+            fallback: Text(
             name.isEmpty ? 'B' : name.substring(0, 1),
             style: const TextStyle(
               color: AssessmentColors.primary,
               fontWeight: FontWeight.w800,
               fontSize: 17,
+            ),
             ),
           ),
         ),
@@ -834,7 +833,7 @@ class AssessmentDemoNote extends StatelessWidget {
   Widget build(BuildContext context) => const Padding(
     padding: EdgeInsets.only(top: 10),
     child: Text(
-      'Chế độ trải nghiệm · Bài và kết quả minh họa được lưu riêng trên máy.',
+      'Chế độ trải nghiệm: Bài và kết quả minh họa được lưu riêng trên máy.',
       style: assessmentMuted,
     ),
   );

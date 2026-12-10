@@ -194,8 +194,11 @@ class GrowthMeasurementChartState extends State<GrowthMeasurementChart> {
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: GrowthColors.border),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 6,
                 children: [
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

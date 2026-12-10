@@ -99,7 +99,7 @@ class _AssessmentResultScreenState extends State<AssessmentResultScreen> {
                     AssessmentChildHeader(
                       childId: widget.childId,
                       subtitle:
-                          'Mốc ${snapshot.age} tháng · ${assessmentDate(snapshot.data['completed_at'])}',
+                          'Mốc ${snapshot.age} tháng (${assessmentDate(snapshot.data['completed_at'])})',
                     ),
                   if (widget.isDemo) const AssessmentDemoNote(),
                   const SizedBox(height: 20),
@@ -497,7 +497,7 @@ class AssessmentAnswersScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AssessmentScaffold(
     backgroundColor: AssessmentColors.background,
-    appBar: assessmentAppBar('Đáp án · ${attempt.age} tháng'),
+    appBar: assessmentAppBar('Đáp án mốc ${attempt.age} tháng'),
     body: SafeArea(
       top: false,
       child: ListView(

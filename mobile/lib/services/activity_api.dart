@@ -4,36 +4,42 @@ import 'package:http/http.dart' as http;
 
 import '../models/activity.dart';
 import 'api_config.dart';
-import 'authorized_client.dart';
+import 'auth_service.dart';
 import 'vaccination_remote.dart';
 
 /// Backend storage for "Đã làm" (per child) and "Yêu thích" (per parent).
-/// Only library activities (uuid ids) live there; bundled ideas stay local.
 abstract class ActivityRemote {
   Future<Set<String>> fetchDone(VaccinationAccount account);
-  Future<void> setDone(VaccinationAccount account, String activityId, bool done);
-  Future<Set<String>> fetchFavorites(VaccinationAccount account);
-  Future<void> setFavorite(
+  Future<void> setDone(
     VaccinationAccount account,
     String activityId,
-    bool favorite,
-  );
+    bool done, {
+    bool legacyImport = false,
+  });
+  Future<Set<String>> fetchFavorites(String userId);
+  Future<void> setFavorite(
+    String userId,
+    String activityId,
+    bool favorite, {
+    bool legacyImport = false,
+  });
 }
 
-/// REST client for backend/app/features/activities/router.py. The library
-/// itself needs no login; progress and favorites use the dev X-User-Id header
-/// like [VaccinationApi].
+/// REST client for the public library and authenticated progress and favorites.
 class ActivityApi implements ActivityRemote {
   ActivityApi({http.Client? client, String? baseUrl})
-    : _client = client ?? AuthorizedClient(),
+    : _client = client ?? http.Client(),
+      _authenticate = client == null,
       _baseUrl = baseUrl ?? rootApiBaseUrl;
 
   static ActivityApi instance = ActivityApi();
 
   final http.Client _client;
+  final bool _authenticate;
   final String _baseUrl;
   static const _timeout = Duration(seconds: 8);
   final _details = <String, ActivityDetail>{};
+  Future<void>? _catalogRefresh;
 
   /// Absolute url for a backend path such as `/static/activities/g001/main.jpg`.
   String imageUrl(String path) =>
@@ -62,10 +68,20 @@ class ActivityApi implements ActivityRemote {
     return body;
   }
 
-  Map<String, String> _headers(VaccinationAccount account) => {
-    'Content-Type': 'application/json',
-    'X-User-Id': account.userId,
-  };
+  Future<Map<String, String>> _headers(String userId) async {
+    const headers = {'Content-Type': 'application/json'};
+    if (!_authenticate) return headers;
+    final auth = AuthService.instance;
+    if (auth.user?['id'] != userId) throw AuthException('SESSION_CHANGED', {});
+    final token = await auth.accessToken();
+    if (auth.user?['id'] != userId) throw AuthException('SESSION_CHANGED', {});
+    if (token == null) throw AuthException('SESSION_EXPIRED', {});
+    return {...headers, 'Authorization': 'Bearer $token'};
+  }
+
+  Uri _legacyImport(Uri uri, bool legacyImport) => legacyImport
+      ? uri.replace(queryParameters: {'legacyImport': 'true'})
+      : uri;
 
   Uri _progress(VaccinationAccount account, [String? activityId]) => Uri.parse(
     '$_baseUrl/children/${account.childId}/activity-progress'
@@ -80,7 +96,7 @@ class ActivityApi implements ActivityRemote {
   @override
   Future<Set<String>> fetchDone(VaccinationAccount account) async {
     final body = await _send(
-      _client.get(_progress(account), headers: _headers(account)),
+      _client.get(_progress(account), headers: await _headers(account.userId)),
     );
     return {
       for (final p in (body as List).cast<Map<String, dynamic>>())
@@ -92,33 +108,41 @@ class ActivityApi implements ActivityRemote {
   Future<void> setDone(
     VaccinationAccount account,
     String activityId,
-    bool done,
-  ) => _send(
-    _client.put(
-      _progress(account, activityId),
-      headers: _headers(account),
-      body: jsonEncode({'done': done}),
-    ),
-  );
+    bool done, {
+    bool legacyImport = false,
+  }) async {
+    await _send(
+      _client.put(
+        _legacyImport(_progress(account, activityId), legacyImport),
+        headers: await _headers(account.userId),
+        body: jsonEncode({'done': done}),
+      ),
+    );
+  }
 
   @override
-  Future<Set<String>> fetchFavorites(VaccinationAccount account) async {
+  Future<Set<String>> fetchFavorites(String userId) async {
     final body = await _send(
-      _client.get(_favorite(), headers: _headers(account)),
+      _client.get(_favorite(), headers: await _headers(userId)),
     );
     return (body as List).cast<String>().toSet();
   }
 
   @override
   Future<void> setFavorite(
-    VaccinationAccount account,
+    String userId,
     String activityId,
-    bool favorite,
-  ) => _send(
-    favorite
-        ? _client.put(_favorite(activityId), headers: _headers(account))
-        : _client.delete(_favorite(activityId), headers: _headers(account)),
-  );
+    bool favorite, {
+    bool legacyImport = false,
+  }) async {
+    final headers = await _headers(userId);
+    final uri = _favorite(activityId);
+    await _send(
+      favorite
+          ? _client.put(_legacyImport(uri, legacyImport), headers: headers)
+          : _client.delete(uri, headers: headers),
+    );
+  }
 
   /// Published activities, youngest first.
   Future<List<ChildActivity>> fetchCatalog() async {
@@ -128,6 +152,10 @@ class ActivityApi implements ActivityRemote {
         ChildActivity.fromJson(a),
     ];
   }
+
+  Future<void> refreshCatalog() => _catalogRefresh ??= fetchCatalog()
+      .then(applyActivityCatalog)
+      .whenComplete(() => _catalogRefresh = null);
 
   /// Steps, photos and guide of one activity; cached for the session.
   Future<ActivityDetail> fetchDetail(String id) async =>

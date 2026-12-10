@@ -88,7 +88,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
   test(
-    'assessment remains visible after thirty days and stops after completion',
+    'assessment stays visible within thirty days and stops after expiry or completion',
     () {
       final store = DemoStore.instance;
       final opened = DateTime(2026, 9, 1);
@@ -101,10 +101,15 @@ void main() {
         ],
       };
       AssessmentReminders.instance.put('child_an', state);
-      final notices = careNotifications(store, now: DateTime(2026, 11, 20));
+      final active = careNotifications(store, now: DateTime(2026, 9, 25));
       expect(
-        notices.any((n) => n.kind == 'assessment' && n.childId == 'child_an'),
+        active.any((n) => n.kind == 'assessment' && n.childId == 'child_an'),
         isTrue,
+      );
+      final expired = careNotifications(store, now: DateTime(2026, 11, 20));
+      expect(
+        expired.any((n) => n.kind == 'assessment' && n.childId == 'child_an'),
+        isFalse,
       );
       AssessmentReminders.instance.put('child_an', {
         ...state,
@@ -168,8 +173,14 @@ void main() {
     expect(find.text('Nhắc số đo: Bảo An'), findsOneWidget);
     expect(find.text('Cân nặng'), findsOneWidget);
     expect(find.text('Chiều dài / Chiều cao'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Vòng đầu'), 120);
     expect(find.text('Vòng đầu'), findsOneWidget);
     expect(find.text('Theo độ tuổi'), findsWidgets);
     expect(find.text('Lưu cài đặt'), findsOneWidget);
+    final saveButton = find.ancestor(
+      of: find.text('Lưu cài đặt'),
+      matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+    );
+    expect(tester.widget<FilledButton>(saveButton).onPressed, isNull);
   });
 }

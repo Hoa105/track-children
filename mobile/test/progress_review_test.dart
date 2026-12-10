@@ -186,10 +186,8 @@ void main() {
 
       expect(reviews.created, isEmpty); // mở màn không gọi AI
       expect(find.text('01/09/2026 – 05/10/2026'), findsOneWidget);
-      expect(
-        find.text('3 video AI đã nhận xét · 2 hoạt động trong khoảng này'),
-        findsOneWidget,
-      );
+      expect(find.text('3 video AI đã nhận xét'), findsOneWidget);
+      expect(find.text('2 hoạt động'), findsOneWidget);
       expect(find.text('Kết quả gần nhất'), findsOneWidget);
       // Chỉ kết quả gần nhất, lịch sử nằm ở màn khác
       expect(find.text('Bé nhảy tự tin hơn.'), findsOneWidget);
@@ -260,10 +258,8 @@ void main() {
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
     expect(find.text('15/09/2026 – 05/10/2026'), findsOneWidget);
-    expect(
-      find.text('2 video AI đã nhận xét · 2 hoạt động trong khoảng này'),
-      findsOneWidget,
-    );
+    expect(find.text('2 video AI đã nhận xét'), findsOneWidget);
+    expect(find.text('2 hoạt động'), findsOneWidget);
     expect(find.text('Video trong khoảng này (3)'), findsOneWidget);
 
     await tester.tap(find.text('Đánh giá tổng hợp').last);

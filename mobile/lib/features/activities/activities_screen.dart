@@ -47,7 +47,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
   // Lựa chọn độ tuổi: 0 = tất cả, 1 = đúng tuổi bé (nếu biết), sau đó là các khoảng cố định.
   late final List<String> _ageLabels = [
     'Tất cả độ tuổi',
-    if (_childMonths != null) 'Tuổi của bé · $_childMonths tháng',
+    if (_childMonths != null) 'Tuổi của bé ($_childMonths tháng)',
     for (final r in _ranges) '${r.$1}–${r.$2} tháng',
   ];
   int get _childAge => _childMonths == null ? 0 : 1;
@@ -80,7 +80,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
   @override
   void initState() {
     super.initState();
-    _age = _childAge;
+    _age = widget.group == null ? 0 : _childAge;
   }
 
   Future<void> _filters() async {
@@ -225,7 +225,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
               DateTime.parse(child['date_of_birth'] as String),
               DateTime.now(),
             );
-      final items = activityCatalog.where((a) {
+      final items = activityCatalogWithSaved({...done, ...favorites}).where((a) {
         if (widget.group == null
             ? !favorites.contains(a.id)
             : a.groupId != widget.group!.id) {
@@ -405,9 +405,11 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
               child: Row(
                 children: [
-                  Text(
-                    '${items.length} hoạt động phù hợp',
-                    style: _secondary.copyWith(fontWeight: FontWeight.w500),
+                  Expanded(
+                    child: Text(
+                      '${items.length} hoạt động phù hợp',
+                      style: _secondary.copyWith(fontWeight: FontWeight.w500),
+                    ),
                   ),
                 ],
               ),
@@ -495,19 +497,64 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     const SizedBox(height: 6),
-                                    Row(
+                                    Wrap(
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      spacing: 6,
+                                      runSpacing: 4,
                                       children: [
-                                        Icon(
-                                          Icons.schedule_rounded,
-                                          size: 13,
-                                          color: ActivitiesColors.textSecondary,
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: ActivitiesColors.primarySoft,
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.schedule_rounded,
+                                                size: 12,
+                                                color: ActivitiesColors
+                                                    .primaryDark,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                a.durationLabel,
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: ActivitiesColors
+                                                      .primaryDark,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
-                                        const SizedBox(width: 4),
-                                        Text(a.durationLabel, style: _secondary),
-                                        const SizedBox(width: 6),
-                                        const Text('·', style: _secondary),
-                                        const SizedBox(width: 6),
-                                        Text(a.ageLabel, style: _secondary),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: ActivitiesColors.primarySoft,
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                          ),
+                                          child: Text(
+                                            a.ageLabel,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: ActivitiesColors
+                                                  .primaryDark,
+                                            ),
+                                          ),
+                                        ),
                                       ],
                                     ),
                                     if (done.contains(a.id)) ...[
@@ -656,13 +703,15 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       _detail?.guide ?? activitySections(widget.activity);
 
   Future<void> _save(bool favorite) async {
+    if (_saving) return;
     setState(() => _saving = true);
     final store = DemoStore.instance;
+    final displayId = activityDisplayId(widget.activity.id);
     try {
       if (favorite) {
         await store.setActivityFavorite(
           widget.activity.id,
-          !store.favoriteActivities.contains(widget.activity.id),
+          !store.favoriteActivities.contains(displayId),
         );
       } else {
         await store.setActivityDone(
@@ -670,7 +719,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
           widget.activity.id,
           !store
               .completedActivities(widget.childId)
-              .contains(widget.activity.id),
+              .contains(displayId),
         );
       }
       if (mounted) {
@@ -681,10 +730,10 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             content: Text(
               favorite
-                  ? (store.favoriteActivities.contains(widget.activity.id)
+                  ? (store.favoriteActivities.contains(activityDisplayId(widget.activity.id))
                       ? 'Đã thêm vào yêu thích'
                       : 'Đã bỏ yêu thích')
-                  : (store.completedActivities(widget.childId).contains(widget.activity.id)
+                  : (store.completedActivities(widget.childId).contains(activityDisplayId(widget.activity.id))
                       ? 'Đã ghi nhận hoàn thành cùng bé'
                       : 'Đã hủy đánh dấu hoàn thành'),
             ),
@@ -709,13 +758,14 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: DemoStore.instance,
+    listenable: Listenable.merge([DemoStore.instance, activityCatalogState]),
     builder: (context, _) {
       final a = widget.activity;
       final store = DemoStore.instance;
       final group = activityGroups.firstWhere((g) => g.id == a.groupId);
-      final done = store.completedActivities(widget.childId).contains(a.id);
-      final favorite = store.favoriteActivities.contains(a.id);
+      final id = activityDisplayId(a.id);
+      final done = store.completedActivities(widget.childId).contains(id);
+      final favorite = store.favoriteActivities.contains(id);
 
       return Scaffold(
         backgroundColor: ActivitiesColors.background,
@@ -991,10 +1041,11 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
               child: Row(
                 children: [
                   Expanded(
-                    flex: 1,
+                    flex: 2,
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: ActivitiesColors.primaryDark,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
                         side: const BorderSide(
                           color: ActivitiesColors.primary,
                           width: 1.5,
@@ -1021,19 +1072,22 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                       icon: const Icon(Icons.edit_note_rounded, size: 20),
                       label: const Text(
                         'Nhật ký',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    flex: 2,
+                    flex: 3,
                     child: FilledButton.icon(
                       style: FilledButton.styleFrom(
                         backgroundColor: done
                             ? ActivitiesColors.primaryDark
                             : ActivitiesColors.primary,
                         foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
                         ),
@@ -1061,6 +1115,8 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                             : done
                             ? 'Bỏ đánh dấu'
                             : 'Đánh dấu đã chơi',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),

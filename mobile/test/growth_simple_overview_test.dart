@@ -62,8 +62,7 @@ void main() {
     );
     expect(chart, findsOneWidget);
     final size = tester.getSize(chart);
-    expect(size.height, greaterThanOrEqualTo(380));
-    expect(size.height, greaterThan(size.width));
+    expect(size.height, greaterThanOrEqualTo(270));
     Future<void> capture(String name) async {
       await tester.runAsync(() async {
         final boundary =

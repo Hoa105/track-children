@@ -128,6 +128,13 @@ class _JournalScreenState extends State<JournalScreen> {
             (!date.isBefore(_range!.start) &&
                 date.isBefore(_range!.end.add(const Duration(days: 1))));
       }).toList();
+      final analysedCount =
+          DemoStore.instance.analysedJournalEntries(widget.childId).length;
+      void openAiVideos() => Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => AiVideosScreen(childId: widget.childId),
+        ),
+      );
       return JournalTheme(
         builder: (context) => Scaffold(
           backgroundColor: JournalColors.background,
@@ -140,14 +147,33 @@ class _JournalScreenState extends State<JournalScreen> {
             title: const Text('Nhật ký', style: _heading),
             actions: [
               if (child != null && canView)
-                IconButton(
-                  tooltip: 'Video đã phân tích AI',
-                  onPressed: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => AiVideosScreen(childId: widget.childId),
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: TextButton.icon(
+                    onPressed: openAiVideos,
+                    style: TextButton.styleFrom(
+                      backgroundColor: JournalColors.primarySoft,
+                      foregroundColor: JournalColors.primary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                        side: BorderSide(
+                          color: JournalColors.primary.withValues(alpha: 0.25),
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.insights_rounded, size: 18),
+                    label: const Text(
+                      'Phân tích AI',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                  icon: const Icon(Icons.insights_outlined),
                 ),
               IconButton(
                 tooltip: 'Lọc theo thời gian',
@@ -178,6 +204,98 @@ class _JournalScreenState extends State<JournalScreen> {
                   ),
                   children: [
                     if (!canEdit) const ReadOnlyNotice(),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Material(
+                        color: JournalColors.primarySoft,
+                        borderRadius: BorderRadius.circular(20),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: openAiVideos,
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: JournalColors.primary.withValues(
+                                  alpha: 0.28,
+                                ),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: JournalColors.primary,
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: const Icon(
+                                    Icons.insights_rounded,
+                                    color: Colors.white,
+                                    size: 24,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          const Text(
+                                            'Video đã phân tích AI',
+                                            style: _title,
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: JournalColors.surface,
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                            child: Text(
+                                              '$analysedCount video',
+                                              style: const TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: JournalColors.primary,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      const Text(
+                                        'Xem nhận xét AI và tổng hợp tiến bộ của bé',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: JournalColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: JournalColors.primary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                     if (_range != null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),

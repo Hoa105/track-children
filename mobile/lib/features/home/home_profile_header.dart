@@ -1,10 +1,9 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../app_colors.dart';
 import '../../app_layout.dart';
+import '../../profile_avatar.dart';
 import '../../services/app_notifications.dart';
 import '../../services/demo_store.dart';
 
@@ -57,20 +56,15 @@ class HomeProfileHeader extends StatelessWidget {
             ),
           ],
         ),
-        child: DemoStore.instance.child?['avatar_base64'] != null
-            ? ClipOval(
-                child: Image.memory(
-                  base64Decode(
-                    DemoStore.instance.child!['avatar_base64'] as String,
-                  ),
-                  fit: BoxFit.cover,
-                ),
-              )
-            : const Icon(
+        child: ProfileAvatar(
+          url: DemoStore.instance.child?['avatar_url'] as String?,
+          base64Data: DemoStore.instance.child?['avatar_base64'] as String?,
+          fallback: const Icon(
                 Icons.child_care_rounded,
                 color: HomeColors.primary,
                 size: 28,
               ),
+        ),
       ),
       const SizedBox(width: 8),
       Expanded(

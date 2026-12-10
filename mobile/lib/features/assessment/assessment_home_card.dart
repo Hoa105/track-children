@@ -155,12 +155,26 @@ class _AssessmentHomeCardState extends State<AssessmentHomeCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            age == null
-                ? 'Theo dõi kỹ năng của bé theo từng mốc tuổi.'
-                : 'Mốc $age tháng · ${state?['draft'] == null ? 'Cùng nhìn lại kỹ năng của bé' : 'Đã trả lời ${(state!['draft']['answers'] as Map).length}/${(state!['draft']['questions'] as List).length} câu'}',
-            style: assessmentBody,
-          ),
+          if (age == null)
+            const Text(
+              'Theo dõi kỹ năng của bé theo từng mốc tuổi.',
+              style: assessmentBody,
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                AssessmentPill('Mốc $age tháng', neutral: true),
+                Text(
+                  state?['draft'] == null
+                      ? 'Cùng nhìn lại kỹ năng của bé'
+                      : 'Đã trả lời ${(state!['draft']['answers'] as Map).length}/${(state!['draft']['questions'] as List).length} câu',
+                  style: assessmentBody,
+                ),
+              ],
+            ),
           const SizedBox(height: 12),
           FilledButton(
             onPressed: _open,

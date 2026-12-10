@@ -24,8 +24,12 @@ if ($api.Host -in @('127.0.0.1', 'localhost', '::1')) {
     $healthUrl = $api.GetLeftPart([UriPartial]::Authority) + '/health'
     $health = Invoke-RestMethod $healthUrl -TimeoutSec 10
     if ($health.status -ne 'ok') { throw "Backend is not ready at $healthUrl." }
-    & $adb -s $DeviceId reverse "tcp:$($api.Port)" "tcp:$($api.Port)"
-    if ($LASTEXITCODE -ne 0) { throw 'Could not configure adb reverse.' }
+    $forwardPorts = @($api.Port)
+    if ($api.Port -eq 18000) { $forwardPorts += 19000 }
+    foreach ($port in $forwardPorts) {
+        & $adb -s $DeviceId reverse "tcp:$port" "tcp:$port"
+        if ($LASTEXITCODE -ne 0) { throw "Could not configure adb reverse for port $port." }
+    }
     Write-Host "Android $DeviceId -> $ApiBaseUrl (USB forwarding ready)"
 }
 if ($PrepareOnly) { return }

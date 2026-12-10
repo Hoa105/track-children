@@ -27,7 +27,11 @@ void main() {
       ('Đánh giá BMI', 'bmi'),
       ('Đánh giá vòng đầu', 'head'),
     ]) {
-      await tester.scrollUntilVisible(find.text(title), 200);
+      await tester.scrollUntilVisible(
+        find.text(title),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text(title));
       await tester.pumpAndSettle();

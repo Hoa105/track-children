@@ -1,10 +1,9 @@
-import 'dart:convert';
-
 import '../../services/demo_store.dart';
 
 import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
+import '../../profile_avatar.dart';
 
 class ChildProfileSelectionScreen extends StatefulWidget {
   const ChildProfileSelectionScreen({
@@ -208,52 +207,6 @@ class _ChildProfileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget avatarWidget;
-    if (avatarBase64 != null && avatarBase64!.isNotEmpty) {
-      try {
-        final bytes = base64Decode(avatarBase64!);
-        avatarWidget = ClipOval(
-          child: Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            width: 64,
-            height: 64,
-            errorBuilder: (_, _, _) => const Icon(
-              Icons.child_care_rounded,
-              color: ChildProfileSelectionColors.primary,
-              size: 36,
-            ),
-          ),
-        );
-      } catch (_) {
-        avatarWidget = const Icon(
-          Icons.child_care_rounded,
-          color: ChildProfileSelectionColors.primary,
-          size: 36,
-        );
-      }
-    } else if (avatarUrl != null && avatarUrl!.isNotEmpty) {
-      avatarWidget = ClipOval(
-        child: Image.network(
-          avatarUrl!,
-          fit: BoxFit.cover,
-          width: 64,
-          height: 64,
-          errorBuilder: (_, _, _) => const Icon(
-            Icons.child_care_rounded,
-            color: ChildProfileSelectionColors.primary,
-            size: 36,
-          ),
-        ),
-      );
-    } else {
-      avatarWidget = const Icon(
-        Icons.child_care_rounded,
-        color: ChildProfileSelectionColors.primary,
-        size: 36,
-      );
-    }
-
     return Material(
       color: ChildProfileSelectionColors.surface,
       shape: RoundedRectangleBorder(
@@ -275,7 +228,15 @@ class _ChildProfileCard extends StatelessWidget {
                   color: ChildProfileSelectionColors.avatar,
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: Center(child: avatarWidget),
+                child: ProfileAvatar(
+                  url: avatarUrl,
+                  base64Data: avatarBase64,
+                  fallback: const Icon(
+                    Icons.child_care_rounded,
+                    color: ChildProfileSelectionColors.primary,
+                    size: 36,
+                  ),
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(

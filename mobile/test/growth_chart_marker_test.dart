@@ -37,8 +37,8 @@ void main() {
     final plot = find.byKey(const Key('growth-plot'));
     final dynamic painter = tester.widget<CustomPaint>(plot).painter;
     expect(painter.showMarkers(tester.getSize(plot)), isTrue);
-    // Two measurement dots plus two rings highlighting the selected dot.
-    expect(plot, paintsExactlyCountTimes(#drawCircle, 4));
+    // Selected point draws 3 circles (halo + white + color); unselected draws 2 (white + color).
+    expect(plot, paintsExactlyCountTimes(#drawCircle, 5));
     expect(tester.takeException(), isNull);
   });
 
@@ -72,7 +72,7 @@ void main() {
           final plot = find.byKey(const Key('growth-plot'));
           expect(
             plot,
-            paintsExactlyCountTimes(#drawCircle, count <= 12 ? count + 2 : 3),
+            paintsExactlyCountTimes(#drawCircle, count <= 12 ? count * 2 + 1 : 3),
           );
           expect(tester.takeException(), isNull);
         },

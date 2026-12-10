@@ -84,6 +84,7 @@ class GrowthApi {
     final result = await request('POST', '/auth/login', {
       'email': email.trim(),
       'password': password,
+      'device': const {'platform': 'android', 'deviceId': 'growth-api-client'},
     }, false);
     _access = result['accessToken'] as String;
     _refresh = result['refreshToken'] as String;
@@ -115,6 +116,11 @@ class GrowthApi {
     'full_name': c['fullName'],
     'date_of_birth': c['dateOfBirth'],
     'gender': c['gender'],
+    if (c.containsKey('avatarUrl')) 'avatar_url': c['avatarUrl'],
+    if (c.containsKey('gestationalWeeks'))
+      'gestational_weeks': c['gestationalWeeks'],
+    if (c.containsKey('birthWeightKg'))
+      'birth_weight_kg': num.tryParse(c['birthWeightKg'].toString()),
     'growthAccess': c['growthAccess'],
     'teethingAccess': c['teethingAccess'] ?? 'none',
     // owner | member; access: quyền theo từng mục (growth, diary, ...)
@@ -129,19 +135,34 @@ class GrowthApi {
 
   static List<Map<String, dynamic>> recordsFromApi(
     Map<String, dynamic> result,
-  ) => [
-    for (final day in result['days'] as List)
-      {
-        'date': '${day['measuredAt']}T00:00:00.000',
-        'bmi': (day['bmi'] as Map?)?['value'],
-        for (final m in day['measurements'] as List)
-          'v${metricIndex(m['metric'] as String)}': m['value'],
-        for (final m in day['measurements'] as List)
-          'id${metricIndex(m['metric'] as String)}': m['id'],
-        for (final m in day['measurements'] as List)
-          if (m['metric'] == 'height') 'measurePosition': m['measurePosition'],
-      },
-  ];
+  ) {
+    final measurements = result['measurements'] as List?;
+    if (measurements != null) {
+      final days = <String, Map<String, dynamic>>{};
+      for (final measurement in measurements.cast<Map<String, dynamic>>()) {
+        final day = measurement['measuredOn'] as String;
+        final slot = metricIndex(measurement['metric'] as String);
+        final row = days.putIfAbsent(day, () => {'date': '${day}T00:00:00.000'});
+        row['v$slot'] = measurement['value'];
+        row['id$slot'] = measurement['id'];
+        if (slot == 1) row['measurePosition'] = measurement['measurePosition'];
+      }
+      return days.values.toList();
+    }
+    return [
+      for (final day in result['days'] as List)
+        {
+          'date': '${day['measuredAt']}T00:00:00.000',
+          'bmi': (day['bmi'] as Map?)?['value'],
+          for (final m in day['measurements'] as List)
+            'v${metricIndex(m['metric'] as String)}': m['value'],
+          for (final m in day['measurements'] as List)
+            'id${metricIndex(m['metric'] as String)}': m['id'],
+          for (final m in day['measurements'] as List)
+            if (m['metric'] == 'height') 'measurePosition': m['measurePosition'],
+        },
+    ];
+  }
 
   static int metricIndex(String metric) =>
       ['weight', 'height', 'head_circumference'].indexOf(metric);

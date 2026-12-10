@@ -66,8 +66,8 @@ void main() {
       }
     }
     expect(
-      catalog.stickers.map((sticker) => sticker.asset).toSet(),
       transparentAssets,
+      containsAll(catalog.stickers.map((sticker) => sticker.asset)),
     );
     expect(
       catalog.stickers.map((sticker) => sticker.key).toSet(),

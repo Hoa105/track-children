@@ -22,7 +22,9 @@ class ChildActivity {
   /// GET /activities item (backend/app/features/activities/router.py).
   /// Unknown groups fall back to "Nhận thức & Cảm xúc xã hội".
   factory ChildActivity.fromJson(Map<String, dynamic> json) {
-    final group = activityGroupCodes.indexOf(json['groupCode'] as String? ?? '');
+    final group = activityGroupCodes.indexOf(
+      json['groupCode'] as String? ?? '',
+    );
     return ChildActivity(
       json['id'] as String,
       'g${group < 0 ? 3 : group}',
@@ -134,6 +136,45 @@ final activityCatalogState = ValueNotifier<List<ChildActivity>>(
   bundledActivityCatalog,
 );
 
+/// Matches reviewed against the activity instructions in 009_activity_games.sql.
+/// Seed UUIDs are stable across installations and unaffected by title edits.
+const bundledActivityAliases = <String, String>{
+  'g0-0':
+      'b5efa029-54b0-50ed-aa36-1a2b9efc06d9', // g005: Tư thế nằm sấp mỗi ngày
+  'g0-1': '7a06ef9f-dfe9-56d6-a9e3-ff0915156c91', // g019: Lật trái, lật phải
+  'g1-2': '3130250d-d164-5a31-baca-5ba3f6841299', // g047: Nhặt “hạt đậu”
+  'g2-4': 'f7a98908-fd5d-5864-8293-5ed5da90f02e', // g061: Tiếng kêu của các loài động vật
+  'g3-7': 'c5a71418-a6a6-5948-a330-8f2559a9379f', // g104: Chia sẻ đồ chơi
+};
+
+final _bundledIdsByServerId = {
+  for (final entry in bundledActivityAliases.entries) entry.value: entry.key,
+};
+
+String activityDisplayId(String id) {
+  final serverId = bundledActivityAliases[id] ?? id;
+  final bundledId = _bundledIdsByServerId[serverId];
+  if (bundledId == null) return id;
+  if (activityCatalog.any(
+    (activity) => activity.remote && activity.id == serverId,
+  )) {
+    return serverId;
+  }
+  return bundledId;
+}
+
+/// Preserve access to already saved local activities when their group has a
+/// separate server catalog. A published counterpart appears only once.
+List<ChildActivity> activityCatalogWithSaved(Set<String> saved) {
+  final visibleIds = activityCatalog.map((a) => a.id).toSet();
+  return [
+    ...activityCatalog,
+    ...bundledActivityCatalog.where(
+      (a) => saved.contains(a.id) && !visibleIds.contains(a.id),
+    ),
+  ];
+}
+
 final RegExp _corruptedActivityText = RegExp(
   r'[A-Za-zÀ-ỹ]\?[A-Za-zÀ-ỹ]|\?[A-Za-zÀ-ỹ]|\?\?',
 );
@@ -150,9 +191,14 @@ void applyActivityCatalog(List<ChildActivity> remote) {
       .toList();
   if (cleanRemote.isEmpty) return;
   final groups = cleanRemote.map((a) => a.groupId).toSet();
+  final ids = cleanRemote.map((a) => a.id).toSet();
   activityCatalogState.value = [
     ...cleanRemote,
-    ...bundledActivityCatalog.where((a) => !groups.contains(a.groupId)),
+    ...bundledActivityCatalog.where(
+      (a) =>
+          !groups.contains(a.groupId) &&
+          !ids.contains(bundledActivityAliases[a.id]),
+    ),
   ];
 }
 

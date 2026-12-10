@@ -262,12 +262,24 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
                   ),
                   size: 38,
                 ),
-                title: Text(
-                  'Câu ${i + 1} · ${assessmentDomains[attempt.questions[i]['domain']]}',
-                  style: TextStyle(
-                    fontWeight: i == index ? FontWeight.w800 : FontWeight.w600,
-                    color: AssessmentColors.textPrimary,
-                  ),
+                title: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Câu ${i + 1}',
+                      style: TextStyle(
+                        fontWeight: i == index ? FontWeight.w800 : FontWeight.w600,
+                        color: AssessmentColors.textPrimary,
+                      ),
+                    ),
+                    if (assessmentDomains[attempt.questions[i]['domain']] != null)
+                      AssessmentPill(
+                        assessmentDomains[attempt.questions[i]['domain']]!,
+                        neutral: true,
+                      ),
+                  ],
                 ),
                 subtitle: Text(
                   answers.containsKey(attempt.questions[i]['code'])
@@ -512,17 +524,28 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
                                       value: answers.length / questions.length,
                                     ),
                                     const SizedBox(height: 8),
-                                    Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: Text(
-                                        'Đã trả lời ${answers.length}/${questions.length} · ${saving
-                                            ? 'Đang lưu…'
-                                            : dirty
-                                            ? localSaved
-                                                  ? 'Đã lưu trên máy · chưa đồng bộ'
-                                                  : 'Chưa lưu'
-                                            : 'Đã lưu'}',
-                                        style: assessmentMuted,
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: Wrap(
+                                        alignment: WrapAlignment.spaceBetween,
+                                        spacing: 12,
+                                        runSpacing: 4,
+                                        children: [
+                                          Text(
+                                            'Đã trả lời ${answers.length}/${questions.length}',
+                                            style: assessmentMuted,
+                                          ),
+                                          Text(
+                                            saving
+                                                ? 'Đang lưu…'
+                                                : dirty
+                                                ? localSaved
+                                                      ? 'Đã lưu trên máy (chưa đồng bộ)'
+                                                      : 'Chưa lưu'
+                                                : 'Đã lưu',
+                                            style: assessmentMuted,
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ],

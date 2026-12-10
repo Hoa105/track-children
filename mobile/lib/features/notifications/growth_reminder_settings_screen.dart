@@ -1,8 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/auth_service.dart';
-import '../../services/push_notifications.dart';
 import '../../services/notification_inbox.dart';
 
 /// Màn hình cài đặt nhắc cập nhật số đo tăng trưởng per-metric theo Green Sprout UI.
@@ -12,10 +13,12 @@ class GrowthReminderSettingsScreen extends StatefulWidget {
     super.key,
     required this.childId,
     required this.childName,
+    this.demoPreview = false,
   });
 
   final String childId;
   final String childName;
+  final bool demoPreview;
 
   @override
   State<GrowthReminderSettingsScreen> createState() =>
@@ -26,11 +29,12 @@ class _GrowthReminderSettingsScreenState
     extends State<GrowthReminderSettingsScreen> {
   Map<String, dynamic>? _data;
   String? _error;
+  String? _saveError;
   bool _saving = false;
 
   // Local state: mode + interval_days cho từng chỉ số
-  final Map<String, String> _mode = {};      // 'age_based' | 'custom'
-  final Map<String, int?> _interval = {};    // null = Tắt khi custom
+  final Map<String, String> _mode = {}; // 'age_based' | 'custom'
+  final Map<String, int?> _interval = {}; // null = Tắt khi custom
   final Map<String, bool> _enabled = {};
 
   static const _metrics = ['weight', 'height', 'head_circumference'];
@@ -57,10 +61,16 @@ class _GrowthReminderSettingsScreenState
       _error = null;
     });
     try {
-      final data = await AuthService.instance.authorizedRequest(
-        'GET',
-        '/notifications/growth/${widget.childId}',
-      );
+      final data = widget.demoPreview
+          ? <String, dynamic>{
+              'metrics': {
+                for (final metric in _metrics) metric: <String, dynamic>{},
+              },
+            }
+          : await AuthService.instance.authorizedRequest(
+              'GET',
+              '/notifications/growth/${widget.childId}',
+            );
       if (!mounted) return;
       final metrics = data['metrics'] as Map<String, dynamic>;
       setState(() {
@@ -75,68 +85,44 @@ class _GrowthReminderSettingsScreenState
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = null;
-          for (final m in _metrics) {
-            _enabled[m] = true;
-            _mode[m] = 'age_based';
-            _interval[m] = null;
-          }
-          _data = {
-            'age_months': 8,
-            'metrics': {
-              'weight': {
-                'enabled': true,
-                'mode': 'age_based',
-                'interval_days': null,
-                'age_based_interval': 30,
-              },
-              'height': {
-                'enabled': true,
-                'mode': 'age_based',
-                'interval_days': null,
-                'age_based_interval': 60,
-              },
-              'head_circumference': {
-                'enabled': true,
-                'mode': 'age_based',
-                'interval_days': null,
-                'age_based_interval': 60,
-              },
-            },
-          };
+          _error = 'Chưa tải được cài đặt nhắc số đo.';
         });
       }
     }
   }
 
   Future<void> _save() async {
-    setState(() => _saving = true);
+    if (_saving || widget.demoPreview) return;
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
     try {
-      for (final m in _metrics) {
-        await AuthService.instance.authorizedRequest(
-          'PUT',
-          '/notifications/growth/${widget.childId}/$m',
-          body: {
-            'enabled': _enabled[m] ?? true,
-            'mode': _mode[m] ?? 'age_based',
-            'interval_days': _interval[m],
-          },
-        );
-      }
-      await PushNotifications.instance.sync();
-      await NotificationInbox.instance.refresh();
+      await AuthService.instance.authorizedRequest(
+        'PUT',
+        '/notifications/growth/${widget.childId}',
+        body: {
+          for (final metric in _metrics)
+            metric: {
+              'enabled': _enabled[metric]!,
+              'mode': _mode[metric]!,
+              'interval_days': _interval[metric],
+            },
+        },
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Đã lưu cài đặt nhắc số đo.')),
         );
       }
-    } catch (_) {
+      unawaited(NotificationInbox.instance.refresh());
+    } on AuthException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Đã lưu cài đặt tạm thời trên thiết bị.'),
-          ),
-        );
+        setState(() {
+          _saveError = error.code == 'HTTP_403'
+              ? 'Bạn chỉ có quyền xem cài đặt nhắc số đo.'
+              : 'Chưa lưu được cài đặt nhắc số đo. Vui lòng thử lại.';
+        });
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -149,6 +135,7 @@ class _GrowthReminderSettingsScreenState
   }
 
   String _ageBasedLabel(String metric) {
+    if (widget.demoPreview) return 'Chu kỳ được tính theo tuổi của bé.';
     final d = _ageBasedInterval(metric);
     if (d == null) return 'Tắt tự động (ngoài độ tuổi khuyến nghị)';
     return 'Chu kỳ tự động theo tuổi: $d ngày/lần';
@@ -191,6 +178,7 @@ class _GrowthReminderSettingsScreenState
     final isEnabled = _enabled[metric] ?? true;
     final mode = _mode[metric] ?? 'age_based';
     final interval = _interval[metric];
+    final locked = _saving || widget.demoPreview;
 
     return Container(
       decoration: BoxDecoration(
@@ -208,7 +196,7 @@ class _GrowthReminderSettingsScreenState
         children: [
           // Header: Chạm cả hàng để bật/tắt nhanh bằng 1 tay
           InkWell(
-            onTap: _saving
+            onTap: locked
                 ? null
                 : () => setState(() => _enabled[metric] = !isEnabled),
             child: Padding(
@@ -248,7 +236,7 @@ class _GrowthReminderSettingsScreenState
                   Switch.adaptive(
                     value: isEnabled,
                     activeTrackColor: NotificationColors.primary,
-                    onChanged: _saving
+                    onChanged: locked
                         ? null
                         : (v) => setState(() => _enabled[metric] = v),
                   ),
@@ -276,7 +264,7 @@ class _GrowthReminderSettingsScreenState
                         _modeButton(
                           label: 'Theo độ tuổi',
                           selected: mode == 'age_based',
-                          onTap: _saving
+                          onTap: locked
                               ? null
                               : () =>
                                     setState(() => _mode[metric] = 'age_based'),
@@ -285,7 +273,7 @@ class _GrowthReminderSettingsScreenState
                         _modeButton(
                           label: 'Tự điều chỉnh',
                           selected: mode == 'custom',
-                          onTap: _saving
+                          onTap: locked
                               ? null
                               : () => setState(() {
                                   _mode[metric] = 'custom';
@@ -359,7 +347,7 @@ class _GrowthReminderSettingsScreenState
                               borderRadius: BorderRadius.circular(16),
                             ),
                             showCheckmark: false,
-                            onSelected: _saving
+                            onSelected: locked
                                 ? null
                                 : (_) => setState(() => _interval[metric] = d),
                           ),
@@ -390,7 +378,7 @@ class _GrowthReminderSettingsScreenState
                             borderRadius: BorderRadius.circular(16),
                           ),
                           showCheckmark: false,
-                          onSelected: _saving
+                          onSelected: locked
                               ? null
                               : (_) => setState(() => _interval[metric] = null),
                         ),
@@ -466,28 +454,42 @@ class _GrowthReminderSettingsScreenState
                   top: BorderSide(color: NotificationColors.border),
                 ),
               ),
-              child: SizedBox(
-                height: 54,
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: _saving ? null : _save,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: NotificationColors.primary,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_saveError != null || widget.demoPreview)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        _saveError ?? 'Đăng nhập để lưu cài đặt nhắc số đo.',
+                        style: const TextStyle(color: NotificationColors.ink),
+                      ),
                     ),
-                    elevation: 0,
-                  ),
-                  icon: const Icon(Icons.check_rounded, size: 20),
-                  label: Text(
-                    _saving ? 'Đang lưu…' : 'Lưu cài đặt',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
+                  SizedBox(
+                    height: 54,
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _saving || widget.demoPreview ? null : _save,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: NotificationColors.primary,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        elevation: 0,
+                      ),
+                      icon: const Icon(Icons.check_rounded, size: 20),
+                      label: Text(
+                        _saving ? 'Đang lưu…' : 'Lưu cài đặt',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
           ),

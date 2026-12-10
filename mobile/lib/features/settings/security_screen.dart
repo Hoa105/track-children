@@ -543,14 +543,43 @@ class _SecurityScreenState extends State<SecurityScreen> {
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            subtitle: Text(
-                              '${_state?['email'] ?? 'Chưa thiết lập'}${_state?['emailVerifiedAt'] != null ? ' · Đã xác minh' : ' · Chưa xác minh'}',
-                              style: TextStyle(
-                                color: _state?['emailVerifiedAt'] != null
-                                    ? SettingsColors.textSecondary
-                                    : const Color(0xFFC07020),
-                                fontSize: 13,
-                              ),
+                            subtitle: Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '${_state?['email'] ?? 'Chưa thiết lập'}',
+                                  style: const TextStyle(
+                                    color: SettingsColors.textSecondary,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _state?['emailVerifiedAt'] != null
+                                        ? SettingsColors.iconBackground
+                                        : const Color(0xFFFFF3E0),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    _state?['emailVerifiedAt'] != null
+                                        ? 'Đã xác minh'
+                                        : 'Chưa xác minh',
+                                    style: TextStyle(
+                                      color: _state?['emailVerifiedAt'] != null
+                                          ? SettingsColors.primary
+                                          : const Color(0xFFC07020),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                             trailing: _legacySecurity
                                 ? null
@@ -584,14 +613,43 @@ class _SecurityScreenState extends State<SecurityScreen> {
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            subtitle: Text(
-                              '${_state?['phone'] ?? 'Chưa thiết lập'}${_state?['phoneVerifiedAt'] != null ? ' · Đã xác minh' : ' · Chưa xác minh'}',
-                              style: TextStyle(
-                                color: _state?['phoneVerifiedAt'] != null
-                                    ? SettingsColors.textSecondary
-                                    : const Color(0xFFC07020),
-                                fontSize: 13,
-                              ),
+                            subtitle: Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '${_state?['phone'] ?? 'Chưa thiết lập'}',
+                                  style: const TextStyle(
+                                    color: SettingsColors.textSecondary,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _state?['phoneVerifiedAt'] != null
+                                        ? SettingsColors.iconBackground
+                                        : const Color(0xFFFFF3E0),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    _state?['phoneVerifiedAt'] != null
+                                        ? 'Đã xác minh'
+                                        : 'Chưa xác minh',
+                                    style: TextStyle(
+                                      color: _state?['phoneVerifiedAt'] != null
+                                          ? SettingsColors.primary
+                                          : const Color(0xFFC07020),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                             trailing: _legacySecurity
                                 ? null

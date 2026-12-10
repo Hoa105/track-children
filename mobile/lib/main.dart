@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
 import 'platform/web_keyboard_insets.dart';
-import 'models/activity.dart';
 import 'services/activity_api.dart';
 import 'services/demo_store.dart';
 import 'services/sharing_invitations.dart';
@@ -71,7 +70,7 @@ Future<void> initializeApplication() async {
   DemoStore.vaccinationRemote = vaccinationApi;
   DemoStore.videoInsightRemote = VideoInsightApi();
   DemoStore.progressReviewRemote = ProgressReviewApi();
-  DemoStore.activityRemote = ActivityApi.instance;
+  DemoStore.activityRemote = AuthService.instance.demoMode ? null : ActivityApi.instance;
   DemoStore.journalRemote = JournalApi();
   DemoStore.teethingRemote = AuthService.instance.demoMode
       ? null
@@ -79,14 +78,11 @@ Future<void> initializeApplication() async {
   // Không chờ: backend tắt thì dùng lịch tiêm có sẵn trong app.
   vaccinationApi.fetchSchedule().then(applyVaccineCatalog).catchError((_) {});
   // Kho hoạt động từ DB; lỗi thì giữ danh sách có sẵn trong app.
-  ActivityApi.instance
-      .fetchCatalog()
-      .then(applyActivityCatalog)
-      .catchError((_) {});
+  final activityCatalogReady = ActivityApi.instance.refreshCatalog().catchError((_) {});
   // Gửi lên backend các mũi đang chỉ lưu trên máy (vd thêm khi chưa có mạng).
   for (final child in DemoStore.instance.children) {
     DemoStore.instance.syncVaccinations(child['id'] as String);
-    DemoStore.instance.syncActivities(child['id'] as String);
+    activityCatalogReady.then((_) => DemoStore.instance.syncActivities(child['id'] as String));
     DemoStore.instance.syncJournal(child['id'] as String);
     DemoStore.instance.syncTeeth(child['id'] as String);
   }
@@ -297,17 +293,8 @@ class _TrackChildrenAppState extends State<TrackChildrenApp>
       if (!AuthService.instance.demoMode) {
         final owner = AuthService.instance.user!['id'] as String;
         try {
-          final response = await AuthService.instance.authorizedRequest(
-            'GET',
-            '/children',
-          );
+          await DemoStore.instance.reloadAuthenticatedChildren();
           if (AuthService.instance.user?['id'] != owner) return;
-          await DemoStore.instance.cacheAuthenticatedChildren(
-            owner,
-            (response['children'] as List)
-                .map((c) => Map<String, dynamic>.from(c as Map))
-                .toList(),
-          );
           // Lời mời chia sẻ hiện ngay trong Thông báo; không chờ để vào app nhanh.
           SharingInvitations.instance.refresh();
         } catch (error) {
