@@ -10,13 +10,6 @@ export const navGroups = [
     ],
   },
   {
-    label: "NGƯỜI DÙNG",
-    items: [
-      { path: "/users", label: "Người dùng", icon: "users", permission: "user.read" },
-      { path: "/children", label: "Hồ sơ trẻ", icon: "child", permission: "child.stats" },
-    ],
-  },
-  {
     label: "NỘI DUNG CHUYÊN MÔN",
     items: [
       {
@@ -36,72 +29,6 @@ export const navGroups = [
         description: "Danh mục vắc xin, lịch tiêm TCMR",
         tables: ["health.vaccines", "health.vaccine_schedules", "health.tooth_references"],
         actions: ["Danh mục vắc xin TCMR / dịch vụ", "Lịch tiêm: mũi, nhãn liều, độ tuổi, khoảng cách tối thiểu"],
-      },
-      {
-        path: "/nutrition", label: "Dinh dưỡng & chuẩn WHO", icon: "drop", permission: "health.write",
-        description: "Lượng sữa tham khảo theo tuổi và bảng chuẩn tăng trưởng WHO (F05.1, F04).",
-        tables: ["health.milk_reference_rules", "growth.who_growth_standards"],
-        actions: ["Bảng lượng sữa theo độ tuổi, số cữ, ml/kg/ngày", "Import bảng LMS của WHO (CSV) theo phiên bản", "Xem trước đường chuẩn -3SD … +3SD"],
-      },
-      {
-        path: "/references", label: "Nguồn tham chiếu", icon: "book", permission: "reference.write",
-        description: "Nguồn khoa học (WHO, Bộ Y tế, CDC…) và phiên bản bộ dữ liệu tham chiếu (F13).",
-        tables: ["reference.reference_sources", "reference.reference_contents", "reference.reference_data_versions"],
-        actions: ["Quản lý nguồn: tổ chức, năm, URL, loại tài liệu", "Trích đoạn nội dung tham chiếu theo trang", "Kích hoạt phiên bản dữ liệu tham chiếu (chỉ 1 active)"],
-      },
-    ],
-  },
-  {
-    label: "AI & CHATBOT",
-    items: [
-      { path: "/ai/knowledge-base", label: "Kho tri thức", icon: "database", permission: "kb.manage" },
-      { path: "/ai/candidates", label: "Tiêu chí AI đề xuất", icon: "bulb", permission: "criteria.write" },
-      { path: "/ai/chatbot", label: "Giám sát chatbot", icon: "message", permission: "chatbot.monitor" },
-    ],
-  },
-  {
-    label: "CỘNG ĐỒNG",
-    items: [
-      { path: "/community/reports", label: "Báo cáo vi phạm", icon: "flag", permission: "community.moderate" },
-      {
-        path: "/community/posts", label: "Bài viết & bình luận", icon: "shield", permission: "community.moderate",
-        description: "Tra cứu và xử lý nội dung cộng đồng (F21, F22).",
-        tables: ["community.posts", "community.post_comments", "community.post_media", "community.moderation_actions"],
-        actions: ["Tìm bài theo tác giả / từ khóa / trạng thái", "Ẩn, gỡ, khôi phục bài viết hoặc bình luận", "Cảnh cáo / khóa tác giả", "Lịch sử thao tác kiểm duyệt"],
-      },
-    ],
-  },
-  {
-    label: "VẬN HÀNH",
-    items: [
-      {
-        path: "/notifications", label: "Thông báo & nhắc lịch", icon: "bell", permission: "notification.write",
-        description: "Loại thông báo, mẫu nội dung, quy tắc nhắc lịch và log gửi (F17).",
-        tables: ["notification.notification_types", "notification.notification_templates", "notification.reminder_rules", "notification.notification_delivery_logs"],
-        actions: ["Bật / tắt từng loại thông báo, kênh mặc định", "Soạn mẫu với placeholder {{child_name}}, {{date}}", "Quy tắc nhắc: số ngày trước, giờ gửi, lặp lại", "Theo dõi tỷ lệ gửi thành công / lỗi FCM"],
-      },
-      {
-        path: "/legal", label: "Điều khoản & chính sách", icon: "file", permission: "legal.write",
-        description: "Điều khoản, chính sách quyền riêng tư theo phiên bản (F01.5).",
-        tables: ["account.legal_documents", "account.user_consents"],
-        actions: ["Soạn phiên bản mới, đặt ngày hiệu lực", "Đánh dấu bắt buộc đồng ý lại", "Thống kê tỷ lệ người dùng đã đồng ý phiên bản hiện hành"],
-      },
-    ],
-  },
-  {
-    label: "HỆ THỐNG",
-    items: [
-      {
-        path: "/admins", label: "Quản trị viên", icon: "settings", permission: "admin.manage",
-        description: "Tài khoản quản trị; mọi admin đang hoạt động dùng chung một lớp quyền (F11).",
-        tables: ["admin.admin_users"],
-        actions: ["Thêm, khóa hoặc mở khóa quản trị viên", "Xem bộ quyền chung do backend cung cấp"],
-      },
-      {
-        path: "/audit", label: "Nhật ký hoạt động", icon: "activity", permission: "audit.read",
-        description: "Mọi thao tác của quản trị viên, kèm dữ liệu trước / sau.",
-        tables: ["admin.admin_audit_logs"],
-        actions: ["Lọc theo admin, loại đối tượng, hành động, thời gian", "Xem diff before_data / after_data"],
       },
     ],
   },

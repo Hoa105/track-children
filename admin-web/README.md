@@ -2,32 +2,24 @@
 
 React + Vite, CSS thuần (`src/styles.css`).
 
+Dùng [lệnh nhanh ở README gốc](../README.md#lệnh-nhanh) để chạy bản build Admin Web
+qua Nginx. Vite dùng khi phát triển giao diện trực tiếp.
+
 ```powershell
-npm install
+npm ci
 npm run dev      # http://localhost:5173
 ```
 
-Dev server proxy `/api/backend` → backend (`BACKEND_URL`, mặc định `http://localhost:8000`)
-và `/api/ai` → AI service (`AI_SERVICE_URL`, mặc định `http://localhost:8001`).
+Vite chuyển tiếp `/api/backend` đến `BACKEND_URL`, mặc định là `http://localhost:8000`.
 
 ## Khắc phục lỗi Vite proxy `ECONNREFUSED`
 
-Nếu log hiển thị `vite http proxy error: /admin/auth/refresh`, Vite đã rewrite
-đúng request từ `/api/backend/admin/auth/refresh`; lỗi thường có nghĩa backend
-chưa lắng nghe ở `BACKEND_URL`. Chạy từ thư mục gốc repository:
+Nếu log báo `ECONNREFUSED`, kiểm tra Backend tại địa chỉ `BACKEND_URL`.
+Để dùng Backend của stack Docker local với Vite, chạy
+`.\track.ps1 start` ở thư mục gốc, rồi mở Vite từ `admin-web/`.
 
 ```powershell
-docker compose up -d db minio backend
-Invoke-WebRequest http://localhost:8000/health
-cd admin-web
-npm run dev
-```
-
-Trong Docker Compose, `BACKEND_URL` phải là `http://backend:8000`; khi chạy
-Vite trực tiếp trên máy host, dùng mặc định `http://localhost:8000` hoặc đặt:
-
-```powershell
-$env:BACKEND_URL = "http://localhost:8000"
+$env:BACKEND_URL = "http://127.0.0.1:18000"
 npm run dev
 ```
 
@@ -48,10 +40,8 @@ src/
   No demo account can log in. Create an actual super admin after migration 011.
   Password-reset/invitation screens are not connected and show an explicit error.
 - Mục menu chỉ hiển thị khi admin có `permission` tương ứng (mã trong `admin.permissions`).
-- Mục chưa có màn riêng dùng `features/modules/ModulePage.jsx`, hiển thị bảng DB và danh sách
-  chức năng lấy từ `navigation.js`. Dựng màn thật thì thêm component vào `pages` trong `App.jsx`.
-- Các màn hiện dùng dữ liệu mẫu (có banner "Dữ liệu mẫu") cho tới khi backend có API `/admin/*`.
-  API quản trị của AI service (kho tri thức, tiêu chí đề xuất, giám sát chatbot) đi qua backend.
+- Các màn hiện tại được ánh xạ trực tiếp qua `pages` và `detailPages` trong `src/app/App.jsx`;
+  khi thêm mục mới ở `navigation.js`, đăng ký component tương ứng trong `App.jsx`.
 
 ## Đánh giá phát triển
 

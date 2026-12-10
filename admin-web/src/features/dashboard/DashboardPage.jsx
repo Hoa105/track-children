@@ -1,11 +1,21 @@
 import React, { useEffect, useState } from "react";
-import { navigate } from "../../core/useHashRoute.js";
 import { useAuth } from "../../core/auth.jsx";
 import { can, initialsOf } from "../../core/session.js";
-import Icon from "../../shared/Icon.jsx";
 import { ALL_TIME, Badge, DataTable, Panel, StatCard, TimeFilter } from "../../shared/ui.jsx";
-import { UserStatus } from "../users/UsersPage.jsx";
 import { getDashboard } from "./dashboardApi.js";
+
+const USER_STATUS_INFO = {
+  active: ["green", "Đang hoạt động"],
+  pending: ["orange", "Chờ xác minh"],
+  locked: ["red", "Đã khóa"],
+  pending_deletion: ["purple", "Chờ xóa"],
+  deleted: ["gray", "Đã xóa"],
+};
+
+function UserStatus({ status }) {
+  const [tone, label] = USER_STATUS_INFO[status] ?? ["gray", status ?? "—"];
+  return <Badge tone={tone}>{label}</Badge>;
+}
 
 const AVATAR_COLORS = ["mint", "blue", "peach", "violet", "yellow"];
 const number = new Intl.NumberFormat("vi-VN");
@@ -58,8 +68,8 @@ export default function DashboardPage() {
         sub={diary && `từ ${number.format(diary.childrenInRange)} hồ sơ trẻ`} />
     </div>
     {canSeeUsers && <>
-      <Panel title="Việc cần xử lý — Yêu cầu xóa tài khoản" subtitle={`${data?.pendingDeletions.length ?? "…"} yêu cầu đang chờ · bấm một dòng để mở danh sách xử lý`} action={<button className="text-link" onClick={() => navigate("/users?tab=deletion")}>Xem tất cả <Icon name="arrow" size={14} /></button>}>
-        <DataTable rowKey="id" rows={data?.pendingDeletions ?? []} empty={data ? "Không có yêu cầu xóa tài khoản nào đang chờ" : "Đang tải…"} onRowClick={(request) => navigate(`/users/${request.userId}`)} columns={[
+      <Panel title="Việc cần xử lý — Yêu cầu xóa tài khoản" subtitle={`${data?.pendingDeletions.length ?? "…"} yêu cầu đang chờ`}>
+        <DataTable rowKey="id" rows={data?.pendingDeletions ?? []} empty={data ? "Không có yêu cầu xóa tài khoản nào đang chờ" : "Đang tải…"} columns={[
           { key: "user", label: "NGƯỜI DÙNG", render: (request) => <div className="stack"><b>{request.name}</b><small>{request.contact ?? "—"}</small></div> },
           { key: "reason", label: "LÝ DO", render: (request) => request.reason ?? "—" },
           { key: "requested", label: "NGÀY YÊU CẦU", render: (request) => formatDate(request.requestedAt) },
@@ -68,8 +78,8 @@ export default function DashboardPage() {
         ]} />
       </Panel>
       <div className="panel-gap" />
-      <Panel title="Người dùng mới nhất" subtitle="Những tài khoản vừa tham gia" action={<button className="text-link" onClick={() => navigate("/users")}>Xem tất cả <Icon name="arrow" size={14} /></button>}>
-        <DataTable rowKey="id" rows={data?.newestUsers ?? []} empty={data ? "Không có người dùng mới trong khoảng thời gian này" : "Đang tải…"} onRowClick={(user) => navigate(`/users/${user.id}`)} columns={[
+      <Panel title="Người dùng mới nhất" subtitle="Những tài khoản vừa tham gia">
+        <DataTable rowKey="id" rows={data?.newestUsers ?? []} empty={data ? "Không có người dùng mới trong khoảng thời gian này" : "Đang tải…"} columns={[
           { key: "name", label: "NGƯỜI DÙNG", render: (user) => <div className="user-cell"><div className={`avatar avatar-${avatarColor(user.id)}`}>{initialsOf(user.name)}</div><div><b>{user.name}</b></div></div> },
           { key: "phone", label: "SỐ ĐIỆN THOẠI", render: (user) => user.phone ?? "—" },
           { key: "email", label: "EMAIL", render: (user) => user.email ?? "—" },
