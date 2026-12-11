@@ -156,9 +156,8 @@ def _brief(activity: dict) -> dict:
 def replace_steps(conn: Connection, role: str, activity_id: UUID, steps: list[AdminStepIn], *, repo=repository) -> dict:
     """Ghi đè các bước theo thứ tự gửi lên (đánh số 1..n).
 
-    Sửa tại chỗ theo số thứ tự thay vì xóa hết rồi thêm lại: diary_entry_steps tham
-    chiếu step id (ON DELETE CASCADE), xóa sẽ mất các bước phụ huynh đã đánh dấu.
-    Chỉ các bước thừa ở cuối bị xóa.
+    Sửa tại chỗ theo số thứ tự thay vì xóa hết rồi thêm lại để giữ nguyên step id
+    khi không thay đổi số lượng bước; chỉ các bước thừa ở cuối bị xóa.
     """
     with conn, conn.cursor() as cur:
         before = _activity(repo, cur, activity_id)
