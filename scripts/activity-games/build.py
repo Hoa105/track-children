@@ -35,13 +35,6 @@ GROUPS = {
     "Trò chơi vận động tinh": "fine_motor",
     "Trò chơi ngôn ngữ": "language",
 }
-# Nhóm -> developmental_domains.code (chỉ gắn nếu bảng đã có mã đó)
-DOMAINS = {
-    "gross_motor": ["gross_motor"],
-    "fine_motor": ["fine_motor"],
-    "language": ["language"],
-    "cognitive_social": ["cognitive", "social_emotional"],
-}
 
 
 def q(value):
@@ -156,11 +149,6 @@ def main(pdf_path):
                 "INSERT INTO activity.activity_media (activity_id, media_type, url, caption, sort_order) VALUES "
                 f"({q(act_id)}, 'image', {q(url)}, {q(caption[:300] if caption else None)}, {order});"
             )
-        codes = ", ".join(q(c) for c in DOMAINS[group])
-        sql.append(
-            "INSERT INTO activity.activity_domains (activity_id, domain_id) "
-            f"SELECT {q(act_id)}, id FROM criteria.developmental_domains WHERE code IN ({codes});"
-        )
         sql.append("")
 
     MIGRATION.write_text("\n".join(sql), encoding="utf-8")
