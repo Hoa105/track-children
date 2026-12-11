@@ -20,7 +20,7 @@ bool _hasLocalFile(Map media) =>
 
 /// A diary photo / video (`media` item of a journal entry): the copy on this
 /// device when there is one, else a time-limited link from the backend.
-/// Videos open [JournalVideoScreen].
+/// Videos play right in the tile; [JournalVideoScreen] shows them full screen.
 class JournalMediaTile extends StatefulWidget {
   const JournalMediaTile({
     super.key,
@@ -47,12 +47,17 @@ class _JournalMediaTileState extends State<JournalMediaTile> {
   void initState() {
     super.initState();
     _load();
+    if (_video) _prepare();
   }
 
   @override
   void didUpdateWidget(JournalMediaTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.media['id'] != widget.media['id']) _load();
+    if (oldWidget.media['id'] != widget.media['id']) {
+      _disposeVideo();
+      _load();
+      if (_video) _prepare();
+    }
   }
 
   void _load() {
@@ -115,62 +120,256 @@ class _JournalMediaTileState extends State<JournalMediaTile> {
     );
   }
 
-  Widget _videoTile() => Material(
-    color: Colors.black87,
-    child: InkWell(
-      onTap: () => Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => JournalVideoScreen(
-            childId: widget.childId,
-            entryId: widget.entryId,
-            media: widget.media,
-          ),
+  // ---- Video: phát ngay trong khung trên màn nhật ký ----
+
+  /// Chỉ một video trong nhật ký phát cùng lúc.
+  static _JournalMediaTileState? _playing;
+
+  /// Tỉ lệ khung (rộng / cao) của video đã mở, theo id: dựng lại ô không bị
+  /// nhảy kích thước.
+  static final _aspect = <Object?, double>{};
+
+  /// Khung video dọc cao tối đa chừng này, hẹp lại theo tỉ lệ.
+  static const _maxVideoHeight = 440.0;
+
+  VideoPlayerController? _controller;
+  Future<void>? _opening;
+  String? _videoError;
+
+  /// Mở sẵn video (chưa phát) để biết khung ngang / dọc và hiện hình đầu.
+  Future<void> _prepare() => _opening ??= () async {
+    _videoError = null;
+    try {
+      final controller = await openJournalVideo(
+        widget.childId,
+        widget.entryId,
+        widget.media,
+      );
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+      _aspect[widget.media['id']] = controller.value.aspectRatio;
+      setState(() => _controller = controller);
+    } on JournalVideoException catch (e) {
+      if (mounted) setState(() => _videoError = e.message);
+    } finally {
+      _opening = null;
+    }
+  }();
+
+  Future<void> _togglePlay() async {
+    if (_controller == null) {
+      if (_videoError != null) setState(() => _videoError = null);
+      await _prepare();
+    }
+    final controller = _controller;
+    if (controller == null || !mounted) return;
+    controller.value.isPlaying
+        ? await controller.pause()
+        : await _resume(controller);
+  }
+
+  Future<void> _resume(VideoPlayerController controller) async {
+    final other = _playing;
+    if (other != null && other != this) await other._controller?.pause();
+    _playing = this;
+    if (controller.value.position >= controller.value.duration) {
+      await controller.seekTo(Duration.zero);
+    }
+    await controller.play();
+  }
+
+  Future<void> _fullScreen() async {
+    final controller = _controller;
+    await controller?.pause();
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => JournalVideoScreen(
+          childId: widget.childId,
+          entryId: widget.entryId,
+          media: widget.media,
+          startAt: controller?.value.position ?? Duration.zero,
         ),
       ),
-      child: SizedBox(
-        height: widget.height,
-        width: double.infinity,
-        child: const Column(
+    );
+  }
+
+  void _disposeVideo() {
+    if (_playing == this) _playing = null;
+    _controller?.dispose();
+    _controller = null;
+    _opening = null;
+    _videoError = null;
+  }
+
+  @override
+  void dispose() {
+    _disposeVideo();
+    super.dispose();
+  }
+
+  Widget _videoContent() {
+    final controller = _controller;
+    if (controller == null) {
+      return InkWell(
+        onTap: _togglePlay,
+        child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.play_circle_fill_rounded, size: 56, color: Colors.white),
-            SizedBox(height: 4),
-            Text('Xem video của bé', style: TextStyle(color: Colors.white)),
+            if (_videoError == null)
+              const CircularProgressIndicator(color: Colors.white)
+            else ...[
+              const Icon(Icons.refresh_rounded, size: 48, color: Colors.white),
+              const SizedBox(height: 4),
+              Text(
+                _videoError!,
+                style: const TextStyle(color: Colors.white),
+                textAlign: TextAlign.center,
+              ),
+            ],
           ],
         ),
+      );
+    }
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: controller,
+      builder: (context, value, _) => Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _togglePlay,
+            child: VideoPlayer(controller),
+          ),
+          if (!value.isPlaying)
+            const IgnorePointer(
+              child: Center(
+                child: Icon(
+                  Icons.play_circle_fill_rounded,
+                  size: 56,
+                  color: Colors.white,
+                  shadows: [Shadow(blurRadius: 8, color: Colors.black54)],
+                ),
+              ),
+            ),
+          Positioned(
+            top: 4,
+            right: 4,
+            child: IconButton(
+              tooltip: 'Toàn màn hình',
+              color: Colors.white,
+              style: IconButton.styleFrom(backgroundColor: Colors.black38),
+              onPressed: _fullScreen,
+              icon: const Icon(Icons.fullscreen_rounded),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: VideoProgressIndicator(controller, allowScrubbing: true),
+          ),
+        ],
       ),
-    ),
+    );
+  }
+
+  /// Khung theo video: quay ngang → khung ngang full chiều rộng, quay dọc →
+  /// khung dọc (cao tối đa [_maxVideoHeight]) ở giữa.
+  Widget _videoTile(Widget label) => LayoutBuilder(
+    builder: (context, constraints) {
+      final aspect =
+          _controller?.value.aspectRatio ?? _aspect[widget.media['id']];
+      var width = constraints.maxWidth;
+      var height = widget.height;
+      if (aspect != null && aspect > 0) {
+        height = width / aspect;
+        if (height > _maxVideoHeight) {
+          height = _maxVideoHeight;
+          width = height * aspect;
+        }
+      }
+      return Center(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            color: Colors.black87,
+            width: width,
+            height: height,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [_videoContent(), label],
+            ),
+          ),
+        ),
+      );
+    },
   );
 
   @override
   Widget build(BuildContext context) {
     final rejected = widget.media['rejected'] as String?;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: Stack(
-        children: [
-          _video ? _videoTile() : _image(),
-          if (rejected != null || widget.media['uploaded'] != true)
-            Positioned(
-              left: 8,
-              bottom: 8,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.black54,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  rejected == null
-                      ? 'Chưa tải lên máy chủ'
-                      : 'Không lưu được lên máy chủ: $rejected',
-                  style: const TextStyle(fontSize: 11, color: Colors.white),
-                ),
+    final label = rejected != null || widget.media['uploaded'] != true
+        ? Positioned(
+            left: 8,
+            top: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                rejected == null
+                    ? 'Chưa tải lên máy chủ'
+                    : 'Không lưu được lên máy chủ: $rejected',
+                style: const TextStyle(fontSize: 11, color: Colors.white),
               ),
             ),
-        ],
-      ),
+          )
+        : const SizedBox.shrink();
+    if (_video) return _videoTile(label);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Stack(children: [_image(), label]),
     );
+  }
+}
+
+class JournalVideoException implements Exception {
+  const JournalVideoException(this.message);
+  final String message;
+}
+
+/// Opens (initializes) a diary video: the copy on this device, else a
+/// streamed backend link. Throws [JournalVideoException] with a message to show.
+Future<VideoPlayerController> openJournalVideo(
+  String childId,
+  String entryId,
+  Map media,
+) async {
+  final VideoPlayerController controller;
+  if (_hasLocalFile(media)) {
+    controller = VideoPlayerController.file(File(media['path'] as String));
+  } else {
+    final url = await DemoStore.instance.journalMediaUrl(
+      childId,
+      entryId,
+      Map<String, dynamic>.from(media),
+    );
+    if (url == null) {
+      throw const JournalVideoException('Cần kết nối mạng để xem video.');
+    }
+    controller = VideoPlayerController.networkUrl(Uri.parse(url));
+  }
+  try {
+    await controller.initialize();
+    return controller;
+  } catch (_) {
+    await controller.dispose();
+    throw const JournalVideoException('Không phát được video.');
   }
 }
 
@@ -181,10 +380,14 @@ class JournalVideoScreen extends StatefulWidget {
     required this.childId,
     required this.entryId,
     required this.media,
+    this.startAt = Duration.zero,
   });
 
   final String childId, entryId;
   final Map<String, dynamic> media;
+
+  /// Vị trí bắt đầu (tiếp tục từ chỗ đang xem trong ô nhật ký).
+  final Duration startAt;
 
   @override
   State<JournalVideoScreen> createState() => _JournalVideoScreenState();
@@ -202,34 +405,22 @@ class _JournalVideoScreenState extends State<JournalVideoScreen> {
 
   Future<void> _open() async {
     try {
-      final VideoPlayerController controller;
-      if (_hasLocalFile(widget.media)) {
-        controller = VideoPlayerController.file(
-          File(widget.media['path'] as String),
-        );
-      } else {
-        final url = await DemoStore.instance.journalMediaUrl(
-          widget.childId,
-          widget.entryId,
-          widget.media,
-        );
-        if (url == null) {
-          if (mounted) {
-            setState(() => _error = 'Cần kết nối mạng để xem video.');
-          }
-          return;
-        }
-        controller = VideoPlayerController.networkUrl(Uri.parse(url));
-      }
-      await controller.initialize();
+      final controller = await openJournalVideo(
+        widget.childId,
+        widget.entryId,
+        widget.media,
+      );
       if (!mounted) {
         await controller.dispose();
         return;
       }
       setState(() => _controller = controller);
+      if (widget.startAt > Duration.zero) {
+        await controller.seekTo(widget.startAt);
+      }
       await controller.play();
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Không phát được video.');
+    } on JournalVideoException catch (e) {
+      if (mounted) setState(() => _error = e.message);
     }
   }
 

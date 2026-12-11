@@ -629,7 +629,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('age progress excludes custom doses and future milestones', (
+  testWidgets('age progress excludes custom doses and unrecorded future milestones', (
     tester,
   ) async {
     final store = DemoStore.instance;
@@ -670,6 +670,25 @@ void main() {
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('age-progress'))).data,
       '1/$total',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('progress-note'))).data,
+      'Theo lịch tham khảo · +1 mũi ngoài lịch',
+    );
+    // Mũi trong lịch tiêm sớm (chưa tới ngày dự kiến) vẫn được tính.
+    final early = vaccinationSchedule('child_an').firstWhere(
+      (v) => !v.dose.isCustom && v.record == null && v.dueDate.isAfter(today),
+    );
+    await store.saveVaccination('child_an', {
+      'id': early.dose.id,
+      'custom': false,
+      'given': true,
+      'date': today.toIso8601String(),
+    });
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('age-progress'))).data,
+      '2/${total + 1}',
     );
     expect(tester.takeException(), isNull);
   });

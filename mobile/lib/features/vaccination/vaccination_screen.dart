@@ -55,6 +55,7 @@ class _VaccinationMemo {
     required this.reference,
     required this.due,
     required this.done,
+    required this.extraDone,
     required this.missing,
     required this.families,
     required this.supplements,
@@ -75,6 +76,8 @@ class _VaccinationMemo {
   final List<ScheduledVaccine> reference;
   final List<ScheduledVaccine> due;
   final int done;
+  /// Mũi tự thêm ngoài lịch đã tiêm: không tính vào tiến độ, chỉ hiển thị kèm.
+  final int extraDone;
   final List<ScheduledVaccine> missing;
   final Map<String, List<ScheduledVaccine>> families;
   final Map<String, List<ScheduledVaccine>> supplements;
@@ -112,9 +115,15 @@ class _VaccinationScreenState extends State<VaccinationScreen>
       ..sort((a, b) => b.record!.date.compareTo(a.record!.date));
     final appointments = schedule.where((v) => v.hasAppointment).toList();
     final reference = schedule.where((v) => !v.dose.isCustom).toList();
-    final due = reference.where((v) => !v.dueDate.isAfter(today)).toList();
+    // Mũi đã tới hạn, cộng cả mũi trong lịch đã tiêm sớm (chưa tới ngày dự kiến).
+    final due = reference
+        .where((v) => v.record != null || !v.dueDate.isAfter(today))
+        .toList();
     final done = due.where((v) => v.record != null).length;
     final missing = due.where((v) => v.record == null).toList();
+    final extraDone = schedule
+        .where((v) => v.dose.isCustom && v.record != null)
+        .length;
     final families = <String, List<ScheduledVaccine>>{};
     for (final v in reference) {
       families.putIfAbsent(v.dose.name, () => []).add(v);
@@ -168,6 +177,7 @@ class _VaccinationScreenState extends State<VaccinationScreen>
       reference: reference,
       due: due,
       done: done,
+      extraDone: extraDone,
       missing: missing,
       families: families,
       supplements: supplements,
@@ -526,6 +536,7 @@ class _VaccinationScreenState extends State<VaccinationScreen>
       final appointments = memo.appointments;
       final due = memo.due;
       final done = memo.done;
+      final extraDone = memo.extraDone;
       final missing = memo.missing;
       final supplements = memo.supplements;
       final active = memo.active;
@@ -729,9 +740,12 @@ class _VaccinationScreenState extends State<VaccinationScreen>
                                           ),
                                         ),
                                         const SizedBox(height: 6),
-                                        const Text(
-                                          'Theo lịch tham khảo',
-                                          style: TextStyle(
+                                        Text(
+                                          extraDone > 0
+                                              ? 'Theo lịch tham khảo · +$extraDone mũi ngoài lịch'
+                                              : 'Theo lịch tham khảo',
+                                          key: const ValueKey('progress-note'),
+                                          style: const TextStyle(
                                             fontSize: 11,
                                             color: VaccinationColors.secondary,
                                           ),
