@@ -4,7 +4,7 @@ import { DOMAINS, OPTIONS } from './model.js';
 import { ErrorBox, Modal } from './components.jsx';
 import { MediaEditor } from './QuestionMedia.jsx';
 
-export default function QuestionCreateModal({ rows, item, onClose, onSave }) {
+export default function QuestionCreateModal({ rows, item, onClose, onSave, domains = DOMAINS }) {
   const formId = useId();
   const next = Math.max(0, ...rows.filter(row => !row.deletedAt).map(row => row.orderIndex)) + 1;
   const [code] = useState(() => `BLK-${item.ageMonths}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`);
@@ -46,7 +46,7 @@ export default function QuestionCreateModal({ rows, item, onClose, onSave }) {
             <Panel title="Câu hỏi và hướng dẫn"><div className="edit-form question-edit-fields">
               <div className="question-create-identifiers"><label>MÃ CÂU HỎI<input readOnly value={code} /></label><label>THỨ TỰ<input readOnly value={next} /></label></div>
               <p className="question-field-hint">Mã tự tạo. Câu mới được thêm cuối bộ; có thể sắp xếp lại sau.</p>
-              <label>LĨNH VỰC *<select required value={domain} onChange={event => { setDomain(event.target.value); setDirty(true); }}><option value="">Chọn lĩnh vực</option>{Object.entries(DOMAINS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+              <label>LĨNH VỰC *<select required value={domain} onChange={event => { setDomain(event.target.value); setDirty(true); }}><option value="">Chọn lĩnh vực</option>{Object.entries(domains).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
               {field('question_vi', 'CÂU HỎI', true)}{field('instruction_vi', 'HƯỚNG DẪN QUAN SÁT', true, 4)}{field('safety_note', 'LƯU Ý AN TOÀN', false, 2)}
               <fieldset className="assessment-answer-options"><legend>BA PHƯƠNG ÁN CỐ ĐỊNH</legend>{OPTIONS.map(option => <label key={option.value}><input type="radio" disabled /><span>{option.label}</span></label>)}</fieldset>
             </div></Panel>

@@ -7,6 +7,18 @@ from uuid import UUID
 
 
 @dataclass(frozen=True, slots=True)
+class DevelopmentalDomain:
+    table: ClassVar[str] = "criteria.developmental_domains"
+    primary_key: ClassVar[tuple[str, ...]] = ("id",)
+
+    id: int
+    code: str
+    name: str
+    sort_order: int
+    assessment_code: str
+
+
+@dataclass(frozen=True, slots=True)
 class ChildDataChangeLog:
     table: ClassVar[str] = "child.child_data_change_logs"
     primary_key: ClassVar[tuple[str, ...]] = ("id",)

@@ -156,9 +156,10 @@ SET_SELECT = '''SELECT qs.id,qs.code,qs.age_months,qs.version,qs.locale,qs.sourc
  FROM assessment.question_sets qs LEFT JOIN assessment.content_items ci
  ON ci.question_set_id=qs.id AND ci.deleted_at IS NULL'''
 
-CONTENT_SELECT = '''SELECT ci.*, cr.payload, cr.source_refs,
+CONTENT_SELECT = '''SELECT ci.*, cr.payload, cr.source_refs, d.name AS domain_label,
  cr.created_at AS revision_created_at FROM assessment.content_items ci
- JOIN assessment.content_revisions cr ON cr.content_item_id=ci.id AND cr.revision=ci.current_revision'''
+ JOIN assessment.content_revisions cr ON cr.content_item_id=ci.id AND cr.revision=ci.current_revision
+ LEFT JOIN criteria.developmental_domains d ON d.assessment_code=ci.app_domain'''
 
 
 def list_sets(cur, status_filter):

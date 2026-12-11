@@ -10,11 +10,12 @@ from .entities import Assessment, AssessmentAnswer, AssessmentQuestion, Assessme
 def questions(cur, assessment_id):
     cur.execute(
         """SELECT q.content_item_id AS id, ci.stable_code AS code, ci.app_domain AS domain,
-                  q.revision, q.order_index, r.payload, r.source_refs
+                  q.revision, q.order_index, r.payload, r.source_refs, d.name AS domain_label
            FROM assessment.assessment_questions q
            JOIN assessment.content_items ci ON ci.id = q.content_item_id
            JOIN assessment.content_revisions r
              ON r.content_item_id = q.content_item_id AND r.revision = q.revision
+           LEFT JOIN criteria.developmental_domains d ON d.assessment_code = ci.app_domain
            WHERE q.assessment_id = %s ORDER BY q.order_index""",
         (assessment_id,),
     )

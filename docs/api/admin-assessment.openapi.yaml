@@ -7,6 +7,62 @@ info:
     and audit responses use snake_case. Free-form editorial payloads and computed commentary/action-plan
     bodies are extensible objects.
 paths:
+  /admin/assessment/developmental-domains:
+    get:
+      tags:
+      - 'admin: assessment'
+      summary: Developmental Domains
+      operationId: developmental_domains_admin_assessment_developmental_domains_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/DevelopmentalDomainOption'
+                type: array
+                title: Response Developmental Domains Admin Assessment Developmental Domains Get
+        '401':
+          description: Missing, expired or invalid access token/session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+        '403':
+          description: Account unavailable, insufficient permission or read-only child access.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/AuthError'
+                - $ref: '#/components/schemas/ServiceError'
+        '404':
+          description: Resource missing or child access hidden from this caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceError'
+        '422':
+          description: Request validation errors (detail array) or business validation failure (detail
+            string).
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - $ref: '#/components/schemas/ServiceError'
+        '503':
+          description: Authentication not configured or required published content unavailable.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/AuthError'
+                - $ref: '#/components/schemas/ServiceError'
+      security:
+      - HTTPBearer: []
+      description: Lists the shared diary and assessment domain catalog using assessment API codes.
   /admin/assessment/question-sets:
     get:
       tags:
@@ -2588,6 +2644,19 @@ components:
       required:
       - isActive
       title: AvailabilityUpdate
+    DevelopmentalDomainOption:
+      properties:
+        code:
+          type: string
+          title: Code
+        name:
+          type: string
+          title: Name
+      type: object
+      required:
+      - code
+      - name
+      title: DevelopmentalDomainOption
     HTTPValidationError:
       properties:
         detail:

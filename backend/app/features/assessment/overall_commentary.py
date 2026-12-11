@@ -21,8 +21,11 @@ def build_overall_commentary(*,step1_result,skills_by_id):
     assignments=[('achieved',step1_result['achieved_question_ids']),('not_yet',step1_result['skills_to_note']['not_yet_question_ids']),('not_observed',step1_result['skills_to_note']['not_observed_question_ids'])]
     for status,ids in assignments:
         for qid in ids:
-            domain=skills_by_id[qid]['app_domain']
+            skill=skills_by_id[qid]
+            domain=skill['app_domain']
             if domain not in groups:raise ValueError('Unknown domain in commentary')
+            if skill.get('domain_label'):
+                groups[domain]['label']=skill['domain_label']
             groups[domain][status]+=1;groups[domain]['total']+=1
     domains=[]
     for group in groups.values():

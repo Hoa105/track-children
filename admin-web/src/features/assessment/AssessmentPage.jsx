@@ -14,8 +14,17 @@ import * as api from './assessmentApi.js';
 
 export default function AssessmentPage({ id, onNotify }) {
   const route = assessmentRoute(id);
-  if (route.page === 'question') return <ContentEditorPage key={route.id} contentId={route.id} initialTab={route.tab} onNotify={onNotify} />;
-  if (route.page === 'set') return <SetDetail setId={route.id} initialTab={route.tab} onNotify={onNotify} />;
+  const { admin } = useAuth();
+  const [domains, setDomains] = useState(DOMAINS);
+  useEffect(() => {
+    let current = true;
+    api.listDevelopmentalDomains(admin).then(rows => {
+      if (current) setDomains(Object.fromEntries(rows.map(({ code, name }) => [code, name])));
+    }).catch(() => { if (current) setDomains(DOMAINS); });
+    return () => { current = false; };
+  }, [admin]);
+  if (route.page === 'question') return <ContentEditorPage key={route.id} contentId={route.id} initialTab={route.tab} onNotify={onNotify} domains={domains} />;
+  if (route.page === 'set') return <SetDetail setId={route.id} initialTab={route.tab} onNotify={onNotify} domains={domains} />;
   if (route.page === 'hub') return <QuestionSetsHub onNotify={onNotify} />;
   return <div className="panel empty-state"><h2>Không tìm thấy trang câu hỏi</h2><button className="link-button" onClick={() => navigate('/assessment')}>Về danh sách bộ câu hỏi</button></div>;
 }
@@ -27,7 +36,7 @@ function QuestionSetsHub({ onNotify }) {
   </div>;
 }
 
-function SetDetail({ setId, initialTab, onNotify }) {
+function SetDetail({ setId, initialTab, onNotify, domains }) {
   const { admin } = useAuth();
   const [item, setItem] = useState(null);
   const [rows, setRows] = useState([]);
@@ -74,12 +83,12 @@ function SetDetail({ setId, initialTab, onNotify }) {
     <ErrorBox message={error} />
     <Tabs active={tab} onChange={setTab} tabs={[{ id: 'questions', label: 'Câu hỏi', count: ordered.length }, { id: 'history', label: 'Lịch sử' }]} />
     {tab === 'questions' && <>
-      <div className={`filter-bar ${sorting ? 'question-sorting-filters' : ''}`} inert={sorting ? '' : undefined}><div className="search-box"><Icon name="search" size={15} /><input aria-label="Tìm câu hỏi" placeholder="Tìm mã hoặc nội dung câu hỏi…" value={q} onChange={event => setQ(event.target.value)} /></div><select aria-label="Lọc lĩnh vực" value={domain} onChange={event => setDomain(event.target.value)}><option value="">Tất cả lĩnh vực</option>{Object.entries(DOMAINS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><select aria-label="Lọc trạng thái câu" value={state} onChange={event => setState(event.target.value)}><option value="all">Tất cả trạng thái</option>{Object.entries(QUESTION_STATES).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}</select><select aria-label="Lọc media" value={media} onChange={event => setMedia(event.target.value)}><option value="">Mọi ảnh / video</option><option value="image">Có ảnh</option><option value="youtube">Có video</option><option value="none">Chỉ văn bản</option></select></div>
+      <div className={`filter-bar ${sorting ? 'question-sorting-filters' : ''}`} inert={sorting ? '' : undefined}><div className="search-box"><Icon name="search" size={15} /><input aria-label="Tìm câu hỏi" placeholder="Tìm mã hoặc nội dung câu hỏi…" value={q} onChange={event => setQ(event.target.value)} /></div><select aria-label="Lọc lĩnh vực" value={domain} onChange={event => setDomain(event.target.value)}><option value="">Tất cả lĩnh vực</option>{Object.entries(domains).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><select aria-label="Lọc trạng thái câu" value={state} onChange={event => setState(event.target.value)}><option value="all">Tất cả trạng thái</option>{Object.entries(QUESTION_STATES).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}</select><select aria-label="Lọc media" value={media} onChange={event => setMedia(event.target.value)}><option value="">Mọi ảnh / video</option><option value="image">Có ảnh</option><option value="youtube">Có video</option><option value="none">Chỉ văn bản</option></select></div>
       <Panel className="question-content-table" title="Câu hỏi trong bộ" subtitle={sorting ? 'Thứ tự được lưu ngay sau mỗi lần di chuyển. Hiển thị tất cả câu chưa xóa.' : 'Chọn câu hỏi để xem nội dung, đáp án và ảnh/video hướng dẫn.'} action={<button className="button secondary" disabled={busy || !!item.deletedAt} onClick={() => setSorting(!sorting)}>{sorting ? 'Xong' : 'Sắp xếp câu hỏi'}</button>}>
 
         <DataTable rowKey="id" rows={shown} paginate empty="Không có câu phù hợp bộ lọc" onRowClick={openQuestion} columns={[
           { key: 'question', label: 'CÂU HỎI', wrap: true, render: row => <div className="stack"><b>{row.orderIndex}. {row.payload.question_vi || row.payload.prompt || 'Chưa nhập câu hỏi'}</b><small>{mediaEntries(row.payload).length ? mediaEntries(row.payload).map(entry => entry.type === 'youtube' ? 'Video' : 'Ảnh').join(' · ') : 'Chỉ văn bản'}</small></div> },
-          { key: 'domain', label: 'LĨNH VỰC', render: row => DOMAINS[row.appDomain] || 'Chưa chọn lĩnh vực' },
+          { key: 'domain', label: 'LĨNH VỰC', render: row => domains[row.appDomain] || 'Chưa chọn lĩnh vực' },
           { key: 'version', label: 'PHIÊN BẢN', render: row => questionVersion(row) },
           { key: 'state', label: 'TRẠNG THÁI', render: row => <Availability row={row} /> },
           { key: 'updated', label: 'NGÀY CẬP NHẬT', render: row => updatedDate(row.updatedAt) },
@@ -89,6 +98,6 @@ function SetDetail({ setId, initialTab, onNotify }) {
     </>}
     {tab === 'history' && <AuditPanel admin={admin} id={setId} fullDetails title="Lịch sử thay đổi" />}
     {editingSet && <QuestionSetEditModal item={item} onClose={() => setEditingSet(false)} onSave={async body => { await api.updateQuestionSet(admin, setId, { sourceName: body.sourceName }); setEditingSet(false); await load(); onNotify('Đã lưu thông tin bộ'); }} />}
-    {creating && <QuestionCreateModal rows={rows} item={item} onClose={() => setCreating(false)} onSave={async body => { const row = await api.createContent(admin, setId, body); setCreating(false); navigate(`/assessment/question/${row.id}/edit`); }} />}
+    {creating && <QuestionCreateModal domains={domains} rows={rows} item={item} onClose={() => setCreating(false)} onSave={async body => { const row = await api.createContent(admin, setId, body); setCreating(false); navigate(`/assessment/question/${row.id}/edit`); }} />}
   </div>;
 }

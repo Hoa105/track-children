@@ -7,7 +7,7 @@ import { AuditPanel, Availability, ErrorBox, QuestionActions, SpeakButton } from
 import { MediaEditor, QuestionPreview, mediaEntries } from './QuestionMedia.jsx';
 import * as api from './assessmentApi.js';
 
-export default function ContentEditorPage({ contentId, onNotify, initialTab = 'detail' }) {
+export default function ContentEditorPage({ contentId, onNotify, initialTab = 'detail', domains = DOMAINS }) {
   const { admin } = useAuth();
   const [item, setItem] = useState(null);
   const [draft, setDraft] = useState({});
@@ -79,7 +79,7 @@ export default function ContentEditorPage({ contentId, onNotify, initialTab = 'd
     {tab === 'detail' && <div className="detail-grid content-grid">
       <QuestionPreview payload={draft} />
       <div><Panel title="Thông tin câu hỏi" action={<button className="link-button" onClick={() => setTab('edit')}>Chỉnh sửa nội dung</button>}>
-        <dl className="assessment-info"><dt>Mã</dt><dd>{item.stableCode}</dd><dt>Lĩnh vực</dt><dd>{DOMAINS[item.appDomain] || 'Chưa chọn'}</dd><dt>Trạng thái</dt><dd><Availability row={item} /></dd><dt>Phiên bản</dt><dd>{questionVersion(item)}</dd><dt>Ngày cập nhật</dt><dd>{updatedDate(item.updatedAt)}</dd><dt>Nguồn nội dung</dt><dd>{draft.source_name === 'app_authored' ? 'Ứng dụng tự biên soạn' : draft.source_name || sources[0]?.organization || 'Chưa có nguồn nội dung'}</dd></dl>
+        <dl className="assessment-info"><dt>Mã</dt><dd>{item.stableCode}</dd><dt>Lĩnh vực</dt><dd>{domains[item.appDomain] || 'Chưa chọn'}</dd><dt>Trạng thái</dt><dd><Availability row={item} /></dd><dt>Phiên bản</dt><dd>{questionVersion(item)}</dd><dt>Ngày cập nhật</dt><dd>{updatedDate(item.updatedAt)}</dd><dt>Nguồn nội dung</dt><dd>{draft.source_name === 'app_authored' ? 'Ứng dụng tự biên soạn' : draft.source_name || sources[0]?.organization || 'Chưa có nguồn nội dung'}</dd></dl>
       </Panel><div className="panel-gap" /><Panel title="Nhận xét kỹ năng">{[
         ['skill_name', 'Kỹ năng'], ['not_yet_comment', 'Chưa làm được'], ['not_observed_comment', 'Chưa quan sát'], ['observation_guide', 'Cách quan sát'],
       ].map(([key, label]) => <div className="assessment-note" key={key}><b>{label}</b><p>{draft[key] || 'Chưa biên soạn.'}</p></div>)}</Panel></div>
@@ -90,7 +90,7 @@ export default function ContentEditorPage({ contentId, onNotify, initialTab = 'd
         <div className="question-edit-column">
         <Panel title="Câu hỏi và hướng dẫn" subtitle="Lưu tạo bản nháp mới. Nội dung trên app giữ nguyên cho đến khi xuất bản.">
           <div className="edit-form question-edit-fields">
-              <label>LĨNH VỰC<select disabled={item.publishedRevision != null} value={domain} onChange={event => { setDomain(event.target.value); setDirty(true); }}><option value="">Chọn lĩnh vực</option>{Object.entries(DOMAINS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>{item.publishedRevision != null && <small className="question-field-hint">Lĩnh vực được cố định sau lần xuất bản đầu tiên.</small>}</label>
+              <label>LĨNH VỰC<select disabled={item.publishedRevision != null} value={domain} onChange={event => { setDomain(event.target.value); setDirty(true); }}><option value="">Chọn lĩnh vực</option>{Object.entries(domains).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>{item.publishedRevision != null && <small className="question-field-hint">Lĩnh vực được cố định sau lần xuất bản đầu tiên.</small>}</label>
               {textField('question_vi', 'CÂU HỎI', 3)}{textField('instruction_vi', 'HƯỚNG DẪN QUAN SÁT', 4)}{textField('safety_note', 'LƯU Ý AN TOÀN', 2)}
               <fieldset className="assessment-answer-options"><legend>BA PHƯƠNG ÁN CỐ ĐỊNH</legend>{OPTIONS.map(option => <label key={option.value}><input type="radio" disabled /><span>{option.label}</span></label>)}</fieldset>
           </div>

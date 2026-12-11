@@ -103,6 +103,12 @@ def test_live_assessment_flow_and_access_controls(db, workspace, live_api):
     assert completed['status'] == 'completed' and not completed['editable']
     assert completed['result']['release_status'] == 'published'
     assert completed['result']['sections']['overview']['not_yet'] == len(attempt['questions'])
+    domain_observations = completed['result']['sections']['overall_comment']['domain_observations']
+    assert sum(item['not_yet'] for item in domain_observations) == len(attempt['questions'])
+    with db.cursor() as cur:
+        cur.execute("SELECT assessment_code, name FROM criteria.developmental_domains")
+        domain_names = {row['assessment_code']: row['name'] for row in cur.fetchall()}
+    assert all(item['label'] == domain_names[item['domain']] for item in domain_observations)
     assert client.post(attempt_url + '/complete', headers=auth,
                        json={'expected_version': 1}).json() == completed
     assert client.get(attempt_url, headers=auth).json() == completed

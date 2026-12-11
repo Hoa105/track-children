@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 from psycopg2.extensions import connection as Connection
 from app.core.database import get_db
 from app.features.auth.dependencies import require_admin_user
+from app.shared.entities import DevelopmentalDomain
+from ..content import DOMAINS
 from . import service, transfer
 from .schema import (AdminContentCreate,AdminContentRow,AdminContentRevision,AdminContentRevisionCreate,
  AdminQuestionSet,AdminQuestionSetCreate,AdminQuestionSetUpdate,AdminReviewCreate,AdminReviewRow,AvailabilityUpdate,QuestionOrder,PublishRevision)
@@ -17,6 +19,22 @@ admin=require_admin_user('assessment.read')
 class ImportBody(BaseModel):
     rows: list[dict[str,Any]] = Field(max_length=500)
     fingerprint: str | None = None
+
+
+class DevelopmentalDomainOption(BaseModel):
+    code: str
+    name: str
+
+
+@admin_router.get('/developmental-domains', response_model=list[DevelopmentalDomainOption])
+def developmental_domains(actor=Depends(admin), conn: Connection=Depends(get_db)):
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""SELECT assessment_code AS code, name FROM {DevelopmentalDomain.table}
+                WHERE assessment_code = ANY(%s) ORDER BY sort_order, id""",
+            (list(DOMAINS),),
+        )
+        return cur.fetchall()
 
 @admin_router.get('/question-sets',response_model=list[AdminQuestionSet])
 def sets(status: str|None=None,actor=Depends(admin),conn:Connection=Depends(get_db)):
@@ -160,7 +178,7 @@ def preview_result(body:PreviewBody,actor=Depends(admin),conn:Connection=Depends
         engine=evaluate(expected_question_ids=[x['stable_code'] for x in skills],answers=body.answers,
           regression=body.regression,caregiver_concern=body.caregiver_concern,question_set_age_months=qs['age_months'],
           domain_by_question={x['stable_code']:x['app_domain'] for x in skills},environment='sandbox')
-        mapped={x['stable_code']:{**x['payload'],'app_domain':x['app_domain'],'age_months':qs['age_months'],'content_id':str(x['id']),'revision':x['current_revision'],'source_refs':x['source_refs']} for x in skills}
+        mapped={x['stable_code']:{**x['payload'],'app_domain':x['app_domain'],'domain_label':x.get('domain_label'),'age_months':qs['age_months'],'content_id':str(x['id']),'revision':x['current_revision'],'source_refs':x['source_refs']} for x in skills}
         for skill in mapped.values():
             if any(not isinstance(skill.get(k),str) or not skill[k].strip() for k in ('skill_name','not_yet_comment','not_observed_comment','observation_guide')): service.fail('Bổ sung tên kỹ năng, nhận xét và cách quan sát cho câu '+skill['content_id']+' trước khi thử kết quả')
         view = build_result_view_model(

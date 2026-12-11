@@ -2,6 +2,7 @@
 const base='/admin/assessment';
 export const request=(admin,path,method='GET',body)=>adminRequest(admin,base+path,{method,body});
 export const listQuestionSets=(a)=>request(a,'/question-sets');
+export const listDevelopmentalDomains=(a)=>request(a,'/developmental-domains');
 export const getSet=(a,id)=>request(a,`/question-sets/${id}`);
 export const createQuestionSet=(a,b)=>request(a,'/question-sets','POST',b);
 export const updateQuestionSet=(a,id,b)=>request(a,`/question-sets/${id}`,'PATCH',b);

@@ -207,7 +207,8 @@ def complete(conn, child, attempt_id, version, offset=420, *, repo=repository) -
             domain_by_question={item["code"]: item["domain"] for item in questions},
         )
         skills = {
-            item["code"]: {**item["payload"], "app_domain": item["domain"], "age_months": age}
+            item["code"]: {**item["payload"], "app_domain": item["domain"], "age_months": age,
+                           "domain_label": item.get("domain_label")}
             for item in questions
         }
         view = build_result_view_model(

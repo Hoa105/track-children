@@ -205,6 +205,8 @@ def export(kind, router):
                     operation['responses'][status] = response(schema)
                 if name == 'import_commit':
                     operation['description'] += ' Use rows and fingerprint from a fresh preview. Stale fingerprint returns 409. Import saves unpublished drafts only.'
+                if name == 'developmental_domains':
+                    operation['description'] = 'Lists the shared diary and assessment domain catalog using assessment API codes.'
                 if name == 'preview_result':
                     operation['description'] += ' Sandbox simulation using current question drafts and the same recommendation as the parent result. Requires an answer for every skill and does not save an attempt or result.'
                 if name.startswith('release'):

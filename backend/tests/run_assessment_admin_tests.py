@@ -16,13 +16,19 @@ try:
  with admin.cursor() as cur:cur.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(name)))
  with psycopg2.connect(base+name) as db:
   with db.cursor() as cur:
-   cur.execute('''CREATE SCHEMA admin;CREATE SCHEMA child;CREATE SCHEMA account;
+   cur.execute('''CREATE SCHEMA admin;CREATE SCHEMA child;CREATE SCHEMA account;CREATE SCHEMA criteria;
     CREATE TABLE admin.admin_users(id uuid PRIMARY KEY,full_name text,email text);
     CREATE TABLE child.children(id uuid PRIMARY KEY);
     CREATE TABLE account.users(id uuid PRIMARY KEY);
+    CREATE TABLE criteria.developmental_domains(
+      id serial PRIMARY KEY, code text UNIQUE NOT NULL, name text NOT NULL, sort_order int NOT NULL);
+    INSERT INTO criteria.developmental_domains(code,name,sort_order) VALUES
+      ('gross_motor','Vận động thô',1), ('fine_motor','Vận động tinh',2),
+      ('language','Ngôn ngữ',3), ('cognitive','Nhận thức',4),
+      ('social_emotional','Xã hội – Cảm xúc',5);
     CREATE TABLE admin.admin_audit_logs(id bigserial PRIMARY KEY,admin_user_id uuid REFERENCES admin.admin_users(id),
      action text,entity_type text,entity_id text,before_data jsonb,after_data jsonb,created_at timestamptz DEFAULT now());''')
-   for prefix in ('021_','029_'):
+   for prefix in ('021_','029_','037_'):
     cur.execute(next((root/'backend/migrations').glob(prefix+'*.sql')).read_text(encoding='utf-8-sig'))
  env={**os.environ,'ASSESSMENT_TEST_DATABASE_URL':base+name,'PYTHONPATH':os.pathsep.join([str(root/'backend'),str(root)])}
  tests=sys.argv[1:] or ['backend/tests/test_assessment_admin.py','backend/tests/test_assessment_mobile.py','backend/tests/test_assessment_live_http.py','backend/tests/test_assessment_openapi.py']

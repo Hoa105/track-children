@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from psycopg2.extras import Json
+from app.shared.entities import DevelopmentalDomain
 
 from .entities import (
     DiaryEntry,
@@ -102,7 +103,7 @@ def upsert_entry(cur, entry: DiaryEntry):
 
 
 def domain_ids(cur, codes):
-    cur.execute("SELECT id FROM criteria.developmental_domains WHERE code = ANY(%s)", (list(codes),))
+    cur.execute(f"SELECT id FROM {DevelopmentalDomain.table} WHERE code = ANY(%s)", (list(codes),))
     return [row["id"] for row in cur.fetchall()]
 
 
