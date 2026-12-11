@@ -11,6 +11,7 @@ import '../../models/video_insight.dart';
 import '../../services/demo_store.dart';
 import '../sharing/access_gate.dart';
 import '../../services/journal_media.dart';
+import '../activities/activity_journal_screen.dart' show maxVideoMb;
 import 'ai_videos_screen.dart';
 import 'journal_media_view.dart';
 import 'journal_theme.dart';
@@ -553,6 +554,35 @@ class _JournalEditorScreenState extends State<JournalEditorScreen> {
     }
   }
 
+  Future<void> _pickVideo(ImageSource source) async {
+    try {
+      final file = await ImagePicker().pickVideo(
+        source: source,
+        maxDuration: const Duration(seconds: 90),
+      );
+      if (file == null) return;
+      if (await file.length() > maxVideoMb * 1024 * 1024) {
+        _error('Video lớn hơn $maxVideoMb MB. Ba mẹ cắt ngắn rồi chọn lại nhé.');
+        return;
+      }
+      final id = DemoStore.newMediaId();
+      final path = await JournalMediaFiles.instance.keep(file, id);
+      _newFiles.add(path);
+      if (!mounted) return;
+      // Mỗi nhật ký 1 video: video mới thay video cũ, giữ ảnh
+      setState(() {
+        _media = [
+          ..._media.where((m) => m['type'] != 'video'),
+          {'id': id, 'type': 'video', 'path': path, 'uploaded': false},
+        ];
+      });
+    } catch (_) {
+      _error(
+        'Không mở được video. Vui lòng kiểm tra quyền truy cập và thử lại.',
+      );
+    }
+  }
+
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     setState(() => _busy = true);
@@ -744,7 +774,7 @@ class _JournalEditorScreenState extends State<JournalEditorScreen> {
                           ),
                           SizedBox(height: 12),
                           Text(
-                            'Thêm một tấm ảnh đáng nhớ',
+                            'Thêm ảnh hoặc video đáng nhớ',
                             style: _title,
                             textAlign: TextAlign.center,
                           ),
@@ -827,6 +857,28 @@ class _JournalEditorScreenState extends State<JournalEditorScreen> {
                               : () => _pick(ImageSource.gallery),
                           icon: const Icon(Icons.photo_library_outlined),
                           label: const Text('Thư viện'),
+                        ),
+                        FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: JournalColors.primarySoft,
+                            foregroundColor: JournalColors.primaryDark,
+                          ),
+                          onPressed: _busy
+                              ? null
+                              : () => _pickVideo(ImageSource.camera),
+                          icon: const Icon(Icons.videocam_outlined),
+                          label: const Text('Quay video'),
+                        ),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: JournalColors.textPrimary,
+                            side: const BorderSide(color: JournalColors.border),
+                          ),
+                          onPressed: _busy
+                              ? null
+                              : () => _pickVideo(ImageSource.gallery),
+                          icon: const Icon(Icons.video_library_outlined),
+                          label: const Text('Chọn video'),
                         ),
                       ],
                     ),
@@ -1123,9 +1175,8 @@ class _Photo extends StatelessWidget {
     borderRadius: BorderRadius.circular(12),
     child: Image.memory(
       base64Decode(photo),
-      height: 180,
       width: double.infinity,
-      fit: BoxFit.cover,
+      fit: BoxFit.fitWidth,
       errorBuilder: (_, _, _) => const SizedBox(
         height: 80,
         child: Center(child: Text('Không tải được ảnh')),

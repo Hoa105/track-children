@@ -87,12 +87,18 @@ class _JournalMediaTileState extends State<JournalMediaTile> {
 
   Widget _image() {
     Widget error(_, _, _) => _message('Không tải được ảnh');
+    // Ảnh hiện đủ, rộng hết thẻ, cao theo tỉ lệ ảnh (không cắt khung).
+    // Chờ ảnh giải mã thì giữ chỗ để thẻ không bị co lại.
+    Widget loading(_, Widget child, int? frame, bool sync) =>
+        sync || frame != null
+        ? child
+        : SizedBox(height: widget.height, width: double.infinity);
     if (_hasLocalFile(widget.media)) {
       return Image.file(
         File(widget.media['path'] as String),
-        height: widget.height,
         width: double.infinity,
-        fit: BoxFit.cover,
+        fit: BoxFit.fitWidth,
+        frameBuilder: loading,
         errorBuilder: error,
       );
     }
@@ -111,9 +117,9 @@ class _JournalMediaTileState extends State<JournalMediaTile> {
         }
         return Image.network(
           url,
-          height: widget.height,
           width: double.infinity,
-          fit: BoxFit.cover,
+          fit: BoxFit.fitWidth,
+          frameBuilder: loading,
           errorBuilder: error,
         );
       },
@@ -128,9 +134,6 @@ class _JournalMediaTileState extends State<JournalMediaTile> {
   /// Tỉ lệ khung (rộng / cao) của video đã mở, theo id: dựng lại ô không bị
   /// nhảy kích thước.
   static final _aspect = <Object?, double>{};
-
-  /// Khung video dọc cao tối đa chừng này, hẹp lại theo tỉ lệ.
-  static const _maxVideoHeight = 440.0;
 
   VideoPlayerController? _controller;
   Future<void>? _opening;
@@ -276,21 +279,15 @@ class _JournalMediaTileState extends State<JournalMediaTile> {
     );
   }
 
-  /// Khung theo video: quay ngang → khung ngang full chiều rộng, quay dọc →
-  /// khung dọc (cao tối đa [_maxVideoHeight]) ở giữa.
+  /// Khung đúng tỉ lệ video, rộng hết thẻ: quay ngang → khung ngang,
+  /// quay dọc → khung dọc (không giới hạn chiều cao).
   Widget _videoTile(Widget label) => LayoutBuilder(
     builder: (context, constraints) {
       final aspect =
           _controller?.value.aspectRatio ?? _aspect[widget.media['id']];
-      var width = constraints.maxWidth;
+      final width = constraints.maxWidth;
       var height = widget.height;
-      if (aspect != null && aspect > 0) {
-        height = width / aspect;
-        if (height > _maxVideoHeight) {
-          height = _maxVideoHeight;
-          width = height * aspect;
-        }
-      }
+      if (aspect != null && aspect > 0) height = width / aspect;
       return Center(
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
