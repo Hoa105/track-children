@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     # host mà mobile gọi backend + minio_public_port (emulator 10.0.2.2, máy thật IP LAN)
     minio_public_url: str = ""
     minio_public_port: int = 9000
-    media_url_ttl_minutes: int = 60
+    media_url_ttl_minutes: int = Field(default=5, ge=1, le=10080)
     diary_image_max_mb: int = 15
     diary_video_max_mb: int = 150
 

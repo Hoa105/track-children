@@ -34,6 +34,7 @@ def process_options() -> ProcessOptions:
             sample_fps=settings.pose_sample_fps,
         ),
         kdst=kdst_scorer.load(settings.kdst_model_path) if settings.pose_enabled else None,
+        cloud_llm_enabled=settings.cloud_llm_enabled,
     )
 
 

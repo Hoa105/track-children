@@ -145,11 +145,9 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
       _reviewError = null;
     });
     try {
-      final review = await DemoStore.instance.createProgressReview(
-        widget.childId,
-        insightIds,
-      );
+      final review = await _requestReview(insightIds);
       if (!mounted) return;
+      if (review == null) return;
       // Cùng tập video: server trả lại lần đánh giá cũ → không thêm trùng
       setState(
         () => _history = [review, ..._history.where((r) => r.id != review.id)],
@@ -158,6 +156,48 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
       if (mounted) setState(() => _reviewError = e.message);
     } finally {
       if (mounted) setState(() => _reviewing = false);
+    }
+  }
+
+  Future<ProgressReview?> _requestReview(List<String> insightIds) async {
+    final store = DemoStore.instance;
+    try {
+      return await store.createProgressReview(widget.childId, insightIds);
+    } on ApiException catch (error) {
+      if (error.statusCode != 428) rethrow;
+      if (!mounted) return null;
+      if (!store.canEditChild(widget.childId, 'activities')) {
+        throw ApiException(
+          403,
+          'Cần quyền sửa hoạt động để tạo đánh giá bằng AI bên ngoài.',
+        );
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Đồng ý gửi dữ liệu để tổng hợp?'),
+          content: const Text(
+            'Nhận xét và số đo đã lưu của các hoạt động ngoài K-DST có thể '
+            'được gửi tới dịch vụ AI bên ngoài để tổng hợp.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Đồng ý và tổng hợp'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return null;
+      return store.createProgressReview(
+        widget.childId,
+        insightIds,
+        cloudConsent: true,
+      );
     }
   }
 

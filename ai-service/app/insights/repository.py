@@ -29,6 +29,9 @@ class InsightStore(Protocol):
     def fail(self, outcome: InsightFailure) -> None: ...
     def clear_video(self, target: InsightVideoRemoval) -> None: ...
     def delete_for_child(self, target: InsightsForChild) -> list[str]: ...
+    def acknowledge_deleted_video(self, target: InsightsForChild, path: str) -> None: ...
+    def referenced_video_paths(self) -> list[str]: ...
+    def finished_video_paths(self) -> list[dict]: ...
 
 
 class PgInsightStore:
@@ -156,12 +159,45 @@ class PgInsightStore:
             )
 
     def delete_for_child(self, target: InsightsForChild) -> list[str]:
-        with self._connect() as conn:
-            rows = conn.execute(
+        with self._connect() as conn, conn.transaction():
+            conn.execute("SELECT ai_vision.lock_child_deletion(%s)", (target.child_id,))
+            conn.execute(
+                "INSERT INTO ai_vision.deleted_children (child_id) VALUES (%s) ON CONFLICT DO NOTHING",
+                (target.child_id,),
+            )
+            conn.execute(
                 """
-                DELETE FROM ai_vision.diary_video_insights WHERE child_id = %s
-                RETURNING video_path
-                """,
+                WITH removed AS (
+                    DELETE FROM ai_vision.diary_video_insights WHERE child_id = %s RETURNING video_path
+                )
+                INSERT INTO ai_vision.deleted_child_videos (child_id, video_path)
+                SELECT %s, video_path FROM removed WHERE video_path IS NOT NULL ON CONFLICT DO NOTHING
+                """, (target.child_id, target.child_id),
+            )
+            rows = conn.execute(
+                "SELECT video_path FROM ai_vision.deleted_child_videos WHERE child_id = %s",
                 (target.child_id,),
             ).fetchall()
-        return [r["video_path"] for r in rows if r["video_path"]]
+        return [row["video_path"] for row in rows]
+
+    def acknowledge_deleted_video(self, target: InsightsForChild, path: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "DELETE FROM ai_vision.deleted_child_videos WHERE child_id = %s AND video_path = %s",
+                (target.child_id, path),
+            )
+
+    def referenced_video_paths(self) -> list[str]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT video_path FROM ai_vision.diary_video_insights WHERE video_path IS NOT NULL"
+            ).fetchall()
+        return [row["video_path"] for row in rows]
+
+    def finished_video_paths(self) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(
+                """SELECT id, video_path FROM ai_vision.diary_video_insights
+                   WHERE video_path IS NOT NULL AND status IN ('done', 'failed', 'rejected')
+                   ORDER BY finished_at LIMIT 100"""
+            ).fetchall()

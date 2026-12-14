@@ -76,6 +76,16 @@ class MemoryInsightStore:
                 del self.rows[key]
         return paths
 
+    def acknowledge_deleted_video(self, target, path):
+        pass
+
+    def referenced_video_paths(self):
+        return [row["video_path"] for row in self.rows.values() if row["video_path"]]
+
+    def finished_video_paths(self):
+        return [row for row in self.rows.values()
+                if row["video_path"] and row["status"] in ("done", "failed", "rejected")]
+
 
 class MemoryReviewStore:
     """ReviewStore trong bộ nhớ, cùng hành vi với PgReviewStore."""

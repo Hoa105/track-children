@@ -73,21 +73,21 @@ def _replace(kind: Kind, profile_id: UUID, actor: UUID, file: UploadFile | None)
             _profile(db, kind, profile_id, actor)
         image = _image(file)
         new_key = f"avatars/{kind}/{profile_id}/{uuid4().hex}.jpg"
-        try:
-            storage.put(new_key, BytesIO(image), len(image), "image/jpeg")
-        except storage.StorageError as error:
-            storage.remove(new_key)
-            raise HTTPException(503, "AVATAR_STORAGE_UNAVAILABLE") from error
     updated = False
     try:
         with transaction() as db:
             profile = _profile(db, kind, profile_id, actor)
+            if new_key is not None:
+                storage.put(new_key, BytesIO(image), len(image), "image/jpeg")
             previous = managed_key(profile["avatar_url"], kind, profile_id)
             db.execute(
                 sql.SQL("UPDATE {} SET avatar_url=%s WHERE id=%s").format(_TABLES[kind]),
                 (new_key, profile_id),
             )
             updated = True
+    except storage.StorageError as error:
+        storage.remove(new_key)
+        raise HTTPException(503, "AVATAR_STORAGE_UNAVAILABLE") from error
     except (HTTPException, DatabaseError):
         if not new_key:
             raise

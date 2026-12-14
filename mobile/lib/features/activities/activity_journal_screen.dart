@@ -372,7 +372,7 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
                     maxLength: 1000,
                     style: _body,
                     decoration: InputDecoration(
-                      hintText: 'Bé làm thế nào? Có điều gì ba mẹ muốn AI chú ý không?',
+                      hintText: 'Bé làm thế nào? Ba mẹ muốn lưu lại điều gì?',
                       hintStyle: _caption,
                       filled: true,
                       fillColor: ActivitiesColors.background,
@@ -404,10 +404,10 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
                   style: _title,
                 ),
                 subtitle: const Text(
-                  'Một số khung hình của video được gửi tới dịch vụ AI bên '
-                  'ngoài (Google Gemini) để phân tích. Máy chủ của ứng dụng xóa '
-                  'bản gửi cho AI ngay sau khi phân tích. Video vẫn được lưu '
-                  'trong Nhật ký của bé cho tới khi ba mẹ xóa nhật ký.',
+                  'Một số hoạt động có thể gửi khung hình và thông tin hoạt động '
+                  'tới dịch vụ AI bên ngoài. Ba mẹ chỉ nên gửi video có quyền '
+                  'sử dụng và tránh để lộ thông tin riêng tư trong khung hình. '
+                  'Nhận xét AI chỉ dùng để tham khảo.',
                   style: _caption,
                 ),
               ),

@@ -59,6 +59,12 @@ def get_video_insight(insight_id: UUID) -> dict | None:
     return None if response.status_code == 404 else response.json()
 
 
+def delete_child_insights(child_id: UUID) -> None:
+    response = _send(lambda client: client.delete(f"/internal/children/{child_id}/video-insights", timeout=15))
+    if response.status_code != 204:
+        raise AiServiceError(502, "Dịch vụ AI chưa xác nhận dọn dữ liệu")
+
+
 def create_progress_review(body: dict) -> dict:
     return _send(lambda c: c.post("/internal/progress-reviews", json=body)).json()
 

@@ -3,7 +3,7 @@
 import datetime as dt
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from app.schemas.insight import ActivityGroup, CamelModel
 
@@ -15,6 +15,7 @@ class NewReview(CamelModel):
     child_id: UUID
     requested_by: UUID
     insight_ids: list[UUID] = Field(min_length=MIN_INSIGHTS, max_length=MAX_INSIGHTS)
+    cloud_consented_at: AwareDatetime | None = None
 
 
 class ReviewResult(CamelModel):

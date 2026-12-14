@@ -9,6 +9,7 @@ from uuid import uuid4
 import httpx
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
@@ -64,6 +65,8 @@ def calls(monkeypatch):
 
     def access(conn, child_id, user_id, scope, level):
         calls["access"].append((child_id, user_id, scope, level))
+        if scope in calls.get("denied_scopes", {}):
+            raise HTTPException(calls["denied_scopes"][scope])
         return {"id": child_id, "date_of_birth": dt.date.today() - dt.timedelta(days=730)}
 
     def create(video, filename, content_type, meta):
@@ -101,7 +104,7 @@ def test_create_forwards_video_with_criteria_and_metrics(calls):
     response = post()
     assert response.status_code == 202, response.text
     assert response.json()["status"] == "pending"
-    assert calls["access"] == [(CHILD, USER, "diary", "edit")]
+    assert calls["access"] == [(CHILD, USER, "diary", "edit"), (CHILD, USER, "activities", "edit")]
     sent = calls["create"][0]
     assert sent["bytes"] == b"fake-video"
     meta = sent["meta"]
@@ -117,16 +120,42 @@ def test_create_forwards_video_with_criteria_and_metrics(calls):
 def test_kdst_item_from_db_is_forwarded(calls, monkeypatch):
     activity_id = str(uuid.uuid4())
     monkeypatch.setattr(FakeConn, "kdst_items", {activity_id: "B01"})
+    calls["denied_scopes"] = {"activities": 404}
     assert post(activity={**ACTIVITY, "id": activity_id}).status_code == 202
     assert calls["create"][0]["meta"]["context"]["activity"]["kdstItem"] == "B01"
 
 
-def test_kdst_item_none_for_bundled_or_non_motor_activities(calls, monkeypatch):
+def test_kdst_cannot_be_sent_to_cloud_by_changing_group(calls, monkeypatch):
     activity_id = str(uuid.uuid4())
     monkeypatch.setattr(FakeConn, "kdst_items", {activity_id: "B01"})
     post()  # id dạng g0-9: không tra DB
-    post(activity={**ACTIVITY, "id": activity_id, "group": "language"})
-    assert [c["meta"]["context"]["activity"]["kdstItem"] for c in calls["create"]] == [None, None]
+    assert post(activity={**ACTIVITY, "id": activity_id, "group": "language"}).status_code == 422
+    assert [c["meta"]["context"]["activity"]["kdstItem"] for c in calls["create"]] == [None]
+
+
+@pytest.mark.parametrize(("scope", "code"), [("diary", 403), ("diary", 404), ("activities", 403), ("activities", 404)])
+def test_cloud_video_requires_diary_edit_and_activities_edit(calls, scope, code):
+    calls["denied_scopes"] = {scope: code}
+    assert post().status_code == code
+    assert calls["create"] == []
+
+
+def test_review_cloud_consent_requires_activities_edit(calls, monkeypatch):
+    receipts = []
+
+    def mocked_create(body):
+        receipts.append(body["cloudConsentedAt"])
+        raise ai_service.AiServiceError(503, "Fixture")
+
+    monkeypatch.setattr(ai_service, "create_progress_review", mocked_create)
+    path = f"/children/{CHILD}/diary/progress-reviews"
+    payload = {"insightIds": [str(uuid4()), str(uuid4())], "cloudConsent": True}
+    calls["denied_scopes"] = {"activities": 403}
+    assert TestClient(app).post(path, json=payload).status_code == 403 and not receipts
+    calls["denied_scopes"] = {}
+    assert TestClient(app).post(path, json=payload).status_code == 503
+    assert calls["access"][-1] == (CHILD, USER, "activities", "edit")
+    assert dt.datetime.fromisoformat(receipts[0]).tzinfo is not None
 
 
 def test_requires_consent(calls):

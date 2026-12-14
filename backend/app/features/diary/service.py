@@ -97,6 +97,8 @@ def save_entry(
         media_order=tuple(item.id for item in body.media),
     )
     with conn, conn.cursor() as cur:
+        if not repo.lock_active_child(cur, child_id):
+            raise DiaryError(DiaryErrorKind.NOT_FOUND, "Không tìm thấy hồ sơ trẻ")
         pk = repo.upsert_entry(cur, entry)
         if pk is None:
             raise DiaryError(DiaryErrorKind.GONE, "Nhật ký này đã bị xóa")
@@ -149,23 +151,23 @@ def upload_media(
             "image/jpeg" if kind == "image" else "video/mp4"
         )
     with conn, conn.cursor() as cur:
+        if not repo.lock_active_child(cur, child_id):
+            raise DiaryError(DiaryErrorKind.NOT_FOUND, "Không tìm thấy hồ sơ trẻ")
         pk = _entry_pk(repo, cur, child_id, entry_id)
         media = DiaryMedia(media_id, pk, kind, storage_key=key, status="uploading", content_type=content_type)
         if not repo.begin_upload(cur, media):
             raise DiaryError(DiaryErrorKind.CONFLICT, "File thuộc nhật ký khác")
-
-    # Uploading can take time, so release the database transaction before calling storage.
-    try:
-        media_storage.put(key, upload.file, size, content_type)
-    except media_storage.StorageError:
-        with conn, conn.cursor() as cur:
+        # Keep the child lock through the storage write so deletion cannot queue
+        # cleanup before an authorized upload has finished.
+        try:
+            media_storage.put(key, upload.file, size, content_type)
+        except media_storage.StorageError:
             repo.mark_upload_failed(cur, media.failed())
-        raise DiaryError(DiaryErrorKind.UNAVAILABLE, "Chưa lưu được file, vui lòng thử lại") from None
-    with conn, conn.cursor() as cur:
-        row = repo.mark_upload_ready(cur, media.uploaded(size))
+            row = None
+        else:
+            row = repo.mark_upload_ready(cur, media.uploaded(size))
     if row is None:
-        media_storage.remove(key)
-        raise DiaryError(DiaryErrorKind.NOT_FOUND, "Nhật ký không còn file này")
+        raise DiaryError(DiaryErrorKind.UNAVAILABLE, "Chưa lưu được file, vui lòng thử lại") from None
     return _media_item(media_storage, row, base_url)
 
 

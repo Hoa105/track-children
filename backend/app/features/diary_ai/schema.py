@@ -4,7 +4,7 @@ import datetime as dt
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, StrictBool
 
 from app.features.vaccination.schema import CamelModel
 
@@ -74,6 +74,7 @@ class NewProgressReview(CamelModel):
     khoảng thời gian ba mẹ chọn)."""
 
     insight_ids: list[UUID] = Field(min_length=2, max_length=60)
+    cloud_consent: StrictBool = False
 
 
 class ProgressReviewResult(CamelModel):

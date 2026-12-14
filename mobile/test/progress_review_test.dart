@@ -72,6 +72,8 @@ class _LinkOnly implements VaccinationRemote {
 
 class _FakeReviews implements ProgressReviewRemote {
   final created = <List<String>>[];
+  final consents = <bool>[];
+  bool needsCloudConsent = false;
   Object? error;
   List<ProgressReview> history = [
     ProgressReview.fromJson(_reviewJson('r2', 'Bé nhảy tự tin hơn.')),
@@ -87,9 +89,14 @@ class _FakeReviews implements ProgressReviewRemote {
   @override
   Future<ProgressReview> create(
     VaccinationAccount account,
-    List<String> insightIds,
-  ) async {
+    List<String> insightIds, {
+    bool cloudConsent = false,
+  }) async {
     created.add(insightIds);
+    consents.add(cloudConsent);
+    if (needsCloudConsent && !cloudConsent) {
+      throw ApiException(428, 'Cần đồng ý gửi dữ liệu.');
+    }
     if (error != null) throw error!;
     return ProgressReview.fromJson(
       _reviewJson(
@@ -244,6 +251,29 @@ void main() {
       find.text('3 video quay 01/09/2026 – 05/10/2026'),
       findsOneWidget, // dòng lịch sử của lần mới
     );
+  });
+
+  testWidgets('requests separate consent only when cloud review is needed', (
+    tester,
+  ) async {
+    reviews.needsCloudConsent = true;
+    await addVideos();
+    await open(tester);
+    await tester.tap(find.text('Đánh giá tổng hợp').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(reviews.consents, [false]);
+    await tester.tap(find.text('Hủy'));
+    await tester.pumpAndSettle();
+    expect(reviews.consents, [false]);
+
+    await tester.tap(find.text('Đánh giá tổng hợp').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Đồng ý và tổng hợp'));
+    await tester.pumpAndSettle();
+    expect(reviews.consents, [false, false, true]);
+    expect(find.text('Đánh giá mới nhất.'), findsOneWidget);
   });
 
   testWidgets('K-DST classifications appear in the progress section', (

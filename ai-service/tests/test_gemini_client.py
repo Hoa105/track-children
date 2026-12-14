@@ -70,7 +70,7 @@ def test_parses_json_and_sends_frames_with_schema():
     parts = kwargs["contents"][0].parts
     images = [p for p in parts if p.inline_data is not None]
     assert len(images) == 2 and images[0].inline_data.mime_type == "image/jpeg"
-    assert "<ghi_chu>Bé hơi ngại</ghi_chu>" in parts[0].text
+    assert "Bé hơi ngại" not in parts[0].text
     assert parts[1].text == "Giây 0.5:"
 
 

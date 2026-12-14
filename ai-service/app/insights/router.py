@@ -7,10 +7,12 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile, status
+from psycopg.errors import CheckViolation
 from pydantic import ValidationError
 
 from app.core.config import settings
 from app.insights import service
+from app.insights.entities import InsightsForChild
 from app.insights.repository import InsightStore
 from app.reviews.service import delete_reviews
 from app.schemas.insight import Insight, NewInsight
@@ -68,9 +70,16 @@ def create_insight(
         new = NewInsight.model_validate_json(meta)
     except ValidationError as e:
         raise HTTPException(422, e.errors(include_url=False)) from None
+    if not new.context.activity.kdst_item and not settings.cloud_llm_enabled:
+        raise HTTPException(503, service.CLOUD_DISABLED)
     path = _save_upload(video)
     try:
         row = service.submit(new, str(path), store)
+    except CheckViolation as error:
+        path.unlink(missing_ok=True)
+        if error.diag.constraint_name == "ai_child_deleted":
+            raise HTTPException(404, "Không tìm thấy hồ sơ trẻ") from None
+        raise
     except BaseException:
         path.unlink(missing_ok=True)
         raise
@@ -88,6 +97,8 @@ def get_insight(insight_id: UUID, store: InsightStore = Depends(get_store)):
 @router.delete("/children/{child_id}/video-insights", status_code=status.HTTP_204_NO_CONTENT)
 def delete_child_insights(child_id: UUID, request: Request, store: InsightStore = Depends(get_store)):
     """Xóa hết video tạm + nhận xét + đánh giá tổng hợp của một bé (xóa hồ sơ trẻ / phụ huynh yêu cầu)."""
+    target = InsightsForChild(child_id)
+    paths = store.delete_for_child(target)
     delete_reviews(request.app.state.review_store, child_id)
-    service.delete_child_insights(child_id, store)
+    service.remove_deleted_videos(target, paths, store)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

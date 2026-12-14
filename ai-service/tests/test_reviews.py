@@ -49,6 +49,7 @@ def writer():
 def client(store, review_store, writer, monkeypatch):
     monkeypatch.setattr(settings, "internal_token", TOKEN)
     monkeypatch.setattr(settings, "worker_enabled", False)
+    monkeypatch.setattr(settings, "cloud_llm_enabled", True)
     app.state.insight_store = store
     app.state.review_store = review_store
     app.state.review_writer = writer
@@ -79,10 +80,21 @@ def done(store, days_ago, jumps=None, child=CHILD, group="gross_motor", can_asse
     return row["id"]
 
 
-def post(client, ids, child=CHILD):
+def post(client, ids, child=CHILD, *, consent=True):
     return client.post("/internal/progress-reviews", headers=HEADERS, json={
         "childId": str(child), "requestedBy": str(uuid.uuid4()), "insightIds": [str(i) for i in ids],
+        "cloudConsentedAt": dt.datetime.now(dt.timezone.utc).isoformat() if consent else None,
     })
+
+
+def test_cloud_review_requires_consent_and_enabled_provider(client, store, writer, review_store, monkeypatch):
+    ids = [done(store, 10), done(store, 2)]
+    assert post(client, ids, consent=False).status_code == 428 and not writer.calls
+    monkeypatch.setattr(settings, "cloud_llm_enabled", False)
+    assert post(client, ids).status_code == 503 and not writer.calls
+    monkeypatch.setattr(settings, "cloud_llm_enabled", True)
+    assert post(client, ids).status_code == 201 and len(writer.calls) == 1
+    assert next(iter(review_store.rows.values()))["usage"]["cloudConsentedAt"]
 
 
 def test_review_summarizes_in_time_order_with_metric_trend(client, store, writer):
@@ -184,14 +196,14 @@ def test_requires_internal_token(client):
     assert client.get(f"/internal/children/{CHILD}/progress-reviews").status_code == 401
 
 
-def test_prompt_marks_specialist_and_parent_note(store):
+def test_prompt_keeps_specialist_advice_and_omits_parent_note(store):
     row = store.get(done(store, 1))
     row["result"]["seeSpecialist"] = True
     row["result"]["specialistNote"] = "Nên hỏi bác sĩ"
     row["context"]["parentNote"] = " Bé hay ngã "
     text = prompts.review_text([row], "Nhảy")
     assert '"luu_y_chuyen_gia": "Nên hỏi bác sĩ"' in text
-    assert '"ghi_chu_ba_me": "Bé hay ngã"' in text
+    assert "Bé hay ngã" not in text
 
 
 def kdst_done(store, day, level="steady", version=templates.VERSION, reason=""):
@@ -213,14 +225,15 @@ def kdst_done(store, day, level="steady", version=templates.VERSION, reason=""):
     return insight_id
 
 
-def test_kdst_only_review_formats_each_label_without_llm(client, store, writer, review_store):
+def test_kdst_only_review_formats_each_label_without_llm(client, store, writer, review_store, monkeypatch):
     old = kdst_done(store, 1, "steady", version="kdst-template-4")
     middle = kdst_done(store, 8, "unsteady")
     latest = kdst_done(store, 15, "not_yet")
     store.rows[latest]["context"]["parentNote"] = "Ba mẹ lo lắng vì gần đây bé không còn nhảy như trước."
     before = deepcopy(store.rows)
 
-    response = post(client, [latest, old, middle])
+    monkeypatch.setattr(settings, "cloud_llm_enabled", False)
+    response = post(client, [latest, old, middle], consent=False)
     assert response.status_code == 201, response.text
     body = response.json()
     result = body["result"]
@@ -234,7 +247,7 @@ def test_kdst_only_review_formats_each_label_without_llm(client, store, writer, 
     assert templates.GENERAL_ADVICE in result["summary"] and "2–4 tuần" not in response.text
     assert len(body["metrics"][0]["points"]) == 3
     [saved] = review_store.rows.values()
-    assert saved["prompt_version"] == prompts.PROMPT_VERSION == "progress-review-v5"
+    assert saved["prompt_version"] == prompts.PROMPT_VERSION == "progress-review-v6"
     assert saved["llm_model"] is None and writer.calls == []
     assert store.rows == before
 

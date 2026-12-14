@@ -14,6 +14,7 @@ TOKEN = "test-internal-token"
 def client(store, review_store, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "internal_token", TOKEN)
     monkeypatch.setattr(settings, "worker_enabled", False)
+    monkeypatch.setattr(settings, "cloud_llm_enabled", True)
     monkeypatch.setattr(settings, "video_dir", str(tmp_path / "videos"))
     app.state.insight_store = store
     app.state.review_store = review_store
@@ -43,6 +44,14 @@ def test_create_then_get(client, store, tmp_path):
 
     fetched = client.get(f"/internal/video-insights/{body['id']}", headers={"X-Internal-Token": TOKEN})
     assert fetched.status_code == 200 and fetched.json()["id"] == body["id"]
+
+
+def test_disabled_cloud_does_not_admit_video_and_keeps_kdst_available(client, store, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "cloud_llm_enabled", False)
+    assert post(client, tmp_path).status_code == 503
+    assert not store.rows
+    kdst = new_insight(kdst_item="B02").model_dump_json(by_alias=True)
+    assert post(client, tmp_path, meta=kdst).status_code == 202
 
 
 def test_requires_internal_token(client, tmp_path):

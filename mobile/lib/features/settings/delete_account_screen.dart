@@ -107,7 +107,8 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
           ],
         ),
         content: Text(
-          'Toàn bộ dữ liệu tăng trưởng, lịch tiêm chủng, nhật ký và mốc phát triển của $childName sẽ bị xóa vĩnh viễn cùng tài khoản. Bạn có chắc chắn muốn xác nhận xóa hồ sơ bé này?',
+          'Khi gửi yêu cầu xóa, hồ sơ $childName sẽ bị ẩn khỏi danh sách. '
+          'Hệ thống tiếp tục dọn dữ liệu AI và tệp lưu trữ sau đó.',
           style: const TextStyle(color: SettingsColors.textPrimary, height: 1.45),
         ),
         actions: [

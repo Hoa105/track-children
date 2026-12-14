@@ -1240,14 +1240,15 @@ class DemoStore extends ChangeNotifier {
   Future<String?> journalMediaUrl(
     String childId,
     String entryId,
-    Map media,
-  ) async {
+    Map media, {
+    bool renew = false,
+  }) async {
     bool fresh(DateTime? t) =>
         t != null && t.isAfter(DateTime.now().add(const Duration(minutes: 1)));
     final id = media['id'] as String;
     final cached = _mediaUrls[id];
-    if (cached != null && fresh(cached.$2)) return cached.$1;
-    if (media['url'] != null &&
+    if (!renew && cached != null && fresh(cached.$2)) return cached.$1;
+    if (!renew && media['url'] != null &&
         fresh(DateTime.tryParse(media['expiresAt'] as String? ?? ''))) {
       return media['url'] as String;
     }
@@ -1678,11 +1679,15 @@ class DemoStore extends ChangeNotifier {
   /// AI summary of the analysed videos [insightIds] of [childId].
   Future<ProgressReview> createProgressReview(
     String childId,
-    List<String> insightIds,
-  ) async {
+    List<String> insightIds, {
+    bool cloudConsent = false,
+  }) async {
     if (!canEditChild(childId, 'diary')) throw StateError('Bạn chỉ có quyền xem mục này');
+    if (cloudConsent && !canEditChild(childId, 'activities')) {
+      throw ApiException(403, 'Cần quyền sửa hoạt động để tạo đánh giá bằng AI bên ngoài.');
+    }
     final (remote, account) = await _reviewAccount(childId);
-    return remote.create(account, insightIds);
+    return remote.create(account, insightIds, cloudConsent: cloudConsent);
   }
 
   /// Earlier progress reviews, newest first.

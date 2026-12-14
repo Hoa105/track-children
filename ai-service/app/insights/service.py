@@ -9,6 +9,8 @@ còn chờ thử lại.
 
 import datetime as dt
 import logging
+import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,6 +31,7 @@ from app.video import quality
 log = logging.getLogger(__name__)
 
 FAILED_MESSAGE = "Chưa phân tích được video lúc này. Ba mẹ thử gửi lại sau ít phút nhé."
+CLOUD_DISABLED = "Phân tích qua dịch vụ AI bên ngoài đang tạm tắt."
 
 
 @dataclass(frozen=True)
@@ -41,6 +44,7 @@ class ProcessOptions:
     pose_enabled: bool
     pose_models: pose_evidence.PoseModels
     kdst: kdst_scorer.KdstScorer | None = None
+    cloud_llm_enabled: bool = False
 
 
 def retry_delay(attempt: int) -> dt.timedelta:
@@ -59,9 +63,35 @@ def submit(new: NewInsight, video_path: str, store: InsightStore) -> dict:
     ))
 
 
-def delete_child_insights(child_id, store: InsightStore) -> None:
-    for path in store.delete_for_child(InsightsForChild(child_id)):
+def remove_deleted_videos(target: InsightsForChild, paths: list[str], store: InsightStore) -> None:
+    for path in paths:
         _remove(path)
+        video_frames.transcoded_path(path).unlink(missing_ok=True)
+        store.acknowledge_deleted_video(target, path)
+
+
+def sweep_orphan_videos(directory: Path, store: InsightStore, min_age: dt.timedelta) -> None:
+    for row in store.finished_video_paths():
+        try:
+            _remove(row["video_path"])
+            video_frames.transcoded_path(row["video_path"]).unlink(missing_ok=True)
+            store.clear_video(InsightVideoRemoval(row["id"]))
+        except OSError as error:
+            log.warning("Could not remove finished video (%s)", type(error).__name__)
+    if not directory.is_dir():
+        return
+    cutoff = time.time() - min_age.total_seconds()
+    referenced = set()
+    for value in store.referenced_video_paths():
+        referenced.update((Path(value).resolve(), video_frames.transcoded_path(value).resolve()))
+    for path in directory.iterdir():
+        if not re.fullmatch(r"[0-9a-f-]{36}(?:\.h264)?\.(?:mp4|mov|m4v|3gp|webm|mkv)", path.name):
+            continue
+        try:
+            if path.is_file() and not path.is_symlink() and path.stat().st_mtime < cutoff and path.resolve() not in referenced:
+                path.unlink(missing_ok=True)
+        except FileNotFoundError:
+            continue
 
 
 def _remove(path: str | None) -> None:
@@ -124,10 +154,15 @@ def process(job: dict, store: InsightStore, analyzer: VideoAnalyzer, options: Pr
     finished = True
     converted = None
     try:
+        if store.get(insight_id) is None:
+            return
         if not path or not Path(path).is_file():
             store.fail(InsightFailure(insight_id, "video file missing", FAILED_MESSAGE))
             return
         context = InsightContext.model_validate(job["context"])
+        if not context.activity.kdst_item and not options.cloud_llm_enabled:
+            store.fail(InsightFailure(insight_id, "cloud_disabled", CLOUD_DISABLED))
+            return
         try:
             readable, info, frames = read_video(path, options)
         except video_frames.UnreadableVideo as e:
@@ -163,18 +198,20 @@ def process(job: dict, store: InsightStore, analyzer: VideoAnalyzer, options: Pr
             return
 
         try:
+            if store.get(insight_id) is None:
+                return
             analysis = analyzer.analyze(context, frames, info.seconds, report.notes, evidence)
-        except TransientLLMError as e:
+        except TransientLLMError:
             if job["attempts"] < options.max_attempts:
                 finished = False
                 store.retry_later(InsightRetry(
-                    insight_id, str(e), dt.datetime.now(dt.timezone.utc) + retry_delay(job["attempts"])
+                    insight_id, "cloud_transient_error", dt.datetime.now(dt.timezone.utc) + retry_delay(job["attempts"])
                 ))
             else:
-                store.fail(InsightFailure(insight_id, str(e), FAILED_MESSAGE))
+                store.fail(InsightFailure(insight_id, "cloud_transient_error", FAILED_MESSAGE))
             return
-        except LLMError as e:
-            store.fail(InsightFailure(insight_id, str(e), FAILED_MESSAGE))
+        except LLMError:
+            store.fail(InsightFailure(insight_id, "cloud_request_error", FAILED_MESSAGE))
             return
 
         store.complete(InsightCompletion(
@@ -187,8 +224,8 @@ def process(job: dict, store: InsightStore, analyzer: VideoAnalyzer, options: Pr
             usage=analysis.usage,
         ))
     except Exception as e:  # noqa: BLE001 — lỗi không lường trước: đánh dấu failed, không treo job
-        log.exception("Video insight %s failed", insight_id)
-        store.fail(InsightFailure(insight_id, repr(e), FAILED_MESSAGE))
+        log.warning("Video insight %s failed (%s)", insight_id, type(e).__name__)
+        store.fail(InsightFailure(insight_id, "video_processing_error", FAILED_MESSAGE))
     finally:
         _remove(converted)  # bản chuyển mã chỉ dùng trong lần xử lý này
         if finished:

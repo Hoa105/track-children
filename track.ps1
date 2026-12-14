@@ -198,14 +198,11 @@ function Get-ProfileIssues {
             }
             if ($tunnelName -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_-]*$') { $issues.Add('TRACK_TUNNEL_NAME is invalid.') }
         }
-        if (Test-Enabled $ai.WORKER_ENABLED) {
+        if (Test-Enabled $ai.CLOUD_LLM_ENABLED) {
             if ($ai.LLM_PROVIDER -eq 'gemini' -and -not $ai.GEMINI_API_KEY -or
                 $ai.LLM_PROVIDER -eq 'claude' -and -not $ai.ANTHROPIC_API_KEY) {
-                Write-Warning 'AI worker enabled without the selected cloud model API key.'
+                $issues.Add('Set the selected cloud model API key when CLOUD_LLM_ENABLED is true.')
             }
-        }
-        if (-not $settings.TRACK_DB_PASSWORD -or -not $settings.TRACK_AI_DB_PASSWORD -or -not $settings.TRACK_MINIO_PASSWORD) {
-            Write-Warning 'Live is using one or more legacy storage credentials. Coordinate rotation with the existing volumes.'
         }
     }
     return $issues.ToArray()

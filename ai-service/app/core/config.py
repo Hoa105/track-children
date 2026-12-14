@@ -2,6 +2,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    cloud_llm_enabled: bool = False
     database_url: str = (
         "postgresql://track_children:track_children_dev@localhost:5434/track_children_ai"
     )

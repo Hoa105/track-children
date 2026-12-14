@@ -75,7 +75,7 @@ def test_parses_structured_output_and_sends_frames():
     assert [c["type"] for c in content].count("image") == 2
     intro = content[0]["text"]
     assert "Số lần bật nhảy" in intro and "Video hơi tối" in intro
-    assert "<ghi_chu>Bé hơi ngại.</ghi_chu>" in intro
+    assert "Bé hơi ngại" not in intro
 
 
 def test_model_without_server_fallback_uses_plain_create():

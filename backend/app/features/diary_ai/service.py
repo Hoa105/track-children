@@ -122,10 +122,13 @@ def get_insight(child_id: UUID, insight_id: UUID) -> dict:
     return insight
 
 
-def create_progress_review(child_id: UUID, user_id: UUID, insight_ids: list[UUID]) -> dict:
+def create_progress_review(child_id: UUID, user_id: UUID, insight_ids: list[UUID],
+                           *, cloud_consent: bool = False) -> dict:
     """ai-service kiểm tra các video thuộc bé này và đã nhận xét xong."""
     body = {"childId": str(child_id), "requestedBy": str(user_id),
             "insightIds": [str(i) for i in insight_ids]}
+    if cloud_consent:
+        body["cloudConsentedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
     return _ai_call(lambda: ai_service.create_progress_review(body))
 
 

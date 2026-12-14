@@ -55,6 +55,11 @@ def entry_id_for_ref(cur, child_id: UUID, client_ref: str):
     return row["id"] if row else None
 
 
+def lock_active_child(cur, child_id: UUID) -> bool:
+    cur.execute("SELECT id FROM child.children WHERE id = %s AND deleted_at IS NULL FOR SHARE", (str(child_id),))
+    return cur.fetchone() is not None
+
+
 def list_entries(cur, child_id: UUID):
     cur.execute(
         f"""{_SELECT}

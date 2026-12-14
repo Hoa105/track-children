@@ -6,7 +6,7 @@ Model nhận chuỗi khung xương của bé, chấm 3 mức (chưa làm đượ
 
 Multiview child motor development dataset (Kim et al., GigaScience 2023), GigaDB [10.5524/102382](https://doi.org/10.5524/102382), giấy phép **CC0**.
 
-- Gồm 399 trẻ (bài báo ghi 339 ở phần tóm tắt; dữ liệu thực có 399 mã trẻ), 20–71 tháng tuổi, chia 3 nhóm A/B/C, mỗi nhóm 4 bài (danh sách ở `app/kdst/items.py`).
+- Ghi nhận lịch sử nêu 399 mã trẻ và phần tóm tắt bài báo nêu 339. Cần đối chiếu nguồn gốc trước khi xác định số cá nhân duy nhất. Ba nhóm A/B/C bao phủ các mốc 20–71 tháng, mỗi nhóm có 4 bài trong `app/kdst/items.py`.
 - Khung xương OpenPose BODY_25. Mỗi bài được quay 3 góc: chính diện, phải 45°, trái 45°.
 - Mỗi file là một lần thử ở một góc, được chuyên gia chấm Bad / Good / Perfect.
 
@@ -45,6 +45,27 @@ Riêng `models/kdst/` được commit (khoảng 2 MB), để build image ai-serv
 Mỗi mẫu train chỉ dùng **một góc quay**, giống video quay bằng một điện thoại trong app. Bài báo gốc đạt 88–96% khi dùng nhiều góc, nhưng con số đó không áp dụng được cho trường hợp một góc.
 
 Kết quả lần train gần nhất: xem `RESULTS.md`.
+
+## Đánh giá lại mô hình đóng băng
+
+Chạy từ `ai-service`, với NPZ gốc đã chia tập và ONNX đi kèm đúng metadata.
+
+```powershell
+python -m training.kdst.evaluate --data C:/ml/kdst-data/kdst_v1.npz --onnx models/kdst/kdst_v1.onnx --meta models/kdst/kdst_v1.json --provenance C:/ml/kdst-data/provenance.json --legacy-report C:/ml/runs/kdst_v1/report.json --out C:/ml/runs/kdst_rv02_rv03
+```
+
+`--legacy-report` có thể bỏ qua, ghép `--checkpoint C:/ml/runs/kdst_v1/best.pt` để đo parity với ONNX khi có checkpoint gốc và PyTorch, hoặc chỉ dùng checkpoint cùng metadata để đánh giá PyTorch. Khi có cả hai engine, ONNX là engine chính và mỗi engine có chỉ số riêng. Dùng một thư mục đầu ra mới cho mỗi lượt. Tiện ích chỉ chạy suy luận trên CPU và đọc ngưỡng từ JSON metadata.
+
+Tệp provenance do nhóm lưu trữ artifact xác nhận. Điền `normalization_version`, `test_threshold_used` (`yes`, `no` hoặc `unknown`) và từ điển `sha256` có các khóa `data`, `meta`, `onnx` và `checkpoint` theo artifact thực sự dùng. Phiên bản chuẩn hóa của NPZ legacy được đối chiếu bằng provenance. Hash được dùng để khớp các tệp với hồ sơ này. Trùng mã trẻ hoặc skeleton giữa split, trùng khóa lần thử/góc quay, thiếu lớp Train, thiếu provenance hoặc artifact làm lượt chạy trả `BLOCKED`. Đầu ra ghi thống kê tổng hợp và không ghi mã trẻ, skeleton hay dự đoán từng mẫu.
+
+| Chỉ số | Cách đọc |
+| --- | --- |
+| Accuracy | Báo cùng cả micro theo mẫu và mean-per-item cho model và baseline majority Train-only. Baseline chọn index lớp nhỏ nhất khi hòa. |
+| Macro-F1 | Báo global Macro-F1 trên ba lớp từ ma trận gộp. Alias `macro_f1` vẫn là trung bình qua bài của macro-F1 chỉ tính lớp có support thật, giữ nguyên tiêu chí chọn checkpoint. |
+| Coverage và Selective Accuracy | Dòng `score_only` chỉ lọc Score Head của bài đã chọn. Dòng `joint` yêu cầu thêm Item Head đúng bài. Selective Accuracy trả `null` khi không có mẫu được chấp nhận. |
+| Ngưỡng triển khai | Đọc `min_confidence` từ metadata. Bảng Val mô tả các ngưỡng. Bảng Test nhiều ngưỡng là phân tích hồi cứu. |
+
+Lượt chạy hợp lệ tạo `manifest.json`, thống kê split, report JSON, các bảng CSV, `parity.json`, `run.log` và `results.md`. Đây là đánh giá trên skeleton OpenPose đã chuẩn hóa với một lần thử ở một góc, giả định bài chọn đúng. Độ bao phủ của video MediaPipe cần đo riêng, gồm nhận diện cơ thể và kiểm tra chất lượng video.
 
 ## Dùng trong ai-service
 

@@ -7,8 +7,10 @@ import datetime as dt
 import logging
 import threading
 import time
+from pathlib import Path
 
 from app.insights import service
+from app.core.config import settings
 from app.insights.entities import InsightClaim, StaleInsights
 from app.insights.repository import InsightStore
 from app.llm.client import VideoAnalyzer
@@ -49,6 +51,9 @@ class InsightWorker:
             requeued = self.store.requeue_stale(StaleInsights(self.stale_after))
             if requeued:
                 log.warning("Requeued %d stale video insight jobs", requeued)
+            service.sweep_orphan_videos(
+                Path(settings.video_dir), self.store, max(self.stale_after, dt.timedelta(days=1)),
+            )
         except Exception:  # noqa: BLE001
             log.exception("Could not requeue stale jobs")
 

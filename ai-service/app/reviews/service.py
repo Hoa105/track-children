@@ -3,6 +3,7 @@
 from datetime import timedelta, timezone
 from uuid import UUID
 
+from app.core.config import settings
 from app.insights.repository import InsightStore
 from app.kdst import templates
 from app.llm.client import LLMError, TextGenerator, TransientLLMError
@@ -121,6 +122,10 @@ def create_review(new: NewReview, insights: InsightStore, reviews: ReviewStore,
         title = ALL_ACTIVITIES
     model, usage = None, {}
     if text_rows:
+        if not settings.cloud_llm_enabled:
+            raise ReviewError(503, "Tổng hợp qua dịch vụ AI bên ngoài đang tạm tắt.")
+        if new.cloud_consented_at is None:
+            raise ReviewError(428, "Cần đồng ý gửi dữ liệu nhật ký tới dịch vụ AI bên ngoài.")
         text_title = "Các hoạt động có nhận xét video" if progress else title
         try:
             analysis = writer.generate_text(
@@ -132,7 +137,8 @@ def create_review(new: NewReview, insights: InsightStore, reviews: ReviewStore,
         except LLMError:
             raise ReviewError(502, "Chưa tổng hợp được lúc này, ba mẹ thử lại sau nhé") from None
         result = analysis.result
-        model, usage = analysis.model, analysis.usage
+        model = analysis.model
+        usage = {**analysis.usage, "cloudConsentedAt": new.cloud_consented_at.isoformat()}
     else:
         result = ReviewResult(summary="Mỗi dòng bên dưới là kết quả AI phân loại một video K-DST.")
 

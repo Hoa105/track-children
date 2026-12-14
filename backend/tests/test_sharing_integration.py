@@ -1,5 +1,6 @@
 """Chia sẻ hồ sơ bé trên PostgreSQL thật. Dùng database riêng có tên kết thúc bằng _sharing_test."""
 
+import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -10,10 +11,12 @@ from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import psycopg2
+import psycopg
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from psycopg2.extras import RealDictCursor
+from psycopg.rows import dict_row
 
 from app.core.database import get_db
 from app.features.auth.dependencies import current_user_id
@@ -346,3 +349,161 @@ def test_revoked_member_loses_access(env):
     assert env.as_(env.owner).delete(f"/api/v1/children/{env.child}/sharing/members/{member}").status_code == 204
     assert env.as_(env.invitee).get(entries).status_code == 404
     assert isinstance(UUID(member), UUID)
+
+
+def test_owner_deletion_and_ai_retry_survive_new_connections(env, monkeypatch):
+    from app.features.children import ai_cleanup
+    from app.features.children import router as children
+    from app.features.diary_ai.router import router as diary_ai_router
+    from app.shared.clients.ai_service import AiServiceError
+
+    def connect():
+        return psycopg.connect(env.url, row_factory=dict_row)
+
+    monkeypatch.setattr(children, "transaction", connect)
+    env.client.app.include_router(children.router)
+    env.client.app.include_router(diary_ai_router)
+    invitation = env.invite(env.email[env.invitee], diary="edit").json()["id"]
+    env.as_(env.invitee).post(f"/api/v1/sharing/invitations/{invitation}/accept")
+    child_path = f"/api/v1/children/{env.child}"
+    for actor in (env.invitee, env.outsider):
+        assert env.as_(actor).delete(child_path).status_code == 403
+    with connect() as db:
+        assert db.execute("SELECT 1 FROM child.ai_cleanup WHERE child_id=%s", (env.child,)).fetchone() is None
+
+    response = env.as_(env.owner).delete(child_path)
+    assert response.status_code == 200 and response.json()["aiCleanupStatus"] == "pending"
+    assert env.as_(env.owner).get(f"/children/{env.child}/diary/entries").status_code == 404
+    assert env.as_(env.owner).get("/api/v1/children").json()["children"] == []
+    upload = env.as_(env.owner).post(
+        f"/children/{env.child}/diary/video-insights",
+        data={"activity": "{}", "consent": "true"},
+        files={"video": ("fixture.mp4", b"fixture", "video/mp4")},
+    )
+    assert upload.status_code == 404
+
+    def unavailable(child_id):
+        assert child_id == env.child
+        with connect() as db:
+            assert db.execute("SELECT deleted_at FROM child.children WHERE id=%s",
+                              (child_id,)).fetchone()["deleted_at"] is not None
+            assert db.execute("SELECT lease_id FROM child.ai_cleanup WHERE child_id=%s",
+                              (child_id,)).fetchone()["lease_id"] is not None
+        raise AiServiceError(503, "synthetic service outage")
+
+    assert ai_cleanup.deliver_one(connect, unavailable)
+    with connect() as db:
+        row = db.execute("SELECT status,attempts FROM child.ai_cleanup WHERE child_id=%s", (env.child,)).fetchone()
+        assert row == {"status": "failed", "attempts": 1}
+        db.execute("UPDATE child.ai_cleanup SET available_at=now() WHERE child_id=%s", (env.child,))
+    deliveries = []
+    assert ai_cleanup.deliver_one(connect, deliveries.append)
+    assert deliveries == [env.child]
+    with connect() as db:
+        row = db.execute("SELECT status,attempts,completed_at FROM child.ai_cleanup WHERE child_id=%s",
+                         (env.child,)).fetchone()
+        assert row["status"] == "done" and row["attempts"] == 2 and row["completed_at"]
+        db.execute("DELETE FROM child.ai_cleanup WHERE child_id=%s", (env.child,))
+
+
+def test_cloud_submission_requires_diary_and_activities_edit(env, monkeypatch):
+    from app.features.diary_ai import service as diary_ai
+    from app.features.diary_ai.router import router as diary_ai_router
+
+    env.client.app.include_router(diary_ai_router)
+    invitation = env.invite(env.email[env.invitee], diary="view", activities="view").json()["id"]
+    env.as_(env.invitee).post(f"/api/v1/sharing/invitations/{invitation}/accept")
+    sharing_path = f"/api/v1/children/{env.child}/sharing"
+    member = env.as_(env.owner).get(sharing_path).json()["members"][0]["id"]
+    sent = []
+
+    def capture(child_id, user_id, insight_ids, *, cloud_consent):
+        sent.append((child_id, user_id, cloud_consent))
+        raise HTTPException(503, "fixture")
+
+    video_capture = Mock(side_effect=HTTPException(503, "fixture"))
+    monkeypatch.setattr(diary_ai, "create_progress_review", capture)
+    monkeypatch.setattr(diary_ai, "create_insight", video_capture)
+    diary_path = f"/children/{env.child}/diary"
+    payload = {"insightIds": [str(uuid4()), str(uuid4())], "cloudConsent": True}
+    member_path = f"{sharing_path}/members/{member}"
+
+    for diary, activities, status in (
+        ("view", "edit", 403),
+        ("edit", "view", 403),
+        ("edit", "edit", 503),
+        ("edit", "view", 403),
+        ("edit", "none", 404),
+    ):
+        assert env.as_(env.owner).put(
+            member_path, json={"permissions": {"diary": diary, "activities": activities}},
+        ).status_code == 200
+        client = env.as_(env.invitee)
+        assert client.post(f"{diary_path}/progress-reviews", json=payload).status_code == status
+        assert client.post(
+            f"{diary_path}/video-insights",
+            data={"consent": "true", "activity": json.dumps({
+                "id": "g0-9", "title": "Jumping", "group": "gross_motor",
+                "ageFromMonths": 20, "ageToMonths": 30,
+            })},
+            files={"video": ("clip.mp4", b"fixture", "video/mp4")},
+        ).status_code == status
+
+    assert sent == [(env.child, env.invitee, True)]
+    video_capture.assert_called_once()
+
+
+def test_backend_http_cleanup_clears_ai_database_and_recovers_lost_response(env, monkeypatch):
+    from app.core.config import settings
+    from app.features.children import ai_cleanup
+    from app.features.children import router as children
+    from app.shared.clients.ai_service import AiServiceError, delete_child_insights
+
+    ai_url = os.environ.get("RV07_AI_TEST_DATABASE_URL")
+    service_url = os.environ.get("RV07_AI_TEST_SERVICE_URL")
+    if not ai_url or not service_url:
+        pytest.skip("Dedicated AI PostgreSQL and HTTP service required for RV-07")
+    assert psycopg.conninfo.conninfo_to_dict(ai_url)["dbname"].endswith("_test")
+    assert service_url == "http://127.0.0.1:18001"
+    monkeypatch.setattr(settings, "ai_service_url", service_url)
+    monkeypatch.setattr(settings, "ai_service_token", "generated-rv07-test-token")
+
+    def connect():
+        return psycopg.connect(env.url, row_factory=dict_row)
+
+    monkeypatch.setattr(children, "transaction", connect)
+    env.client.app.include_router(children.router)
+    with psycopg.connect(ai_url) as db:
+        insight_ids = [row[0] for row in db.execute(
+            """INSERT INTO ai_vision.diary_video_insights
+               (child_id, requested_by, activity_ref, activity_group, context, consented_at, status, result)
+               SELECT %s,%s,'fixture','gross_motor','{}'::jsonb,now(),'done','{"canAssess":true}'::jsonb
+               FROM generate_series(1,2) RETURNING id""",
+            (env.child, env.owner),
+        ).fetchall()]
+        db.execute(
+            """INSERT INTO ai_vision.progress_reviews
+               (child_id,requested_by,activity_title,insight_ids,period_from,period_to,result,metrics,prompt_version)
+               VALUES (%s,%s,'fixture',%s,current_date,current_date,'{}','[]','fixture')""",
+            (env.child, env.owner, insight_ids),
+        )
+    response = env.as_(env.owner).delete(f"/api/v1/children/{env.child}")
+    assert response.status_code == 200 and response.json()["aiCleanupStatus"] == "pending"
+
+    def lost_response(child_id):
+        delete_child_insights(child_id)
+        raise AiServiceError(503, "fixture lost response")
+
+    assert ai_cleanup.deliver_one(connect, lost_response)
+    with psycopg.connect(ai_url) as db:
+        for table in ("diary_video_insights", "progress_reviews"):
+            assert db.execute(f"SELECT count(*) FROM ai_vision.{table} WHERE child_id=%s", (env.child,)).fetchone() == (0,)
+        assert db.execute("SELECT count(*) FROM ai_vision.deleted_children WHERE child_id=%s",
+                          (env.child,)).fetchone() == (1,)
+    with connect() as db:
+        assert db.execute("SELECT status FROM child.ai_cleanup WHERE child_id=%s", (env.child,)).fetchone()["status"] == "failed"
+        db.execute("UPDATE child.ai_cleanup SET available_at=now() WHERE child_id=%s", (env.child,))
+    assert ai_cleanup.deliver_one(connect)
+    with connect() as db:
+        assert db.execute("SELECT status FROM child.ai_cleanup WHERE child_id=%s", (env.child,)).fetchone()["status"] == "done"
+        db.execute("DELETE FROM child.ai_cleanup WHERE child_id=%s", (env.child,))

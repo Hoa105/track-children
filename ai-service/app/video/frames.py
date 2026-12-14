@@ -85,6 +85,11 @@ def sample(path: str, info: VideoInfo, count: int, max_side: int) -> list[Frame]
     return frames
 
 
+def transcoded_path(path: str) -> Path:
+    source = Path(path)
+    return source.with_name(f"{source.stem}.h264.mp4")
+
+
 def transcode(path: str) -> str | None:
     """Chuyển video sang H.264 / 30 fps cố định bằng ffmpeg.
 
@@ -94,7 +99,7 @@ def transcode(path: str) -> str | None:
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         return None
-    out = str(Path(path).with_name(f"{Path(path).stem}.h264.mp4"))
+    out = str(transcoded_path(path))
     try:
         subprocess.run(
             [ffmpeg, "-y", "-loglevel", "error", "-i", path, "-an",

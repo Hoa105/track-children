@@ -15,12 +15,14 @@ Lệnh tạo `.env.live` từ `.env` cũ nếu có. Với máy mới, lệnh dù
 | Cấu hình live | Việc cần kiểm tra |
 | --- | --- |
 | Auth | `AUTH_SECRET` tối thiểu 32 ký tự. Khi bật Auth v2, đặt `AUTH_OTP_SECRET` riêng, cấu hình nhà cung cấp OTP email và tệp văn bản pháp lý đã được duyệt. Docker đặt `APP_ENV=production`. |
-| Lưu trữ | Điền thông tin xác thực đang dùng cho hai PostgreSQL và MinIO. Các biến `TRACK_DB_PASSWORD` và `TRACK_AI_DB_PASSWORD` dùng ký tự an toàn trong URI. |
-| AI | `AI_SERVICE_TOKEN` được truyền cho cả Backend và AI Service. Chọn `LLM_PROVIDER` và điền khóa của Gemini hoặc Claude nếu muốn chạy phân tích. |
+| Lưu trữ | Đặt ba mật khẩu ngẫu nhiên riêng, mỗi mật khẩu ít nhất 24 ký tự. Mật khẩu PostgreSQL dùng ký tự an toàn trong URI. Đặt tên tài khoản MinIO riêng và kiểm tra quy trình luân chuyển nếu volume đã có dữ liệu. |
+| AI | Đặt `AI_SERVICE_TOKEN` ngẫu nhiên tối thiểu 32 ký tự cho Backend và AI Service. Giữ `CLOUD_LLM_ENABLED=false` tới khi xác minh cấu hình nhà cung cấp và việc sử dụng dữ liệu thật. |
 | Tên miền | Đối chiếu `TRACK_API_URL`, `TRACK_ADMIN_URL` và `MINIO_PUBLIC_URL` với hostname trong Cloudflare. Giữ các URL ở dạng HTTPS origin. |
 | Worker thông báo | Đặt `TRACK_NOTIFICATIONS=true` và trỏ `FIREBASE_SERVICE_ACCOUNT_FILE` đến file service account trên máy chủ. Auth worker được bật cùng Auth v2. |
 
 Project live giữ tên Docker Compose `track-children` để dùng lại volume hiện có. Kiểm tra tên project trên máy chủ trước lần chuyển đầu tiên. Project local là `track-children-local`, có volume và cổng riêng. Nếu đổi mật khẩu PostgreSQL đã khởi tạo, phải đổi mật khẩu của role trong database và cấu hình ứng dụng đồng bộ. Việc sửa `.env.live` chỉ thay giá trị Compose nhận được.
+
+Compose Live yêu cầu các biến bắt buộc khi render cấu hình và chạy `live-config-check` trước khi khởi động dịch vụ lưu trữ. Thông báo lỗi của trình kiểm tra chỉ nêu biến và nguyên nhân. Không ghi kết quả render toàn bộ cấu hình vào log. [Runbook luân chuyển](evidence/rv07-1/credential-rotation-runbook.md)
 
 ## 2. Cloudflare Tunnel
 

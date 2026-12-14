@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from psycopg.errors import CheckViolation
 
 from app.insights.repository import InsightStore
 from app.insights.router import get_store, require_internal
@@ -36,6 +37,10 @@ def create_review(
         row = service.create_review(new, insights, reviews, writer)
     except service.ReviewError as e:
         raise HTTPException(e.status_code, e.message) from None
+    except CheckViolation as error:
+        if error.diag.constraint_name == "ai_child_deleted":
+            raise HTTPException(404, "Không tìm thấy hồ sơ trẻ") from None
+        raise
     return service.to_review(row)
 
 

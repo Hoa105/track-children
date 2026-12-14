@@ -1,11 +1,40 @@
 services:
+  live-config-check:
+    build: ./backend
+    command: ["python", "-m", "scripts.validate_live_secrets"]
+    network_mode: none
+    environment:
+      TRACK_DB_PASSWORD: ${TRACK_DB_PASSWORD:?TRACK_DB_PASSWORD is required}
+      TRACK_AI_DB_PASSWORD: ${TRACK_AI_DB_PASSWORD:?TRACK_AI_DB_PASSWORD is required}
+      TRACK_MINIO_USER: ${TRACK_MINIO_USER:?TRACK_MINIO_USER is required}
+      TRACK_MINIO_PASSWORD: ${TRACK_MINIO_PASSWORD:?TRACK_MINIO_PASSWORD is required}
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      AUTH_OTP_SECRET: ${AUTH_OTP_SECRET:-}
+      AUTH_V2_ENABLED: ${AUTH_V2_ENABLED:-false}
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?AI_SERVICE_TOKEN is required}
+      CLOUD_LLM_ENABLED: ${CLOUD_LLM_ENABLED:-false}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DEV_AUTH: ${DEV_AUTH:-false}
+      AUTH_SKIP_OTP: ${AUTH_SKIP_OTP:-false}
+      AUTH_OTP_PREVIEW: ${AUTH_OTP_PREVIEW:-false}
   db:
     ports: !reset []
+    depends_on:
+      live-config-check:
+        condition: service_completed_successfully
   ai-db:
     ports: !reset []
+    depends_on:
+      live-config-check:
+        condition: service_completed_successfully
   minio:
     ports: !override
       - "127.0.0.1:9000:9000"
+    depends_on:
+      live-config-check:
+        condition: service_completed_successfully
   backend:
     restart: unless-stopped
     ports: !override
@@ -22,3 +51,6 @@ services:
     restart: unless-stopped
     ports: !override
       - "127.0.0.1:5173:5173"
+    depends_on:
+      live-config-check:
+        condition: service_completed_successfully

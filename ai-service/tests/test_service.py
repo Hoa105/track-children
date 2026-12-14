@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ OPTIONS = service.ProcessOptions(
     max_seconds=90,
     max_attempts=3,
     pose_enabled=True,
+    cloud_llm_enabled=True,
     pose_models=PoseModels("missing.task", "missing.task", 10),
 )
 
@@ -113,10 +115,18 @@ def test_transient_error_retries_then_fails(store, tmp_path, fake_evidence):
 
 def test_permanent_llm_error_fails_immediately(store, tmp_path, fake_evidence):
     job, path = queue(store, tmp_path)
-    service.process(job, store, FakeAnalyzer(LLMError("refusal")), OPTIONS)
+    service.process(job, store, FakeAnalyzer(LLMError("synthetic note and synthetic token")), OPTIONS)
     row = store.get(job["id"])
-    assert row["status"] == "failed" and row["error"] == "refusal"
-    assert not Path(path).exists()
+    assert row["status"] == "failed" and row["error"] == "cloud_request_error"
+    assert not path.exists()
+
+
+def test_disable_cloud_after_upload_cleans_queued_video(store, tmp_path):
+    job, path = queue(store, tmp_path)
+    analyzer = FakeAnalyzer()
+    service.process(job, store, analyzer, replace(OPTIONS, cloud_llm_enabled=False))
+    assert not analyzer.calls and not path.exists()
+    assert store.get(job["id"])["error"] == "cloud_disabled"
 
 
 def test_missing_file_fails(store, tmp_path):

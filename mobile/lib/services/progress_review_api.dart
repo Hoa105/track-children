@@ -13,8 +13,9 @@ abstract class ProgressReviewRemote {
   /// The backend returns the previous review when the set is unchanged.
   Future<ProgressReview> create(
     VaccinationAccount account,
-    List<String> insightIds,
-  );
+    List<String> insightIds, {
+    bool cloudConsent = false,
+  });
 
   /// Newest first; [activityRef] limits to one activity.
   Future<List<ProgressReview>> list(
@@ -62,8 +63,9 @@ class ProgressReviewApi implements ProgressReviewRemote {
   @override
   Future<ProgressReview> create(
     VaccinationAccount account,
-    List<String> insightIds,
-  ) async {
+    List<String> insightIds, {
+    bool cloudConsent = false,
+  }) async {
     final body = await _decode(
       _client.post(
         _uri(account),
@@ -71,7 +73,10 @@ class ProgressReviewApi implements ProgressReviewRemote {
           'Content-Type': 'application/json',
           'X-User-Id': account.userId,
         },
-        body: jsonEncode({'insightIds': insightIds}),
+        body: jsonEncode({
+          'insightIds': insightIds,
+          if (cloudConsent) 'cloudConsent': true,
+        }),
       ),
       // AI đọc lại các nhận xét (chỉ văn bản) trong lúc chờ
       const Duration(minutes: 2),

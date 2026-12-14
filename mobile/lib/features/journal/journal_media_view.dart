@@ -60,13 +60,14 @@ class _JournalMediaTileState extends State<JournalMediaTile> {
     }
   }
 
-  void _load() {
+  void _load({bool renew = false}) {
     _url = _video || _hasLocalFile(widget.media)
         ? null
         : DemoStore.instance.journalMediaUrl(
             widget.childId,
             widget.entryId,
             widget.media,
+            renew: renew,
           );
   }
 
@@ -120,7 +121,13 @@ class _JournalMediaTileState extends State<JournalMediaTile> {
           width: double.infinity,
           fit: BoxFit.fitWidth,
           frameBuilder: loading,
-          errorBuilder: error,
+          errorBuilder: (context, error, stack) => InkWell(
+            onTap: () => setState(() => _load(renew: true)),
+            child: _message(
+              'Không tải được ảnh. Nhấn để thử lại',
+              Icons.refresh,
+            ),
+          ),
         );
       },
     );
@@ -140,13 +147,14 @@ class _JournalMediaTileState extends State<JournalMediaTile> {
   String? _videoError;
 
   /// Mở sẵn video (chưa phát) để biết khung ngang / dọc và hiện hình đầu.
-  Future<void> _prepare() => _opening ??= () async {
+  Future<void> _prepare({bool renew = false}) => _opening ??= () async {
     _videoError = null;
     try {
       final controller = await openJournalVideo(
         widget.childId,
         widget.entryId,
         widget.media,
+        renew: renew,
       );
       if (!mounted) {
         await controller.dispose();
@@ -162,9 +170,11 @@ class _JournalMediaTileState extends State<JournalMediaTile> {
   }();
 
   Future<void> _togglePlay() async {
+    final renew = _videoError != null || (_controller?.value.hasError ?? false);
+    if (_controller?.value.hasError ?? false) setState(_disposeVideo);
     if (_controller == null) {
       if (_videoError != null) setState(() => _videoError = null);
-      await _prepare();
+      await _prepare(renew: renew);
     }
     final controller = _controller;
     if (controller == null || !mounted) return;
@@ -247,13 +257,15 @@ class _JournalMediaTileState extends State<JournalMediaTile> {
             child: VideoPlayer(controller),
           ),
           if (!value.isPlaying)
-            const IgnorePointer(
+            IgnorePointer(
               child: Center(
                 child: Icon(
-                  Icons.play_circle_fill_rounded,
+                  value.hasError
+                      ? Icons.refresh_rounded
+                      : Icons.play_circle_fill_rounded,
                   size: 56,
                   color: Colors.white,
-                  shadows: [Shadow(blurRadius: 8, color: Colors.black54)],
+                  shadows: const [Shadow(blurRadius: 8, color: Colors.black54)],
                 ),
               ),
             ),
@@ -345,8 +357,9 @@ class JournalVideoException implements Exception {
 Future<VideoPlayerController> openJournalVideo(
   String childId,
   String entryId,
-  Map media,
-) async {
+  Map media, {
+  bool renew = false,
+}) async {
   final VideoPlayerController controller;
   if (_hasLocalFile(media)) {
     controller = VideoPlayerController.file(File(media['path'] as String));
@@ -355,6 +368,7 @@ Future<VideoPlayerController> openJournalVideo(
       childId,
       entryId,
       Map<String, dynamic>.from(media),
+      renew: renew,
     );
     if (url == null) {
       throw const JournalVideoException('Cần kết nối mạng để xem video.');
@@ -400,20 +414,30 @@ class _JournalVideoScreenState extends State<JournalVideoScreen> {
     _open();
   }
 
-  Future<void> _open() async {
+  Future<void> _open({Duration? resumeAt, bool renew = false}) async {
+    final previous = _controller;
+    if (renew) {
+      setState(() {
+        _error = null;
+        _controller = null;
+      });
+      await previous?.dispose();
+    }
     try {
       final controller = await openJournalVideo(
         widget.childId,
         widget.entryId,
         widget.media,
+        renew: renew,
       );
       if (!mounted) {
         await controller.dispose();
         return;
       }
       setState(() => _controller = controller);
-      if (widget.startAt > Duration.zero) {
-        await controller.seekTo(widget.startAt);
+      final position = resumeAt ?? widget.startAt;
+      if (position > Duration.zero) {
+        await controller.seekTo(position);
       }
       await controller.play();
     } on JournalVideoException catch (e) {
@@ -439,7 +463,11 @@ class _JournalVideoScreenState extends State<JournalVideoScreen> {
       ),
       body: Center(
         child: _error != null
-            ? Text(_error!, style: const TextStyle(color: Colors.white))
+            ? TextButton.icon(
+                onPressed: () => _open(renew: true),
+                icon: const Icon(Icons.refresh),
+                label: Text('$_error Thử lại'),
+              )
             : controller == null
             ? const CircularProgressIndicator()
             : Column(
@@ -460,14 +488,20 @@ class _JournalVideoScreenState extends State<JournalVideoScreen> {
                   ValueListenableBuilder(
                     valueListenable: controller,
                     builder: (context, value, _) => IconButton(
-                      tooltip: value.isPlaying ? 'Tạm dừng' : 'Phát',
+                      tooltip: value.hasError
+                          ? 'Thử lại'
+                          : (value.isPlaying ? 'Tạm dừng' : 'Phát'),
                       iconSize: 48,
                       color: Colors.white,
-                      onPressed: () => value.isPlaying
+                      onPressed: () => value.hasError
+                          ? _open(resumeAt: value.position, renew: true)
+                          : value.isPlaying
                           ? controller.pause()
                           : controller.play(),
                       icon: Icon(
-                        value.isPlaying
+                        value.hasError
+                            ? Icons.refresh_rounded
+                            : value.isPlaying
                             ? Icons.pause_circle_rounded
                             : Icons.play_circle_rounded,
                       ),

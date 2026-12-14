@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from psycopg2.extensions import connection as Connection
 
 from app.core.database import get_db
@@ -30,7 +30,11 @@ def create_video_insight(
     """Gửi video nhật ký của một hoạt động để AI nhận xét. Kết quả lấy bằng GET (polling)."""
     child = require_child_access(conn, child_id, user_id, service.SCOPE, "edit")
     info = service.parse_activity(activity)
-    kdst_item = service.kdst_item_for(conn, info.id) if info.group == "gross_motor" else None
+    kdst_item = service.kdst_item_for(conn, info.id)
+    if kdst_item and info.group != "gross_motor":
+        raise HTTPException(422, "Nhóm hoạt động không phù hợp với bài K-DST đã chọn")
+    if not kdst_item:
+        require_child_access(conn, child_id, user_id, "activities", "edit")
     conn.rollback()  # trả kết nối về pool sạch trước khi upload lâu
     return service.create_insight(child, user_id, video, info, consent, note, kdst_item)
 
@@ -62,8 +66,10 @@ def create_progress_review(
     """Đánh giá tổng hợp: AI đọc lại nhận xét + số đo của các video đã phân tích và viết
     về sự thay đổi theo thời gian. Cùng tập video thì trả lại kết quả cũ."""
     require_child_access(conn, child_id, user_id, service.SCOPE, "edit")
+    if body.cloud_consent:
+        require_child_access(conn, child_id, user_id, "activities", "edit")
     conn.rollback()  # trả kết nối về pool sạch trước khi chờ AI
-    return service.create_progress_review(child_id, user_id, body.insight_ids)
+    return service.create_progress_review(child_id, user_id, body.insight_ids, cloud_consent=body.cloud_consent)
 
 
 @router.get("/children/{child_id}/diary/progress-reviews", response_model=list[ProgressReview])

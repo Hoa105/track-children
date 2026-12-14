@@ -27,6 +27,7 @@ class _FakeJournal implements JournalRemote {
   final uploads = <String, List<int>>{};
   var urlRequests = 0;
   bool offline = false;
+  bool denyMediaUrl = false;
   int? uploadError;
 
   Map<String, Map<String, dynamic>> _of(VaccinationAccount account) {
@@ -105,6 +106,7 @@ class _FakeJournal implements JournalRemote {
   ) async {
     _of(account);
     urlRequests++;
+    if (denyMediaUrl) throw ApiException(404, 'Không tìm thấy hồ sơ trẻ');
     return (
       'http://minio/$mediaId?fresh',
       DateTime.now().add(const Duration(hours: 1)),
@@ -266,6 +268,12 @@ void main() {
     expect(url, 'http://minio/${image['id']}?fresh');
     await store().journalMediaUrl(an, 'p3', listed);
     expect(server.urlRequests, 1); // link còn hạn được dùng lại
+    server.denyMediaUrl = true;
+    expect(
+      await store().journalMediaUrl(an, 'p3', listed, renew: true),
+      isNull,
+    );
+    expect(server.urlRequests, 2);
   });
 
   test('a file the backend refuses is not sent again', () async {
