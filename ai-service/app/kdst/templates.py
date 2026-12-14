@@ -1,22 +1,26 @@
-"""Nhận xét mẫu cho 12 bài K-DST theo mức model chấm — thay cho câu trả lời của LLM.
-
-Không đưa điểm số hay xác suất cho phụ huynh: chỉ mô tả, gợi ý tập và lời khuyên
-đi khám khi bé đã quá độ tuổi của bài mà vẫn chưa làm được.
-"""
+"""Nhận xét K-DST giới hạn trong kết quả phân tích của từng video."""
 
 from dataclasses import dataclass
 
 from app.kdst import scorer
-from app.kdst.items import ITEM_INDEX, ITEMS
+from app.kdst.items import ITEM_INDEX, ITEMS, SCORE_LABELS
 from app.pose import metrics as pose_metrics
 from app.pose.metrics import PoseSeries
 from app.schemas.insight import InsightResult
 
-VERSION = "kdst-template-4"
+VERSION = "kdst-template-6"
 
 DISCLAIMER = (
-    "Nhận xét được tạo tự động từ chuyển động cơ thể bé trong video, chỉ để ba mẹ tham khảo "
-    "và theo dõi, không thay cho đánh giá của bác sĩ."
+    "Nhận xét AI chỉ phản ánh kết quả phân tích video được cung cấp, "
+    "không thay thế đánh giá chuyên môn."
+)
+GENERAL_ADVICE = (
+    "Nếu ba mẹ lo lắng về khả năng vận động hoặc nhận thấy bé không còn thực hiện được "
+    "kỹ năng từng có, hãy trao đổi với bác sĩ hoặc chuyên gia phù hợp để được hướng dẫn."
+)
+SAFETY_NOTE = (
+    "Ba mẹ nên ở gần để hỗ trợ, lựa chọn không gian và mặt sàn an toàn. "
+    "Dừng hoạt động nếu bé mệt, khó chịu hoặc không muốn tiếp tục."
 )
 
 
@@ -25,185 +29,150 @@ class ItemText:
     steady: str
     unsteady: str
     not_yet: str
-    practice: tuple[str, ...]  # gợi ý khi bé chưa làm được / còn loạng choạng
-    challenge: str  # gợi ý nâng độ khó khi bé đã làm vững
+    practice: str
+    challenge: str
 
 
 TEXTS: dict[str, ItemText] = {
     "A01": ItemText(
-        steady="Bé tự bước lên cầu thang đều chân, thân người giữ thẳng và cân bằng tốt.",
-        unsteady="Bé đã bước lên được cầu thang nhưng còn chậm, có lúc dừng lại hoặc thân người chưa vững.",
-        not_yet="Bé chưa tự đứng bước lên cầu thang; bé có thể còn bò lên bằng tay chân hoặc cần người lớn đỡ.",
-        practice=(
-            "Cho bé tập bước lên bậc thấp (10–15 cm) và vịn tay vịn, ba mẹ đứng phía sau bé.",
-            "Chơi trò bước lên – bước xuống một bậc thấp, mỗi lần 5–10 lượt.",
-        ),
-        challenge="Cho bé thử bước lên mỗi bậc một chân (luân phiên chân) khi vẫn vịn tay vịn.",
+        steady="Mẫu chuyển động bước lên cầu thang được AI phân loại ở mức tương đối ổn định trong video này.",
+        unsteady="Mẫu chuyển động bước lên cầu thang được AI phân loại ở mức chưa ổn định trong video này.",
+        not_yet="AI chưa ghi nhận bé thực hiện được động tác bước lên cầu thang trong video này.",
+        practice="Nếu bé sẵn sàng, làm mẫu bước lên bậc thấp có tay vịn, người lớn ở sát để hỗ trợ.",
+        challenge="Tiếp tục hoạt động lên bậc phù hợp với khả năng của bé, có tay vịn và người lớn hỗ trợ khi cần.",
     ),
     "A02": ItemText(
-        steady="Bé tự bước xuống cầu thang chắc chắn, đặt chân vững và giữ được thăng bằng.",
-        unsteady="Bé đã bước xuống được nhưng còn dè dặt, thân người có lúc nghiêng hoặc mất thăng bằng.",
-        not_yet="Bé chưa tự đứng bước xuống cầu thang; bé có thể còn ngồi trườn xuống hoặc cần người lớn nắm tay.",
-        practice=(
-            "Tập bước xuống từ một bậc thấp, bé vịn tay vịn và ba mẹ đứng phía trước đỡ.",
-            "Cho bé chơi leo – trượt trên cầu trượt thấp để quen cảm giác đi xuống.",
-        ),
-        challenge="Cho bé thử bước xuống luân phiên chân, ba mẹ vẫn đứng gần để an toàn.",
+        steady="Mẫu chuyển động bước xuống cầu thang được AI phân loại ở mức tương đối ổn định trong video này.",
+        unsteady="Mẫu chuyển động bước xuống cầu thang được AI phân loại ở mức chưa ổn định trong video này.",
+        not_yet="AI chưa ghi nhận bé thực hiện được động tác bước xuống cầu thang trong video này.",
+        practice="Làm mẫu bước xuống từng bậc thấp có tay vịn, hỗ trợ bé khi cần.",
+        challenge="Duy trì hoạt động bước xuống bậc phù hợp với khả năng của bé dưới sự giám sát.",
     ),
     "A03": ItemText(
-        steady="Bé đưa tay lên cao qua đầu và ném bóng về phía trước rõ ràng, thân người giữ vững.",
-        unsteady="Bé đã ném được bóng nhưng động tác tay còn ngắn hoặc thân người chưa vững khi ném.",
-        not_yet="Bé chưa thực hiện được động tác đưa tay qua đầu để ném bóng về phía trước.",
-        practice=(
-            "Dùng bóng nhẹ, vừa tay; ba mẹ làm mẫu đưa bóng ra sau đầu rồi ném về phía trước.",
-            "Chơi ném bóng vào thùng hoặc rổ to đặt cách bé 1 mét.",
-        ),
-        challenge="Tăng dần khoảng cách ném, hoặc cho bé ném trúng một mục tiêu nhỏ hơn.",
+        steady="Mẫu chuyển động của bài ném bóng qua đầu được AI phân loại ở mức tương đối ổn định trong video này.",
+        unsteady="Mẫu chuyển động của bài ném bóng qua đầu được AI phân loại ở mức chưa ổn định trong video này.",
+        not_yet="AI chưa ghi nhận bé thực hiện được động tác của bài ném bóng qua đầu trong video này.",
+        practice="Dùng bóng mềm, làm mẫu động tác ném trong không gian rộng, không có vật cản.",
+        challenge="Tiếp tục chơi ném bóng mềm ở khoảng cách bé thấy thoải mái.",
     ),
     "A04": ItemText(
-        steady="Bé đứng được trên một chân trong chốc lát, thân người giữ thẳng.",
-        unsteady="Bé đã nhấc được một chân lên nhưng giữ rất ngắn, thân người còn chao đảo.",
-        not_yet="Bé chưa đứng được trên một chân; bé có thể đặt chân xuống ngay hoặc còn cần vịn.",
-        practice=(
-            "Cho bé vịn tường hoặc tay ba mẹ rồi nhấc một chân lên, đếm 1–2 rồi đổi chân.",
-            "Chơi trò bắt chước 'con cò đứng một chân' cùng ba mẹ.",
-        ),
-        challenge="Cho bé thử đứng một chân không vịn, đếm tới 3, tập cả hai chân.",
+        steady="Mẫu chuyển động đứng một chân được AI phân loại ở mức tương đối ổn định trong video này.",
+        unsteady="Mẫu chuyển động đứng một chân được AI phân loại ở mức chưa ổn định trong video này.",
+        not_yet="AI chưa ghi nhận bé thực hiện được động tác đứng một chân trong video này.",
+        practice="Chơi giữ thăng bằng trên sàn phẳng, có điểm tựa vững chắc và người lớn ở gần.",
+        challenge="Cho bé chơi giữ thăng bằng ở mức bé thấy thoải mái, có điểm tựa khi cần.",
     ),
     "B01": ItemText(
-        steady="Bé đứng một chân được lâu, thân người vững và ít phải dang tay giữ thăng bằng.",
-        unsteady="Bé đứng được một chân nhưng chưa lâu, thân người hoặc hai tay còn chao để giữ thăng bằng.",
-        not_yet="Bé chưa giữ được lâu tư thế đứng một chân; chân kia có thể chạm đất sớm.",
-        practice=(
-            "Tập đứng một chân có vịn, tăng dần thời gian giữ từ 1 tới 3 giây, tập cả hai chân.",
-            "Chơi trò 'tượng đứng một chân' khi tắt nhạc.",
-        ),
-        challenge="Cho bé đứng một chân lâu hơn (5–10 giây) hoặc đứng một chân trên gối mềm.",
+        steady="Mẫu chuyển động giữ tư thế đứng một chân được AI phân loại ở mức tương đối ổn định trong video này.",
+        unsteady="Mẫu chuyển động giữ tư thế đứng một chân được AI phân loại ở mức chưa ổn định trong video này.",
+        not_yet="AI chưa ghi nhận bé thực hiện được động tác giữ tư thế đứng một chân trong video này.",
+        practice="Làm mẫu đứng một chân trên sàn phẳng, cho bé vịn khi cần.",
+        challenge="Duy trì trò chơi đứng một chân trên bề mặt ổn định, không ép thời gian.",
     ),
     "B02": ItemText(
-        steady="Bé nhảy lò cò liên tiếp trên một chân, tiếp đất vững và giữ được hướng.",
-        unsteady="Bé đã nhảy lò cò được nhưng còn ít bước, tiếp đất chưa vững hoặc phải đặt chân kia xuống.",
-        not_yet="Bé chưa nhảy lò cò được; bé có thể còn nhảy bằng hai chân hoặc phải đặt chân kia xuống.",
-        practice=(
-            "Tập đứng một chân thật vững trước, rồi nắm tay bé nhảy lò cò tại chỗ 1–2 lần.",
-            "Vẽ vài ô trên sàn và cùng bé nhảy lò cò từ ô này sang ô kia, có ba mẹ nắm tay.",
-        ),
-        challenge="Cho bé nhảy lò cò 5 bước liên tiếp, rồi tập đổi chân.",
+        steady="Mẫu chuyển động nhảy lò cò được AI phân loại ở mức tương đối ổn định trong video này.",
+        unsteady="Mẫu chuyển động nhảy lò cò được AI phân loại ở mức chưa ổn định trong video này.",
+        not_yet="AI chưa ghi nhận bé thực hiện được động tác nhảy lò cò trong video này.",
+        practice="Làm mẫu động tác nhảy lò cò tại chỗ trên sàn không trơn, hỗ trợ khi cần.",
+        challenge="Tiếp tục chơi nhảy lò cò nếu bé hứng thú, không đặt chỉ tiêu số lần.",
     ),
     "B03": ItemText(
-        steady="Bé bật xa bằng hai chân, hai chân rời đất và tiếp đất cùng lúc, giữ được thăng bằng.",
-        unsteady="Bé đã bật nhảy về phía trước nhưng hai chân chưa đều hoặc tiếp đất còn loạng choạng.",
-        not_yet="Bé chưa bật xa được bằng hai chân; bé có thể còn bước chân thay vì bật, hoặc chỉ nhảy tại chỗ.",
-        practice=(
-            "Cùng bé tập khuỵu gối rồi bật lên tại chỗ bằng hai chân trước khi bật về phía trước.",
-            "Đặt một sợi dây trên sàn và cho bé nhảy qua bằng hai chân, ba mẹ nắm tay.",
-        ),
-        challenge="Đánh dấu điểm tiếp đất và khuyến khích bé bật xa hơn lần trước.",
+        steady="Mẫu chuyển động bật nhảy về phía trước được AI phân loại ở mức tương đối ổn định trong video này.",
+        unsteady="Mẫu chuyển động bật nhảy về phía trước được AI phân loại ở mức chưa ổn định trong video này.",
+        not_yet="AI chưa ghi nhận bé thực hiện được động tác bật xa bằng hai chân trong video này.",
+        practice="Cùng bé thử bật nhảy nhẹ tại chỗ trên mặt sàn phẳng, không trơn.",
+        challenge="Chơi bật nhảy về phía trước trong khoảng trống an toàn, không ép tăng khoảng cách.",
     ),
     "B04": ItemText(
-        steady="Bé đưa tay ra đón và bắt được bóng, thân người theo kịp hướng bóng.",
-        unsteady="Bé đã đưa tay ra đón bóng nhưng còn chậm hoặc ôm bóng chưa chắc.",
-        not_yet="Bé chưa có động tác đưa tay ra đón và giữ bóng rõ ràng.",
-        practice=(
-            "Dùng bóng to, mềm; tung nhẹ ở khoảng cách gần (1 mét) và nhắc bé 'giơ tay ra đón'.",
-            "Cho bé tập lăn bóng qua lại với ba mẹ trước khi chuyển sang tung bóng.",
-        ),
-        challenge="Tăng khoảng cách hoặc dùng bóng nhỏ hơn để bé tập bắt bằng hai bàn tay.",
+        steady="Mẫu chuyển động của bài bắt bóng được AI phân loại ở mức tương đối ổn định trong video này.",
+        unsteady="Mẫu chuyển động của bài bắt bóng được AI phân loại ở mức chưa ổn định trong video này.",
+        not_yet="AI chưa ghi nhận bé thực hiện được mẫu chuyển động của bài bắt bóng trong video này.",
+        practice="Dùng bóng mềm, chơi lăn hoặc tung nhẹ ở gần theo khả năng của bé.",
+        challenge="Tiếp tục chơi bắt bóng mềm ở khoảng cách phù hợp.",
     ),
     "C01": ItemText(
-        steady="Bé dùng chân chặn được quả bóng đang lăn tới, đứng vững trên chân còn lại.",
-        unsteady="Bé đã đưa chân ra chặn bóng nhưng còn chậm hoặc mất thăng bằng khi nhấc chân.",
-        not_yet="Bé chưa có động tác nhấc chân chặn bóng rõ ràng.",
-        practice=(
-            "Lăn bóng thật chậm về phía bé và cho bé đặt bàn chân lên bóng để giữ lại.",
-            "Tập đứng một chân có vịn để bé quen nhấc chân mà vẫn đứng vững.",
-        ),
-        challenge="Lăn bóng nhanh hơn hoặc lệch sang hai bên để bé di chuyển chặn bóng.",
+        steady="Mẫu chuyển động của bài chặn bóng bằng chân được AI phân loại ở mức tương đối ổn định trong video này.",
+        unsteady="Mẫu chuyển động của bài chặn bóng bằng chân được AI phân loại ở mức chưa ổn định trong video này.",
+        not_yet="AI chưa ghi nhận bé thực hiện được mẫu chuyển động của bài chặn bóng bằng chân trong video này.",
+        practice="Lăn bóng mềm chậm để bé thử đưa chân chặn, có người lớn ở gần. Không đứng lên bóng.",
+        challenge="Duy trì trò chơi chặn bóng mềm chậm trên mặt sàn phẳng.",
     ),
     "C02": ItemText(
-        steady="Bé đập bóng xuống sàn và đón lại liên tiếp, tay và mắt phối hợp tốt.",
-        unsteady="Bé đã đập được bóng nhưng chưa liên tục, có lúc bóng nảy lệch khỏi tầm tay.",
-        not_yet="Bé chưa có động tác đập bóng xuống và đón lại rõ ràng.",
-        practice=(
-            "Dùng bóng nảy tốt; cho bé thả bóng rồi bắt lại bằng hai tay trước.",
-            "Ba mẹ làm mẫu đập bóng bằng một tay, đếm to từng lần để bé bắt chước.",
-        ),
-        challenge="Cho bé đập bóng liên tiếp 5 lần, rồi vừa đi vừa đập bóng.",
+        steady="Mẫu chuyển động của bài đập bóng được AI phân loại ở mức tương đối ổn định trong video này.",
+        unsteady="Mẫu chuyển động của bài đập bóng được AI phân loại ở mức chưa ổn định trong video này.",
+        not_yet="AI chưa ghi nhận bé thực hiện được mẫu chuyển động của bài đập bóng trong video này.",
+        practice="Làm mẫu đập bóng tại chỗ với bóng mềm phù hợp, cho bé thử nếu muốn.",
+        challenge="Tiếp tục chơi đập bóng tại chỗ theo nhịp bé thấy thoải mái.",
     ),
     "C03": ItemText(
-        steady="Bé bật qua dây bằng hai chân, tiếp đất vững và không vướng dây.",
-        unsteady="Bé đã nhảy qua được dây nhưng còn chạm dây hoặc tiếp đất chưa vững.",
-        not_yet="Bé chưa bật nhảy bằng hai chân qua dây; bé có thể còn bước qua hoặc dừng lại trước dây.",
-        practice=(
-            "Đặt dây sát sàn và cho bé bật qua bằng hai chân, sau đó mới nâng dây lên dần.",
-            "Tập bật tại chỗ bằng hai chân để bé quen lực bật.",
-        ),
-        challenge="Nâng dây cao hơn một chút (an toàn, dây lỏng) hoặc nhảy qua lại liên tiếp.",
+        steady="Mẫu chuyển động của bài bật qua dây được AI phân loại ở mức tương đối ổn định trong video này.",
+        unsteady="Mẫu chuyển động của bài bật qua dây được AI phân loại ở mức chưa ổn định trong video này.",
+        not_yet="AI chưa ghi nhận bé thực hiện được mẫu chuyển động của bài bật qua dây trong video này.",
+        practice="Dùng vạch phẳng trên sàn để chơi bật qua thay cho dây nâng cao.",
+        challenge="Tiếp tục bật qua vạch phẳng nếu bé hứng thú.",
     ),
     "C04": ItemText(
-        steady="Bé quay dây và nhảy qua dây được, động tác tay và chân khớp nhịp.",
-        unsteady="Bé đã thử quay dây và nhảy nhưng tay – chân chưa khớp nhịp, dây hay vướng chân.",
-        not_yet="Bé chưa phối hợp được động tác quay dây và bật nhảy.",
-        practice=(
-            "Tách thành hai bước: tập quay dây ra phía trước, rồi tập bật nhảy tại chỗ theo nhịp đếm.",
-            "Ba mẹ quay dây chậm cho bé nhảy qua trước khi bé tự quay.",
-        ),
-        challenge="Khuyến khích bé nhảy dây 2–3 lần liên tiếp không vướng.",
+        steady="Mẫu chuyển động của bài nhảy dây được AI phân loại ở mức tương đối ổn định trong video này.",
+        unsteady="Mẫu chuyển động của bài nhảy dây được AI phân loại ở mức chưa ổn định trong video này.",
+        not_yet="AI chưa ghi nhận bé thực hiện được mẫu chuyển động của bài nhảy dây trong video này.",
+        practice="Làm mẫu chuyển động tay và bật nhảy riêng biệt trong không gian trống.",
+        challenge="Nếu bé sẵn sàng, cho bé thử phối hợp nhảy dây trong không gian đủ rộng, người lớn giám sát.",
     ),
 }
 
 _COMMENT = {
-    "steady": "Bé thực hiện bài “{name}” khá vững. Ba mẹ tiếp tục cho bé vận động hằng ngày và nâng dần độ khó nhé.",
-    "unsteady": "Bé đã làm được bài “{name}” nhưng còn chưa vững — đây là giai đoạn bình thường khi bé đang tập. "
-    "Tập đều đặn vài lần mỗi tuần sẽ giúp bé tự tin hơn.",
-    "not_yet": "Bé chưa thực hiện được bài “{name}” trong video này. Ba mẹ đừng lo, hãy chia nhỏ động tác "
-    "và cùng bé tập qua trò chơi.",
+    "steady": "Qua phân tích video này, AI nhận diện bé thực hiện hoạt động “{name}” ở mức tương đối ổn định. "
+    "Ba mẹ có thể tiếp tục cho bé thực hiện hoạt động phù hợp với khả năng và sự hứng thú của bé.",
+    "unsteady": "Qua phân tích video này, AI nhận diện bé thực hiện hoạt động “{name}” ở mức chưa ổn định. "
+    "Ba mẹ có thể hỗ trợ bé từng bước và quan sát thêm trong những lần sau.",
+    "not_yet": "Qua phân tích video này, AI chưa ghi nhận bé thực hiện được hoạt động “{name}”. "
+    "Điều này không có nghĩa là bé chưa có kỹ năng đó. "
+    "Ba mẹ có thể làm mẫu, hỗ trợ bé từng bước và quan sát thêm trong những tình huống khác.",
 }
 _POSITIVE = {
-    "steady": "Bé hoàn thành bài “{name}” chắc chắn",
-    "unsteady": "Bé đã tự thực hiện được bài “{name}”",
-    "not_yet": "Bé đã tham gia và thử bài tập",
+    "steady": ("AI ghi nhận mẫu vận động ở mức tương đối ổn định trong video.",),
+    "unsteady": ("AI nhận diện được mẫu chuyển động của hoạt động.",),
 }
-# ---------------------------------------------------------------------
-# Khi không chấm được: lý do cụ thể + hướng dẫn quay lại
-# ---------------------------------------------------------------------
-MIN_TRY_SECONDS = 6  # ngắn hơn thường chưa đủ trọn một lần thử
-MIN_VISIBLE_RATIO = 0.8  # thấp hơn: có đoạn dài không thấy bé
-MIN_HIP_SHIFT = 1.5  # bài di chuyển mà hông dời < 1,5 lần thân → máy quay đi theo bé
-MOVING_ITEMS = frozenset({"A01", "A02", "B03"})  # bé phải đổi chỗ khi làm bài
+_WATCH_SIGNS = {
+    "unsteady": ("Ba mẹ có thể quan sát thêm cách bé thực hiện và mức độ hỗ trợ "
+                 "cần thiết trong những lần chơi khác.",),
+    "not_yet": ("Một video chưa đủ để kết luận về khả năng của bé. "
+                "Ba mẹ có thể quan sát thêm trong những tình huống khác.",),
+}
+
+# Các ngưỡng dưới đây chỉ dùng để mô tả dữ liệu phụ của video bị từ chối.
+MIN_TRY_SECONDS = 6
+MIN_VISIBLE_RATIO = 0.8
+MIN_HIP_SHIFT = 1.5
+MOVING_ITEMS = frozenset({"A01", "A02", "B03"})
 STAIR_ITEMS = frozenset({"A01", "A02"})
+BALL_ITEMS = frozenset({"A03", "B04", "C01", "C02"})
 MAX_REASONS = 3
 
-_PLACEMENT = {
-    "A01": "Đặt máy ở chân cầu thang, chếch sang một bên khoảng 45°, để thấy bé đi lên cao dần "
-    "qua 3–4 bậc. Không đứng ở đầu cầu thang chĩa xuống và không quay từ sau lưng bé.",
-    "A02": "Đặt máy ở chân cầu thang, chếch sang một bên khoảng 45°, để thấy bé đi xuống qua 3–4 bậc. "
-    "Không quay từ sau lưng bé.",
-    "A04": "Đặt máy trước mặt bé hoặc chếch 45°, cách khoảng 2–3 mét, thấy rõ cả hai chân.",
-    "B01": "Đặt máy trước mặt bé hoặc chếch 45°, cách khoảng 2–3 mét, thấy rõ cả hai chân.",
+_INSUFFICIENT_CONFIDENCE = "AI chưa đủ căn cứ để đưa ra nhận xét đáng tin cậy."
+_REJECTION_REASON = {
+    scorer.NO_BODY: "Hệ thống chưa trích xuất đủ dữ liệu khung xương từ video.",
+    scorer.OTHER_ITEM: "Mẫu chuyển động AI nhận diện chưa phù hợp với bài đã chọn. "
+    "Ba mẹ có thể kiểm tra lại bài và video.",
+    scorer.LOW_CONFIDENCE: _INSUFFICIENT_CONFIDENCE,
 }
-_PLACEMENT_JUMP = (
-    "Đặt máy chếch 45° so với hướng bé nhảy, cách khoảng 2–3 mét, chừa khoảng trống phía trước "
-    "và phía trên đầu bé."
-)
-_PLACEMENT_BALL = "Đặt máy trước mặt bé hoặc chếch 45°, cách khoảng 2–3 mét, thấy cả bé và quả bóng."
-_GENERAL_GUIDE = (
-    "Kê hoặc dựng điện thoại cố định ngang tầm bé, không cầm máy đi theo bé.",
-    "Thấy trọn người bé từ đầu tới bàn chân trong suốt video, đủ sáng, không có người hay vật che.",
-    "Mỗi video chỉ có một bé và một lần thực hiện bài, dài khoảng 8–15 giây, quay trực tiếp bằng "
-    "camera (không quay lại màn hình, không cắt ghép).",
-)
 
 
 def filming_guide(item: str) -> list[str]:
-    """Hướng dẫn quay lại cho bài K-DST: vị trí đặt máy riêng của bài + quy tắc chung."""
-    if item in _PLACEMENT:
-        placement = _PLACEMENT[item]
-    elif item in {"A03", "B04", "C01", "C02"}:
-        placement = _PLACEMENT_BALL
+    """Gợi ý cách quay nếu phụ huynh và bé muốn thử lại."""
+    if item in STAIR_ITEMS:
+        framing = "Chọn góc thấy toàn thân và hướng di chuyển của bé, đặt máy ngoài lối đi trên cầu thang."
+    elif item in BALL_ITEMS:
+        framing = "Chọn góc thấy toàn thân bé và khu vực chơi bóng."
     else:
-        placement = _PLACEMENT_JUMP
-    return [placement, *_GENERAL_GUIDE]
+        framing = "Chọn góc thấy toàn thân bé và khu vực bé thực hiện động tác."
+    return [
+        "Nếu bé sẵn sàng và ba mẹ muốn quay lại, hãy chọn lúc bé thoải mái. "
+        "Ưu tiên ở gần để hỗ trợ bé trong khi quay.",
+        framing,
+        "Nếu thuận tiện, dùng máy cố định, đặt chắc chắn và tránh cản lối đi.",
+        SAFETY_NOTE,
+    ]
 
 
 def diagnose(
@@ -212,107 +181,54 @@ def diagnose(
     visible_ratio: float | None = None,
     hip_shift: float | None = None,
 ) -> list[str]:
-    """Lý do (tiếng Việt, cho phụ huynh) vì sao model không chấm được video, rõ nhất trước."""
-    item = assessment.item
-    predicted = assessment.predicted_item
-    reasons: list[str] = []
-
-    if assessment.reason == scorer.NO_BODY:
-        reasons.append(
-            "Không thấy rõ toàn thân bé trong phần lớn video (bé bị che, ra khỏi khung hình hoặc thiếu sáng)."
-        )
-    if seconds is not None and seconds < MIN_TRY_SECONDS:
-        reasons.append(f"Video chỉ dài khoảng {seconds:.0f} giây, chưa đủ cho trọn một lần thực hiện bài.")
-    if (
-        assessment.reason != scorer.NO_BODY
-        and visible_ratio is not None
-        and visible_ratio < MIN_VISIBLE_RATIO
-    ):
-        reasons.append("Có đoạn không thấy bé: bé ra khỏi khung hình, đi quá sát máy hoặc bị che.")
-    flipped = assessment.reason == scorer.OTHER_ITEM and {item, predicted} == STAIR_ITEMS
+    """Đặt lý do từ scorer trước các chỉ số phụ của video."""
+    flipped = assessment.reason == scorer.OTHER_ITEM and {
+        assessment.item, assessment.predicted_item
+    } == STAIR_ITEMS
     if flipped:
-        direction = "đi xuống" if item == "A01" else "đi lên"
-        reasons.append(
-            f"Trong video, bé trông như đang {direction} cầu thang. Thường do máy đặt quá cao "
-            "(ở đầu cầu thang chĩa xuống) hoặc quá thấp so với cầu thang."
+        primary = (
+            "AI chưa phân biệt chắc chắn hướng di chuyển trên cầu thang. "
+            "Ba mẹ có thể kiểm tra lại bài đã chọn và góc quay."
         )
-    if (
-        assessment.reason != scorer.NO_BODY
-        and not flipped  # máy đặt sai độ cao đã giải thích được: không đoán thêm
-        and item in MOVING_ITEMS
-        and hip_shift is not None
-        and hip_shift < MIN_HIP_SHIFT
-    ):
-        reasons.append(
-            "Bé gần như không đổi vị trí trong khung hình, thường do máy quay đi theo bé. "
-            "AI cần máy đứng yên để thấy bé di chuyển."
-        )
+    else:
+        primary = _REJECTION_REASON.get(assessment.reason, _INSUFFICIENT_CONFIDENCE)
+    reasons = [primary]
 
-    if not reasons:
-        if assessment.reason == scorer.OTHER_ITEM and predicted in ITEM_INDEX:
-            reasons.append(
-                f"Chuyển động trong video giống bài “{ITEMS[ITEM_INDEX[predicted]].name_vi}” hơn bài đã chọn. "
-                "Có thể video có đoạn bé làm việc khác, hoặc góc quay khiến động tác khó nhận ra."
-            )
-        elif assessment.reason != scorer.NO_BODY:
-            reasons.append(
-                "Động tác của bé chưa đủ rõ để AI chấm chắc chắn, thường do quay từ sau lưng, "
-                "góc quay quá chéo hoặc bé bị che một phần."
-            )
+    if seconds is not None and seconds < MIN_TRY_SECONDS:
+        reasons.append("Video có thời lượng ngắn, có thể chưa ghi lại đầy đủ quá trình thực hiện.")
+    if assessment.reason != scorer.NO_BODY and visible_ratio is not None and visible_ratio < MIN_VISIBLE_RATIO:
+        reasons.append("Hệ thống chưa nhận diện rõ khung xương trong một phần video.")
+    if assessment.item in MOVING_ITEMS and hip_shift is not None and hip_shift < MIN_HIP_SHIFT:
+        reasons.append(
+            "Hệ thống ghi nhận độ dịch chuyển trong khung hình thấp. "
+            "Ba mẹ có thể kiểm tra vị trí đặt máy nếu muốn quay lại."
+        )
     return reasons[:MAX_REASONS]
 
 
-def watch_signs(level: str, item, child_age_months: int) -> list[str]:
-    """Dấu hiệu cần chú ý: chỉ dựa vào mức chấm so với độ tuổi của bài.
-
-    Model chỉ thấy khung xương nên không nêu dấu hiệu về nét mặt, đau hay cảm xúc.
-    """
-    name, age_from, age_to = item.name_vi, item.age_from_months, item.age_to_months
-    if level == "not_yet" and child_age_months > age_to:
-        return [
-            f"Bé {child_age_months} tháng nhưng chưa làm được bài “{name}”, "
-            f"trong khi đa số bé làm được trong khoảng {age_from}–{age_to} tháng."
-        ]
-    if level == "not_yet" and child_age_months >= age_from:
-        return [
-            f"Bé đang ở độ tuổi thường tập bài “{name}” ({age_from}–{age_to} tháng) "
-            "nhưng chưa làm được. Ba mẹ quay lại sau 2–4 tuần tập để theo dõi tiến bộ."
-        ]
-    if level == "unsteady" and child_age_months > age_to:
-        return [
-            f"Bé đã qua độ tuổi thường làm vững bài “{name}” ({age_to} tháng) nhưng động tác "
-            "còn chưa vững. Ba mẹ để ý xem bé có tiến bộ sau vài tuần tập không."
-        ]
-    return []
+def watch_signs(level: str) -> list[str]:
+    return list(_WATCH_SIGNS.get(level, ()))
 
 
 def render(assessment: scorer.KdstAssessment, child_age_months: int) -> InsightResult:
-    """Nhận xét khi model đủ tin cậy (assessment.confident)."""
+    """Chuyển nhãn thành nhận xét. Giữ tham số tuổi để tương thích với service."""
+    level = assessment.level
+    if not assessment.confident or level not in SCORE_LABELS:
+        return uncertain(assessment)
+
     item = ITEMS[ITEM_INDEX[assessment.item]]
     text = TEXTS[item.code]
-    level = assessment.level
-    name = item.name_vi
-
-    comment = _COMMENT[level].format(name=name)
-    if child_age_months < item.age_from_months and level != "steady":
-        comment += f" Bài này thường dành cho bé từ {item.age_from_months} tháng, nên bé chưa làm được là bình thường."
-    comment += " " + DISCLAIMER
-
-    late = level == "not_yet" and child_age_months > item.age_to_months
     return InsightResult(
         can_assess=True,
         observations=[getattr(text, level)],
-        comment=comment,
-        positives=[_POSITIVE[level].format(name=name)],
-        next_steps=[text.challenge] if level == "steady" else list(text.practice),
-        watch_signs=watch_signs(level, item, child_age_months),
-        see_specialist=late,
-        specialist_note=(
-            f"Đa số bé làm được bài “{name}” trong khoảng {item.age_from_months}–{item.age_to_months} tháng. "
-            "Ba mẹ cho bé tập thêm 2–4 tuần; nếu bé vẫn chưa làm được, hãy trao đổi với bác sĩ nhi "
-            "hoặc chuyên gia vận động để được đánh giá kỹ hơn."
-            if late else ""
-        ),
+        comment=" ".join((_COMMENT[level].format(name=item.name_vi), DISCLAIMER, GENERAL_ADVICE)),
+        positives=list(_POSITIVE.get(level, ())),
+        next_steps=[
+            "Nếu bé hứng thú và sẵn sàng, ba mẹ có thể chọn hoạt động phù hợp với khả năng của bé.",
+            text.challenge if level == "steady" else text.practice,
+            SAFETY_NOTE,
+        ],
+        watch_signs=watch_signs(level),
     )
 
 
@@ -321,10 +237,7 @@ def uncertain(
     seconds: float | None = None,
     pose: PoseSeries | None = None,
 ) -> InsightResult:
-    """Khi model không chắc chắn và không dùng LLM dự phòng: nêu lý do và cách quay lại.
-
-    video_issue = các lý do (mỗi dòng một ý); next_steps = hướng dẫn quay lại.
-    """
+    """Trả lý do và lời khuyên trong trường video_issue mà Mobile hiển thị."""
     name = ITEMS[ITEM_INDEX[assessment.item]].name_vi
     reasons = diagnose(
         assessment,
@@ -332,5 +245,26 @@ def uncertain(
         visible_ratio=pose_metrics.detection_ratio(pose) if pose is not None and len(pose.t) else None,
         hip_shift=pose_metrics.hip_shift(pose) if pose is not None else None,
     )
-    issue = f"Chưa chấm được bài “{name}” từ video này. Lý do:\n" + "\n".join(f"• {r}" for r in reasons)
+    issue = "\n".join([
+        f"AI chưa đủ căn cứ để nhận xét bài “{name}” từ video này.",
+        *(f"• {reason}" for reason in reasons),
+        "",
+        DISCLAIMER,
+        GENERAL_ADVICE,
+    ])
     return InsightResult(can_assess=False, video_issue=issue, next_steps=filming_guide(assessment.item))
+
+
+def unavailable(item: str) -> InsightResult:
+    """Báo tình trạng hệ thống khi chưa có kết quả từ bộ phân tích K-DST."""
+    name = ITEMS[ITEM_INDEX[item]].name_vi
+    issue = "\n\n".join((
+        f"Hệ thống chưa phân tích được bài “{name}” lúc này.",
+        DISCLAIMER,
+        GENERAL_ADVICE,
+    ))
+    return InsightResult(
+        can_assess=False,
+        video_issue=issue,
+        next_steps=["Ba mẹ có thể thử gửi lại video này sau."],
+    )

@@ -117,9 +117,9 @@ class KdstScorer:
 
 
 def load(model_path: str) -> KdstScorer | None:
-    """None khi chưa có model hoặc chưa cài onnxruntime — các bài K-DST quay về nhánh LLM."""
+    """Trả None khi chưa có model K-DST hoặc chưa cài onnxruntime."""
     if not Path(model_path).is_file():
-        log.warning("Không có model K-DST %s — các bài K-DST sẽ dùng AI qua API", model_path)
+        log.warning("Không có model K-DST %s", model_path)
         return None
     try:
         scorer = KdstScorer(model_path)

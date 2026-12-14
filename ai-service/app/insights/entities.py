@@ -45,7 +45,7 @@ class InsightCompletion:
     id: UUID
     result: dict
     video_seconds: float
-    llm_model: str
+    llm_model: str | None
     prompt_version: str
     usage: dict
     evidence: dict | None = None

@@ -134,13 +134,12 @@ def main() -> None:
             if r.see_specialist:
                 print(f"  Lưu ý: {r.specialist_note}")
     else:
-        print(f"  → Chuyển sang LLM (Gemini/Claude) vì {REASON_VI[result.reason]}")
-        print("    (KDST_LLM_FALLBACK=false: nhờ ba mẹ quay lại — "
-              f"“{templates.uncertain(result).video_issue}”)")
+        print(f"  → Chưa đủ căn cứ để nhận xét: {REASON_VI[result.reason]}")
+        print(templates.uncertain(result).video_issue)
 
     if args.overlay:
         level = LEVEL_ASCII.get(result.level, "-")
-        header = f"{item.code} | {level} | {'nhan xet mau' if result.confident else 'chuyen LLM'}"
+        header = f"{item.code} | {level} | {'nhan xet mau' if result.confident else 'chua du can cu'}"
         write_overlay(path, args.overlay, info, pose, header)
 
     if path != args.video:

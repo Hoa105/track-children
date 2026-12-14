@@ -104,9 +104,6 @@ class VideoInsightView extends StatelessWidget {
           icon: Icons.flag_outlined,
           title: 'Dấu hiệu cần chú ý',
           items: result.watchSigns,
-          text: result.watchSigns.isEmpty && !result.seeSpecialist
-              ? 'Chưa thấy dấu hiệu nào cần lưu ý trong video này.'
-              : null,
         ),
         _Section(
           icon: Icons.lightbulb_outline_rounded,
@@ -156,7 +153,7 @@ class _RecordAgain extends StatelessWidget {
       const SizedBox(height: 16),
       _Section(
         icon: Icons.videocam_outlined,
-        title: 'Hướng dẫn quay lại',
+        title: 'Gợi ý tiếp theo',
         items: guide,
       ),
     ],

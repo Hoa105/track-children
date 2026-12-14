@@ -298,36 +298,76 @@ void main() {
   testWidgets('rejected and unassessable results explain what to do', (
     tester,
   ) async {
+    const disclaimer = 'Nhận xét AI chỉ phản ánh kết quả phân tích video.';
+    const advice = 'Nếu ba mẹ lo lắng, hãy trao đổi với bác sĩ.';
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: Column(
-            children: [
-              VideoInsightView(
-                insight: VideoInsight(
-                  id: 'a',
-                  status: 'rejected',
-                  message: 'Video quá tối để quan sát.',
-                ),
-              ),
-              VideoInsightView(
-                insight: VideoInsight(
-                  id: 'b',
-                  status: 'done',
-                  result: InsightResult(
-                    canAssess: false,
-                    videoIssue: 'Không thấy bé trong khung hình.',
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                VideoInsightView(
+                  insight: VideoInsight(
+                    id: 'a',
+                    status: 'rejected',
+                    message: 'Video quá tối để quan sát.',
                   ),
                 ),
-              ),
-            ],
+                VideoInsightView(
+                  insight: VideoInsight(
+                    id: 'b',
+                    status: 'done',
+                    result: InsightResult(
+                      canAssess: false,
+                      videoIssue:
+                          'Hệ thống chưa trích xuất đủ dữ liệu khung xương.\n'
+                          '$disclaimer $advice',
+                      nextSteps: ['Có thể quay lại nếu bé sẵn sàng.'],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
     expect(find.text('Video quá tối để quan sát.'), findsOneWidget);
-    expect(find.text('Không thấy bé trong khung hình.'), findsOneWidget);
+    expect(find.textContaining('chưa trích xuất đủ'), findsOneWidget);
+    expect(find.textContaining(disclaimer), findsOneWidget);
+    expect(find.textContaining(advice), findsOneWidget);
+    expect(
+      find.textContaining('Có thể quay lại nếu bé sẵn sàng.'),
+      findsOneWidget,
+    );
+    expect(find.text('Điểm tích cực'), findsNothing);
+    expect(find.text('Dấu hiệu cần chú ý'), findsNothing);
+    expect(find.text('Ba mẹ lưu ý'), findsNothing);
   });
+
+  testWidgets(
+    'assessable results hide empty sections and show general advice',
+    (tester) async {
+      const advice = 'Nếu ba mẹ lo lắng, hãy trao đổi với bác sĩ.';
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoInsightView(
+              insight: VideoInsight(
+                id: 'kdst',
+                status: 'done',
+                result: InsightResult(canAssess: true, comment: advice),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text(advice), findsOneWidget);
+      expect(find.text('Điểm tích cực'), findsNothing);
+      expect(find.text('Dấu hiệu cần chú ý'), findsNothing);
+      expect(find.text('Ba mẹ lưu ý'), findsNothing);
+    },
+  );
 
   test('json round trip keeps result and evidence', () {
     final insight = VideoInsight.fromJson(_doneJson);

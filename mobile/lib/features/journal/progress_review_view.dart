@@ -128,7 +128,7 @@ class ProgressReviewView extends StatelessWidget {
           number: 4,
           icon: Icons.visibility_outlined,
           title: 'Những dấu hiệu cần chú ý',
-          empty: 'Chưa thấy dấu hiệu nào cần đặc biệt lưu ý trong các video.',
+          empty: 'Chưa đủ thông tin để nêu dấu hiệu cần chú ý.',
           children: [
             _Sub('Lặp lại qua nhiều video', items: review.repeatedPatterns),
             _Sub('Chưa thấy trong các lần quan sát', items: review.notYetSeen),
@@ -151,7 +151,7 @@ class ProgressReviewView extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         const Text(
-          'Tổng hợp do AI viết từ các nhận xét video trước đó, chỉ mang tính '
+          'Tổng hợp dựa trên kết quả phân tích các video, chỉ mang tính '
           'tham khảo và không thay thế đánh giá của chuyên gia.',
           style: _caption,
         ),

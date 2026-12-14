@@ -256,8 +256,8 @@ class _AiVideosScreenState extends State<AiVideosScreen> {
                     const Text('Đánh giá tổng hợp', style: _title),
                     const SizedBox(height: 4),
                     const Text(
-                      'AI gộp tất cả video đã nhận xét trong khoảng thời gian '
-                      'này thành một đánh giá.',
+                      'Tổng hợp các video có kết quả đủ căn cứ trong '
+                      'khoảng thời gian này.',
                       style: _caption,
                     ),
                     const SizedBox(height: 12),
@@ -574,7 +574,7 @@ class _VideoRow extends StatelessWidget {
         Icons.videocam_off_outlined,
         _errorText,
         const Color(0xFFFFF4E0),
-        'Chưa đạt',
+        'Chưa nhận xét được',
         insight.message ??
             (insight.result?.videoIssue.isNotEmpty ?? false
                 ? insight.result!.videoIssue

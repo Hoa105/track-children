@@ -1,14 +1,10 @@
-"""Đánh giá tổng hợp: gom các nhận xét video đã xong của một bé (một hoặc nhiều hoạt
-động trong khoảng thời gian ba mẹ chọn) → AI viết nhận xét về sự thay đổi theo thời
-gian + chuỗi số đo cho biểu đồ.
+"""Tổng hợp nhận xét video, phân loại K-DST theo ngày và chuỗi số đo độc lập."""
 
-Chỉ đọc văn bản (nhận xét + số đo), video gốc đã bị xóa nên không gửi hình. Gọi AI
-đồng bộ trong request: một lượt chỉ có văn bản, thường xong trong vài giây.
-"""
-
+from datetime import timedelta, timezone
 from uuid import UUID
 
 from app.insights.repository import InsightStore
+from app.kdst import templates
 from app.llm.client import LLMError, TextGenerator, TransientLLMError
 from app.reviews import prompts
 from app.reviews.entities import ProgressReview, ReviewsForChild
@@ -17,6 +13,12 @@ from app.schemas.review import MIN_INSIGHTS, MetricPoint, MetricTrend, NewReview
 
 
 ALL_ACTIVITIES = "Tất cả hoạt động"
+KDST_PROGRESS_TEXT = {
+    "steady": "AI phân loại mức thực hiện tương đối ổn định trong video.",
+    "unsteady": "AI phân loại mức thực hiện chưa ổn định trong video.",
+    "not_yet": "AI chưa ghi nhận bé thực hiện được hoạt động trong video.",
+}
+VIETNAM_TIME = timezone(timedelta(hours=7))
 
 
 class ReviewError(Exception):
@@ -28,6 +30,28 @@ class ReviewError(Exception):
 
 def usable(row: dict) -> bool:
     return row["status"] == "done" and bool((row["result"] or {}).get("canAssess"))
+
+
+def is_kdst(row: dict) -> bool:
+    return bool(
+        row["context"]["activity"].get("kdstItem")
+        or row.get("kdst_assessment")
+        or (row.get("prompt_version") or "").startswith("kdst-template-")
+    )
+
+
+def kdst_progress(row: dict) -> str | None:
+    assessment = row.get("kdst_assessment") or {}
+    activity = row["context"]["activity"]
+    text = KDST_PROGRESS_TEXT.get(assessment.get("level"))
+    if (
+        not text
+        or assessment.get("reason")
+        or (activity.get("kdstItem") and activity["kdstItem"] != assessment.get("item"))
+    ):
+        return None
+    received_date = row["created_at"].astimezone(VIETNAM_TIME).strftime("%d/%m/%Y")
+    return f"Video gửi ngày {received_date} · {activity['title']}. {text}"
 
 
 def metric_trends(rows: list[dict]) -> list[MetricTrend]:
@@ -65,13 +89,28 @@ def create_review(new: NewReview, insights: InsightStore, reviews: ReviewStore,
         raise ReviewError(404, "Không tìm thấy video đã phân tích")
     if not all(usable(r) for r in rows):
         raise ReviewError(422, "Chỉ đánh giá được những video AI đã nhận xét xong")
+
+    rows.sort(key=lambda r: (r["created_at"], r["id"]))
+    included, text_rows, progress = [], [], []
+    for row in rows:
+        if is_kdst(row):
+            line = kdst_progress(row)
+            if line is None:
+                continue
+            progress.append(line)
+        else:
+            text_rows.append(row)
+        included.append(row)
+    if len(included) < MIN_INSIGHTS:
+        raise ReviewError(422, f"Cần ít nhất {MIN_INSIGHTS} video có kết quả đủ căn cứ để tổng hợp")
+    rows = included
+    ids = sorted(row["id"] for row in rows)
     groups = {r["activity_group"] for r in rows}
 
     existing = reviews.find(new.child_id, ids, prompts.PROMPT_VERSION)
     if existing is not None:
         return existing
 
-    rows.sort(key=lambda r: r["created_at"])
     refs = {r["activity_ref"] for r in rows}
     latest = rows[-1]["context"]
     if len(refs) == 1:
@@ -80,19 +119,29 @@ def create_review(new: NewReview, insights: InsightStore, reviews: ReviewStore,
         title = f"Nhóm {latest['criteria']['name']}"
     else:
         title = ALL_ACTIVITIES
-    try:
-        analysis = writer.generate_text(
-            prompts.SYSTEM_PROMPT, prompts.review_text(rows, title), prompts.OUTPUT_SCHEMA,
-            ReviewResult, prompts.PROMPT_VERSION,
-        )
-    except TransientLLMError:
-        raise ReviewError(503, "AI đang bận, ba mẹ thử lại sau ít phút nhé") from None
-    except LLMError:
-        raise ReviewError(502, "Chưa tổng hợp được lúc này, ba mẹ thử lại sau nhé") from None
+    model, usage = None, {}
+    if text_rows:
+        text_title = "Các hoạt động có nhận xét video" if progress else title
+        try:
+            analysis = writer.generate_text(
+                prompts.SYSTEM_PROMPT, prompts.review_text(text_rows, text_title), prompts.OUTPUT_SCHEMA,
+                ReviewResult, prompts.PROMPT_VERSION,
+            )
+        except TransientLLMError:
+            raise ReviewError(503, "AI đang bận, ba mẹ thử lại sau ít phút nhé") from None
+        except LLMError:
+            raise ReviewError(502, "Chưa tổng hợp được lúc này, ba mẹ thử lại sau nhé") from None
+        result = analysis.result
+        model, usage = analysis.model, analysis.usage
+    else:
+        result = ReviewResult(summary="Mỗi dòng bên dưới là kết quả AI phân loại một video K-DST.")
 
-    # Danh sách hoạt động lấy từ dữ liệu, không để AI tự đếm
-    activities = list(dict.fromkeys(r["context"]["activity"]["title"] for r in rows))
-    result = analysis.result.model_copy(update={"activities": activities})
+    # Danh sách hoạt động lấy từ dữ liệu, không để AI tự đếm.
+    updates = {"activities": list(dict.fromkeys(r["context"]["activity"]["title"] for r in rows))}
+    if progress:
+        updates["progress"] = [*progress, *result.progress]
+        updates["summary"] = " ".join((result.summary, templates.DISCLAIMER, templates.GENERAL_ADVICE))
+    result = result.model_copy(update=updates)
     return reviews.create(ProgressReview(
         child_id=new.child_id,
         requested_by=new.requested_by,
@@ -104,9 +153,9 @@ def create_review(new: NewReview, insights: InsightStore, reviews: ReviewStore,
         period_to=rows[-1]["created_at"],
         result=result.model_dump(mode="json", by_alias=True),
         metrics=[trend.model_dump(mode="json", by_alias=True) for trend in metric_trends(rows)],
-        llm_model=analysis.model,
-        prompt_version=analysis.prompt_version,
-        usage=analysis.usage,
+        llm_model=model,
+        prompt_version=prompts.PROMPT_VERSION,
+        usage=usage,
     ))
 
 

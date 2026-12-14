@@ -54,7 +54,7 @@ Kết quả lần train gần nhất: xem `RESULTS.md`.
 2. Backend gửi `kdstItem` kèm video sang ai-service.
 3. ai-service (`app/insights/service.py`) chạy MediaPipe một lần, rồi dùng `app/kdst/scorer.py` (onnxruntime) để chấm.
 4. Nếu model đủ tin cậy (đúng bài và xác suất ≥ `min_confidence`), ai-service trả nhận xét mẫu `app/kdst/templates.py` và **không gọi API**.
-5. Nếu model không chắc, ai-service gọi LLM khi `KDST_LLM_FALLBACK=true`, hoặc nhờ ba mẹ quay lại khi `KDST_LLM_FALLBACK=false`.
+5. Nếu model từ chối video, ai-service trả lý do và hướng dẫn tùy chọn cho ba mẹ. Nếu bộ phân tích chưa chạy được, ai-service báo tình trạng hệ thống. Cả hai trường hợp đều trả `canAssess=false`.
 6. Kết quả chấm luôn được lưu ở `ai_vision.diary_video_insights.kdst_assessment` (migration ai 005), không trả cho mobile.
 
 Train model mới (ví dụ `kdst_v2`): xuất ra `models/kdst/`, rồi đặt `KDST_MODEL_PATH=./models/kdst/kdst_v2.onnx`. Nếu sửa `skeleton.normalize`, phải tăng `NORMALIZATION_VERSION` và train lại; ai-service sẽ từ chối nạp model có version chuẩn hóa không khớp.

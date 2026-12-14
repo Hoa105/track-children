@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:track_children/features/journal/ai_videos_screen.dart';
+import 'package:track_children/features/journal/progress_review_view.dart';
 import 'package:track_children/models/progress_review.dart';
 import 'package:track_children/services/demo_store.dart';
 import 'package:track_children/services/progress_review_api.dart';
@@ -196,7 +197,7 @@ void main() {
       expect(find.text('2. Sự tiến bộ theo thời gian'), findsOneWidget);
       expect(find.text('3. Điểm mạnh và kỹ năng cần hỗ trợ'), findsOneWidget);
       expect(find.text('4. Những dấu hiệu cần chú ý'), findsOneWidget);
-      expect(find.textContaining('Chưa thấy dấu hiệu nào'), findsOneWidget);
+      expect(find.textContaining('Chưa đủ thông tin'), findsOneWidget);
       expect(find.text('5. Kế hoạch chăm sóc và luyện tập'), findsOneWidget);
       expect(
         find.text('Bé đang chuyển từ nhảy vịn tay sang tự nhảy.'),
@@ -243,6 +244,37 @@ void main() {
       find.text('3 video quay 01/09/2026 – 05/10/2026'),
       findsOneWidget, // dòng lịch sử của lần mới
     );
+  });
+
+  testWidgets('K-DST classifications appear in the progress section', (
+    tester,
+  ) async {
+    const labels = [
+      'Video gửi ngày 02/11/2026 · Nhảy lò cò 2–3 bước. '
+          'AI phân loại mức thực hiện tương đối ổn định trong video.',
+      'Video gửi ngày 09/11/2026 · Nhảy lò cò 2–3 bước. '
+          'AI chưa ghi nhận bé thực hiện được hoạt động trong video.',
+    ];
+    const advice = 'Nếu ba mẹ lo lắng, hãy trao đổi với bác sĩ.';
+    final review = ProgressReview.fromJson(
+      _reviewJson('kdst', advice)
+        ..['metrics'] = []
+        ..['result'] = {'summary': advice, 'progress': labels},
+    );
+    tall(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: ProgressReviewView(review: review)),
+        ),
+      ),
+    );
+    expect(find.text('Thay đổi qua các lần quay'), findsOneWidget);
+    for (final label in labels) {
+      expect(find.textContaining(label), findsOneWidget);
+    }
+    expect(find.text('Thay đổi trong hành vi'), findsNothing);
+    expect(find.text(advice), findsOneWidget);
   });
 
   testWidgets('the chosen range limits videos and the review', (tester) async {

@@ -1,4 +1,5 @@
 import datetime as dt
+from copy import deepcopy
 import json
 import uuid
 
@@ -7,6 +8,7 @@ from app.insights.service import submit
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
+from app.kdst import scorer, templates
 from app.llm.client import Analysis, TransientLLMError
 from app.main import app
 from app.reviews import prompts
@@ -190,6 +192,87 @@ def test_prompt_marks_specialist_and_parent_note(store):
     text = prompts.review_text([row], "Nhảy")
     assert '"luu_y_chuyen_gia": "Nên hỏi bác sĩ"' in text
     assert '"ghi_chu_ba_me": "Bé hay ngã"' in text
+
+
+def kdst_done(store, day, level="steady", version=templates.VERSION, reason=""):
+    insight_id = done(store, day, jumps=3, activity="g0-b02")
+    row = store.rows[insight_id]
+    row["context"]["activity"].update(kdstItem="B02", title="Nhảy lò cò 2–3 bước")
+    row.update(
+        created_at=dt.datetime(2026, 11, day, 18, tzinfo=dt.timezone.utc),
+        prompt_version=version,
+        kdst_assessment=scorer.KdstAssessment("kdst_test", "B02", level=level, reason=reason).to_json(),
+    )
+    row["result"].update(
+        observations=["Bé chưa có kỹ năng nhảy lò cò."],
+        comment="Bé quá tuổi của bài.",
+        watchSigns=["Đa số bé đã làm được."],
+        seeSpecialist=True,
+        specialistNote="Chờ tập thêm 2–4 tuần rồi hỏi bác sĩ.",
+    )
+    return insight_id
+
+
+def test_kdst_only_review_formats_each_label_without_llm(client, store, writer, review_store):
+    old = kdst_done(store, 1, "steady", version="kdst-template-4")
+    middle = kdst_done(store, 8, "unsteady")
+    latest = kdst_done(store, 15, "not_yet")
+    store.rows[latest]["context"]["parentNote"] = "Ba mẹ lo lắng vì gần đây bé không còn nhảy như trước."
+    before = deepcopy(store.rows)
+
+    response = post(client, [latest, old, middle])
+    assert response.status_code == 201, response.text
+    body = response.json()
+    result = body["result"]
+    assert result["progress"] == [
+        "Video gửi ngày 02/11/2026 · Nhảy lò cò 2–3 bước. AI phân loại mức thực hiện tương đối ổn định trong video.",
+        "Video gửi ngày 09/11/2026 · Nhảy lò cò 2–3 bước. AI phân loại mức thực hiện chưa ổn định trong video.",
+        "Video gửi ngày 16/11/2026 · Nhảy lò cò 2–3 bước. AI chưa ghi nhận bé thực hiện được hoạt động trong video.",
+    ]
+    assert result["behaviorChanges"] == []
+    assert not result["seeSpecialist"] and result["specialistNote"] == ""
+    assert templates.GENERAL_ADVICE in result["summary"] and "2–4 tuần" not in response.text
+    assert len(body["metrics"][0]["points"]) == 3
+    [saved] = review_store.rows.values()
+    assert saved["prompt_version"] == prompts.PROMPT_VERSION == "progress-review-v5"
+    assert saved["llm_model"] is None and writer.calls == []
+    assert store.rows == before
+
+
+def test_mixed_review_excludes_rejected_kdst_fallback_and_keeps_other_warnings(client, store, writer, review_store):
+    accepted = kdst_done(store, 1)
+    legacy = kdst_done(store, 2, version="video-insight-v2", reason=scorer.OTHER_ITEM)
+    other = done(store, 1, activity="g2-3", group="language", jumps=5)
+    store.rows[legacy]["result"]["comment"] = "Phản hồi sai bài cần loại bỏ."
+    store.rows[other]["result"].update(seeSpecialist=True, specialistNote="Nên hỏi bác sĩ")
+    before = deepcopy(store.rows)
+
+    response = post(client, [accepted, legacy, other])
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert set(body["insightIds"]) == {str(accepted), str(other)}
+    assert body["result"]["progress"][0].startswith("Video gửi ngày")
+    assert body["result"]["progress"][1:] == RESULT.progress
+    assert templates.GENERAL_ADVICE in body["result"]["summary"]
+    [prompt] = writer.calls
+    [session] = json.loads(prompt.split("\n", 1)[1].rsplit("\n", 1)[0])["cac_lan_quay"]
+    assert session["luu_y_chuyen_gia"] == "Nên hỏi bác sĩ"
+    assert "Nhảy lò cò" not in prompt and "Phản hồi sai bài" not in prompt
+    assert all(str(legacy) != p["insightId"] for trend in body["metrics"] for p in trend["points"])
+    assert post(client, [accepted, other]).json()["id"] == body["id"]
+    assert len(review_store.rows) == len(writer.calls) == 1
+    assert store.rows == before
+
+
+@pytest.mark.parametrize("reason", [scorer.NO_BODY, scorer.OTHER_ITEM, scorer.LOW_CONFIDENCE, None])
+def test_review_needs_two_usable_videos_after_excluding_old_fallback(client, store, writer, reason):
+    accepted = kdst_done(store, 1)
+    legacy = kdst_done(store, 2, version="video-insight-v2", reason=reason)
+    if reason is None:
+        store.rows[legacy]["kdst_assessment"] = None
+    response = post(client, [accepted, legacy])
+    assert response.status_code == 422 and "đủ căn cứ" in response.json()["detail"]
+    assert writer.calls == []
 
 
 def test_output_schema_requires_every_result_field():

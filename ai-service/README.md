@@ -35,7 +35,8 @@ Luồng: mobile (chi tiết hoạt động → **Thêm nhật ký**) → backend
    - kiểm tra video: 2–90 giây, không quá tối; lỗi thì trả lý do để ba mẹ quay lại;
    - giai đoạn 2, chỉ với vận động thô / tinh: MediaPipe đo số liệu (số bước, số lần
      nhảy, thời gian đứng một chân, số lần chụm ngón…), xem `app/pose/`;
-   - gửi 16 khung hình + tiêu chí + số đo cho Gemini (mặc định) hoặc Claude, nhận JSON có cấu trúc
+   - trả nhận xét mẫu cho bài K-DST nếu scorer chấp nhận. Khi scorer từ chối hoặc hệ thống chưa phân tích được, trả `canAssess=false`. Cấu hình cũ `KDST_LLM_FALLBACK` hết hiệu lực;
+   - với các hoạt động khác, gửi 16 khung hình + tiêu chí + số đo cho Gemini (mặc định) hoặc Claude, nhận JSON có cấu trúc
      (quan sát, nhận xét, điểm tích cực, gợi ý tiếp theo). Không chấm đạt / chưa đạt;
    - xóa video ngay khi xong (thành công, bị từ chối hoặc hết lượt thử).
 

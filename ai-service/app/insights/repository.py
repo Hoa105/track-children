@@ -66,7 +66,8 @@ class PgInsightStore:
     def get_many(self, insight_ids: list[UUID]) -> list[dict]:
         with self._connect() as conn:
             return conn.execute(
-                f"SELECT {COLUMNS} FROM ai_vision.diary_video_insights WHERE id = ANY(%s)",
+                f"SELECT {COLUMNS}, prompt_version, kdst_assessment "
+                "FROM ai_vision.diary_video_insights WHERE id = ANY(%s)",
                 (list(insight_ids),),
             ).fetchall()
 

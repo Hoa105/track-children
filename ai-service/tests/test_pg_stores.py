@@ -10,8 +10,9 @@ import psycopg
 from psycopg.rows import dict_row
 import pytest
 
-from app.insights.entities import DiaryVideoInsight, StaleInsights
+from app.insights.entities import DiaryVideoInsight, InsightCompletion, StaleInsights
 from app.insights.repository import PgInsightStore
+from app.kdst import scorer, templates
 from app.reviews.entities import ProgressReview, ReviewsForChild
 from app.reviews.repository import PgReviewStore
 
@@ -71,6 +72,30 @@ def test_pg_insight_requeue_stale_recovers_only_timed_out_running_jobs(pg_conn_f
     assert recovered == 1
     refreshed = store.get(entry["id"])
     assert refreshed["status"] == "pending"
+
+
+def test_pg_insight_get_many_loads_kdst_metadata_for_reviews(pg_conn_factory):
+    store = PgInsightStore(pg_conn_factory)
+    row = store.create(DiaryVideoInsight(
+        child_id=uuid.uuid4(),
+        requested_by=uuid.uuid4(),
+        activity_ref="g0-9",
+        activity_group="gross_motor",
+        context={"activity": {"id": "g0-9", "kdstItem": "B02"}},
+        video_path="/tmp/kdst-test.mp4",
+        consented_at=dt.datetime.now(dt.timezone.utc),
+    ))
+    assessment = scorer.KdstAssessment(model_version="kdst_test", item="B02", level="steady")
+    result = templates.render(assessment, 45).model_dump(mode="json", by_alias=True)
+    store.complete(InsightCompletion(
+        row["id"], result=result, evidence=None, video_seconds=8,
+        llm_model=assessment.model_version, prompt_version=templates.VERSION, usage={},
+        kdst_assessment=assessment.to_json(),
+    ))
+    [stored] = store.get_many([row["id"]])
+    assert stored["result"] == result
+    assert stored["prompt_version"] == "kdst-template-6"
+    assert stored["kdst_assessment"] == assessment.to_json()
 
 
 def test_pg_review_store_create_find_list_and_delete(pg_conn_factory):

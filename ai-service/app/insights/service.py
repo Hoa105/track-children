@@ -1,8 +1,7 @@
 """Xử lý một job: kiểm tra video → (vận động) đo MediaPipe → nhận xét → lưu kết quả.
 
-Hoạt động gắn với bài K-DST (context.activity.kdstItem): model tự train chấm mức và
-trả nhận xét mẫu, không gọi API. Model không chắc chắn → gọi LLM như các hoạt động
-khác (hoặc nhờ ba mẹ quay lại, nếu tắt KDST_LLM_FALLBACK).
+Hoạt động K-DST dùng kết quả chấm của scorer hoặc trả trạng thái chưa nhận xét được.
+Các hoạt động khác dùng LLM.
 
 Video luôn bị xóa khi job kết thúc (done / rejected / failed); chỉ giữ lại khi
 còn chờ thử lại.
@@ -42,7 +41,6 @@ class ProcessOptions:
     pose_enabled: bool
     pose_models: pose_evidence.PoseModels
     kdst: kdst_scorer.KdstScorer | None = None
-    kdst_llm_fallback: bool = True
 
 
 def retry_delay(attempt: int) -> dt.timedelta:
@@ -86,16 +84,17 @@ def assess_kdst(path, info, context: InsightContext, options: ProcessOptions):
     model_path = options.pose_models.pose_model_path
     if not Path(model_path).is_file():
         return None, None
+    pose = None
     try:
         from app.pose import landmarks
 
         pose = landmarks.extract_pose(path, info, model_path, options.pose_models.sample_fps)
-    except Exception:  # noqa: BLE001 — lỗi MediaPipe: quay về nhánh LLM
-        log.exception("K-DST pose extraction failed for %s", path)
-        return None, None
-    if pose_metrics.detection_ratio(pose) < pose_evidence.MIN_POSE_DETECTION:
-        return pose, options.kdst.unusable(item, kdst_scorer.NO_BODY)
-    return pose, options.kdst.assess(pose.kp, item)
+        if pose_metrics.detection_ratio(pose) < pose_evidence.MIN_POSE_DETECTION:
+            return pose, options.kdst.unusable(item, kdst_scorer.NO_BODY)
+        return pose, options.kdst.assess(pose.kp, item)
+    except Exception:  # noqa: BLE001 — báo bộ phân tích vận động chưa xử lý được video
+        log.exception("K-DST analysis failed for %s", path)
+        return pose, None
 
 
 def read_video(path: str, options: ProcessOptions) -> tuple[str, video_frames.VideoInfo, list]:
@@ -144,21 +143,22 @@ def process(job: dict, store: InsightStore, analyzer: VideoAnalyzer, options: Pr
 
         pose, assessment = assess_kdst(readable, info, context, options)
         evidence = measure_evidence(readable, info, context, options, pose)
-        if assessment is not None and (assessment.confident or not options.kdst_llm_fallback):
-            result = (
-                kdst_templates.render(assessment, context.child_age_months)
-                if assessment.confident
-                else kdst_templates.uncertain(assessment, seconds=info.seconds, pose=pose)
-            )
+        if item := context.activity.kdst_item:
+            if assessment is None:
+                result = kdst_templates.unavailable(item)
+            elif assessment.confident:
+                result = kdst_templates.render(assessment, context.child_age_months)
+            else:
+                result = kdst_templates.uncertain(assessment, seconds=info.seconds, pose=pose)
             store.complete(InsightCompletion(
                 insight_id,
                 result=result.model_dump(mode="json", by_alias=True),
                 evidence=evidence.model_dump(mode="json", by_alias=True) if evidence else None,
                 video_seconds=round(info.seconds, 1),
-                llm_model=assessment.model_version,
+                llm_model=assessment.model_version if assessment else None,
                 prompt_version=kdst_templates.VERSION,
                 usage={},
-                kdst_assessment=assessment.to_json(),
+                kdst_assessment=assessment.to_json() if assessment else None,
             ))
             return
 
@@ -185,7 +185,6 @@ def process(job: dict, store: InsightStore, analyzer: VideoAnalyzer, options: Pr
             llm_model=analysis.model,
             prompt_version=analysis.prompt_version,
             usage=analysis.usage,
-            kdst_assessment=assessment.to_json() if assessment else None,  # đối chiếu model ↔ LLM
         ))
     except Exception as e:  # noqa: BLE001 — lỗi không lường trước: đánh dấu failed, không treo job
         log.exception("Video insight %s failed", insight_id)
