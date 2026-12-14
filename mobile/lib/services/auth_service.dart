@@ -143,6 +143,9 @@ class AuthService {
   Future<void>? _refreshing;
   int _generation = 0;
   int _profileRevision = 0;
+  int _profileRead = 0;
+  int _appliedProfileRead = 0;
+  Future<void>? _accountAvatarWrite;
   Map<String, dynamic>? user;
   bool get signedIn => user != null;
 
@@ -728,7 +731,12 @@ class AuthService {
     user!['relationship'] = user!['role'];
   }
 
-  Future<void> _accept(Map<String, dynamic> data, bool remember) async {
+  Future<void> _accept(
+    Map<String, dynamic> data,
+    bool remember, {
+    int? refreshProfileRevision,
+  }) async {
+    final generation = _generation;
     if (remember) {
       await _storage.write(
         key: 'auth.refresh',
@@ -737,10 +745,23 @@ class AuthService {
     } else {
       await _storage.delete(key: 'auth.refresh');
     }
+    if (generation != _generation) throw AuthException('SESSION_CHANGED', {});
     _access = data['accessToken'] as String;
     _refresh = data['refreshToken'] as String;
     _remember = remember;
-    user = data['user'] as Map<String, dynamic>? ?? user;
+    final profile = data['user'] as Map<String, dynamic>?;
+    if (profile == null) return;
+    final current = user;
+    if (refreshProfileRevision != null &&
+        current != null &&
+        current['id'] == profile['id']) {
+      if (refreshProfileRevision != _profileRevision) return;
+      if (current.containsKey('avatarUrl')) {
+        user = {...profile, 'avatarUrl': current['avatarUrl']};
+        return;
+      }
+    }
+    user = profile;
   }
 
   Future<Map<String, dynamic>> currentUser() async {
@@ -751,18 +772,25 @@ class AuthService {
     }
     final generation = _generation;
     final revision = _profileRevision;
+    final read = ++_profileRead;
     try {
       final result = await _request('/auth/me', authorized: true);
       if (generation != _generation) {
         throw AuthException('SESSION_EXPIRED', {});
       }
       // A GET started before a save must not replace the newer saved profile.
-      if (revision != _profileRevision) return user ?? result;
+      if (revision != _profileRevision || read < _appliedProfileRead) {
+        return user ?? result;
+      }
+      _appliedProfileRead = read;
       user = result;
       await DemoStore.instance.updateAuthenticatedProfile(result);
       return result;
     } on AuthException catch (error) {
-      if (generation == _generation && _invalidSession(error.code)) {
+      if (generation == _generation &&
+          revision == _profileRevision &&
+          read >= _appliedProfileRead &&
+          _invalidSession(error.code)) {
         await clear();
       }
       rethrow;
@@ -816,6 +844,7 @@ class AuthService {
       return;
     }
     final generation = _generation;
+    final revision = _profileRevision;
     if (_refresh == null) throw AuthException('SESSION_EXPIRED', {});
     try {
       final data = await _request(
@@ -823,7 +852,7 @@ class AuthService {
         body: {'refreshToken': _refresh},
       );
       if (generation != _generation) return;
-      await _accept(data, _remember);
+      await _accept(data, _remember, refreshProfileRevision: revision);
     } on AuthException catch (e) {
       if (generation == _generation && _invalidSession(e.code)) await clear();
       rethrow;
@@ -844,62 +873,10 @@ class AuthService {
     }
   }
 
-  Future<Map<String, dynamic>> _patch(
-    String path,
-    Map<String, dynamic> body, {
-    bool retry = true,
-  }) async {
-    try {
-      final response = await _client
-          .patch(
-            Uri.parse('$baseUrl$path'),
-            headers: {
-              'Content-Type': 'application/json',
-              if (_access != null) 'Authorization': 'Bearer $_access',
-            },
-            body: jsonEncode(body),
-          )
-          .timeout(const Duration(seconds: 20));
-      if (response.statusCode == 204) return <String, dynamic>{};
-      final dynamic parsed = response.body.isEmpty
-          ? <String, dynamic>{}
-          : jsonDecode(response.body);
-      if (parsed is! Map<String, dynamic>) throw const FormatException();
-      final decoded = parsed;
-      if (response.statusCode >= 400) {
-        final error = decoded['error'] is Map
-            ? Map<String, dynamic>.from(decoded['error'] as Map)
-            : <String, dynamic>{};
-        if (retry && error['code'] == 'ACCESS_TOKEN_EXPIRED') {
-          await refresh();
-          return await _patch(path, body, retry: false);
-        }
-        throw AuthException(
-          error['code'] is String
-              ? error['code'] as String
-              : 'HTTP_${response.statusCode}',
-          error['details'] is Map
-              ? Map<String, dynamic>.from(error['details'] as Map)
-              : <String, dynamic>{},
-        );
-      }
-      return decoded;
-    } on AuthException {
-      rethrow;
-    } on FormatException {
-      throw AuthException('SERVER_RESPONSE_INVALID', {});
-    } on TimeoutException {
-      throw AuthException('NETWORK_ERROR', {});
-    } on http.ClientException {
-      throw AuthException('NETWORK_ERROR', {});
-    }
-  }
-
   Future<Map<String, dynamic>> updateProfile({
     required String displayName,
     required String defaultRelationship,
   }) async {
-    _profileRevision++;
     if (demoMode) {
       await DemoStore.instance.saveParent({
         'fullName': displayName.trim(),
@@ -908,10 +885,24 @@ class AuthService {
       _setDemoUser();
       return user!;
     }
-    final result = await _patch('/auth/me', {
-      'displayName': displayName.trim(),
-      'defaultRelationship': defaultRelationship,
-    });
+    final revision = _profileRevision;
+    final result = await _request(
+      '/auth/me',
+      authorized: true,
+      method: 'PATCH',
+      body: {
+        'displayName': displayName.trim(),
+        'defaultRelationship': defaultRelationship,
+      },
+    );
+    if (user == null) throw AuthException('SESSION_CHANGED', {});
+    if (result['id'] != user!['id']) {
+      throw AuthException('SERVER_RESPONSE_INVALID', {});
+    }
+    if (revision != _profileRevision && user!.containsKey('avatarUrl')) {
+      result['avatarUrl'] = user!['avatarUrl'];
+    }
+    _profileRevision++;
     user = result;
     await DemoStore.instance.updateAuthenticatedProfile(result);
     return result;
@@ -930,37 +921,70 @@ class AuthService {
     if (!_avatarPath.hasMatch(path)) {
       throw AuthException('SERVER_RESPONSE_INVALID', {});
     }
-    final response = await _avatarRequest(image == null ? 'DELETE' : 'PUT', path, image);
-    final result = jsonDecode(response.body);
+    final response = await _avatarRequest(
+      image == null ? 'DELETE' : 'PUT',
+      path,
+      image: image,
+    );
+    final Object? result;
+    try {
+      result = jsonDecode(response.body);
+    } on FormatException {
+      throw AuthException('SERVER_RESPONSE_INVALID', {});
+    }
     if (result is! Map || !result.containsKey('avatarUrl')) {
       throw AuthException('SERVER_RESPONSE_INVALID', {});
     }
     final url = result['avatarUrl'];
-    if (url != null && (url is! String || !_avatarPath.hasMatch(url))) {
+    if (image == null && url == null) return null;
+    if (image == null ||
+        url is! String ||
+        !_avatarPath.hasMatch(url) ||
+        Uri.parse(url).path != Uri.parse(path).path) {
       throw AuthException('SERVER_RESPONSE_INVALID', {});
     }
-    return url as String?;
+    return url;
   }
 
   Future<void> updateAccountAvatar(Uint8List? image) async {
     final generation = _generation;
-    final url = await saveAvatar('/auth/me/avatar', image);
-    if (generation != _generation || user == null) {
-      throw AuthException('SESSION_CHANGED', {});
+    final previous = _accountAvatarWrite;
+    final operation = () async {
+      if (previous != null) {
+        try {
+          await previous;
+        } catch (_) {
+          // A failed update must not prevent the next choice from being saved.
+        }
+      }
+      if (generation != _generation || user == null) {
+        throw AuthException('SESSION_CHANGED', {});
+      }
+      final url = await saveAvatar('/auth/me/avatar', image);
+      if (generation != _generation || user == null) {
+        throw AuthException('SESSION_CHANGED', {});
+      }
+      _profileRevision++;
+      user = {...user!, 'avatarUrl': url};
+      await DemoStore.instance.updateAuthenticatedProfile({
+        ...user!,
+        'avatar_base64': null,
+      });
+    }();
+    _accountAvatarWrite = operation;
+    try {
+      await operation;
+    } finally {
+      if (identical(_accountAvatarWrite, operation)) _accountAvatarWrite = null;
     }
-    _profileRevision++;
-    user = {...user!, 'avatarUrl': url};
-    await DemoStore.instance.updateAuthenticatedProfile({
-      ...user!,
-      'avatar_base64': null,
-    });
   }
 
   Future<http.Response> _avatarRequest(
     String method,
-    String path, [
+    String path, {
     Uint8List? image,
-  ]) async {
+    bool retry = true,
+  }) async {
     if (!signedIn || demoMode) throw AuthException('SESSION_EXPIRED', {});
     final generation = _generation;
     final uri = Uri.parse('$baseUrl$path');
@@ -970,16 +994,34 @@ class AuthService {
       final request = image == null
           ? http.Request(method, uri)
           : (http.MultipartRequest(method, uri)
-              ..files.add(http.MultipartFile.fromBytes(
-                'file', image, filename: 'avatar',
-              )));
+              ..files.add(
+                http.MultipartFile.fromBytes('file', image, filename: 'avatar'),
+              ));
       if (token != null) request.headers['Authorization'] = 'Bearer $token';
-      final response = await _client.send(request)
+      final response = await _client
+          .send(request)
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 30));
       if (generation != _generation) throw AuthException('SESSION_CHANGED', {});
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw AuthException('HTTP_${response.statusCode}', {});
+        Object? body;
+        try {
+          body = jsonDecode(response.body);
+        } on FormatException {
+          // A proxy can return an empty or non-JSON response.
+        }
+        final error = body is Map ? body['error'] : null;
+        final code = error is Map && error['code'] is String
+            ? error['code'] as String
+            : 'HTTP_${response.statusCode}';
+        if (retry && code == 'ACCESS_TOKEN_EXPIRED' && _refresh != null) {
+          await refresh();
+          if (generation != _generation) {
+            throw AuthException('SESSION_CHANGED', {});
+          }
+          return await _avatarRequest(method, path, image: image, retry: false);
+        }
+        throw AuthException(code, {});
       }
       return response;
     } on TimeoutException {
@@ -1077,6 +1119,7 @@ class AuthService {
 
   Future<void> clear() async {
     _generation++;
+    _accountAvatarWrite = null;
     _access = null;
     _refresh = null;
     user = null;

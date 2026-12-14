@@ -632,9 +632,7 @@ class _ParentSummaryCard extends StatelessWidget {
                   border: Border.all(color: SettingsColors.surface, width: 2),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: ProfileAvatar(
-                  url: DemoStore.instance.parent['avatarUrl'] as String?,
-                  base64Data: DemoStore.instance.parent['avatar_base64'] as String?,
+                child: AccountAvatar(
                   fallback: Text(
                     initial,
                     style: const TextStyle(
@@ -892,9 +890,8 @@ class _ChildProfilesSettingsScreen extends StatelessWidget {
                         shape: BoxShape.circle,
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: ProfileAvatar(
-                        url: child['avatar_url'] as String?,
-                        base64Data: child['avatar_base64'] as String?,
+                      child: ChildAvatar(
+                        childId: child['id'] as String,
                         fallback: const Icon(
                           Icons.child_care_rounded,
                           color: SettingsColors.textPrimary,
@@ -950,12 +947,8 @@ class _ChildProfilesSettingsScreen extends StatelessWidget {
                     ),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => ChildProfileScreen(
-                          initialFields: child,
-                          onSave: (fields, avatar) => DemoStore.instance
-                              .saveChild(child['id'] as String, fields)
-                              .then((_) {}),
-                        ),
+                        builder: (_) =>
+                            ChildProfileScreen(initialFields: child),
                       ),
                     ),
                   ),

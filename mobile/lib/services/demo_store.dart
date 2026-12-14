@@ -77,6 +77,8 @@ class DemoStore extends ChangeNotifier {
   Future<void>? _queue;
   final Map<String, int> _growthRevisions = {};
   final Map<(String, String), Future<String>> _profileImports = {};
+  int _profileReads = 0;
+  int _appliedProfileRead = 0;
   int _profileWrites = 0;
   late final _TeethingStore _teething = _TeethingStore(this);
   int _ownerEpoch = 0;
@@ -114,6 +116,28 @@ class DemoStore extends ChangeNotifier {
       orElse: () => _parents.first,
     ),
   );
+
+  ({String? url, String? base64}) get accountAvatar {
+    final auth = AuthService.instance;
+    final cached = _parents.where((p) => p['id'] == _data['parentId']).firstOrNull;
+    final user = auth.user;
+    if (user != null && !auth.demoMode) {
+      final matching = user['id'] == cached?['id'] ? cached : null;
+      return (
+        url: (user.containsKey('avatarUrl')
+            ? user['avatarUrl']
+            : matching?['avatarUrl']) as String?,
+        base64: matching?['avatar_base64'] as String?,
+      );
+    }
+    return (
+      url: null,
+      base64: cached?['serverAccount'] == true
+          ? null
+          : cached?['avatar_base64'] as String?,
+    );
+  }
+
   List<Map<String, dynamic>> get children => _children
       .where((c) => c['parentId'] == _data['parentId'])
       .map(_copy)
@@ -134,6 +158,23 @@ class DemoStore extends ChangeNotifier {
   Map<String, dynamic>? childById(String id) {
     final found = _findChild(id);
     return found == null ? null : _copy(found);
+  }
+
+  ({String? url, String? base64}) childAvatar(String? id) {
+    if (id == null) return (url: null, base64: null);
+    final child =
+        _findChild(id) ??
+        _children
+            .where(
+              (c) =>
+                  c['parentId'] == _data['parentId'] &&
+                  (_data['serverIds'] as Map?)?[c['id']] == id,
+            )
+            .firstOrNull;
+    return (
+      url: child?['avatar_url'] as String?,
+      base64: child?['avatar_base64'] as String?,
+    );
   }
 
   // Filter before copying; do not serialize unrelated children's media/journals.
@@ -295,7 +336,9 @@ class DemoStore extends ChangeNotifier {
     parents.add(<String, dynamic>{
       ...?existing,
       ...user,
-      if (user['avatarUrl'] != null) 'avatar_base64': null,
+      if (user.containsKey('avatarUrl') &&
+          (user['avatarUrl'] != null || existing?['avatarUrl'] != null))
+        'avatar_base64': null,
       if (!AuthService.instance.demoMode &&
           AuthService.instance.user?['id'] == user['id'])
         'serverAccount': true,
@@ -322,8 +365,11 @@ class DemoStore extends ChangeNotifier {
         .where((p) => p['id'] == user['id'])
         .firstOrNull;
     if (parent == null) return;
+    if (user.containsKey('avatarUrl') &&
+        (user['avatarUrl'] != null || parent['avatarUrl'] != null)) {
+      parent.remove('avatar_base64');
+    }
     parent.addAll(user);
-    if (user['avatarUrl'] != null) parent.remove('avatar_base64');
     parent['email'] = user['email'] ?? '';
     parent['phone'] = user['phone'] ?? '';
     parent['fullName'] = user['displayName'] ?? user['fullName'] ?? '';
@@ -341,9 +387,14 @@ class DemoStore extends ChangeNotifier {
     String owner,
     List<Map<String, dynamic>> profiles, {
     int? beforeProfileWrites,
+    int? ownerEpoch,
+    int? read,
   }) => _write((d) {
     if (d['parentId'] != owner ||
-        (beforeProfileWrites != null && beforeProfileWrites != _profileWrites)) {
+        (ownerEpoch != null && _ownerEpoch != ownerEpoch) ||
+        (read != null && read < _appliedProfileRead) ||
+        (beforeProfileWrites != null &&
+            beforeProfileWrites != _profileWrites)) {
       return;
     }
     final cached = (d['children'] as List).cast<Map<String, dynamic>>();
@@ -366,6 +417,7 @@ class DemoStore extends ChangeNotifier {
     if (!cached.any((c) => c['parentId'] == owner && c['id'] == d['childId'])) {
       d['childId'] = null;
     }
+    if (read != null) _appliedProfileRead = read;
   });
 
   void _mergeServerProfile(
@@ -386,8 +438,12 @@ class DemoStore extends ChangeNotifier {
     next.remove('records');
     next.remove('members');
     next.remove('pending');
-    if (next['avatar_url'] != null) cached[index].remove('avatar_base64');
-    cached[index].addAll(next);
+    final current = cached[index];
+    if (next.containsKey('avatar_url') &&
+        (next['avatar_url'] != null || current['avatar_url'] != null)) {
+      current.remove('avatar_base64');
+    }
+    current.addAll(next);
   }
   /// Chủ hồ sơ (hoặc bé tạo trên máy) có toàn quyền; người được chia sẻ chỉ có
   /// quyền theo từng mục do chủ hồ sơ cấp (F23).
@@ -433,12 +489,12 @@ class DemoStore extends ChangeNotifier {
     return account.childId;
   }
 
-  /// Tải lại danh sách bé (của mình + được chia sẻ) sau khi nhận lời mời / rời hồ sơ.
-  Future<void> reloadAuthenticatedChildren() async {
-    final user = AuthService.instance.user;
-    if (user == null || AuthService.instance.demoMode) return;
-    final owner = user['id'] as String;
+  /// Refresh the server profiles and their avatar references for this session.
+  Future<void> refreshAuthenticatedChildProfiles() async {
+    final owner = _profileOwner;
+    if (owner == null) return;
     final epoch = _ownerEpoch;
+    final read = ++_profileReads;
     final beforeWrites = _profileWrites;
     final response = await AuthService.instance.authorizedRequest('GET', '/children');
     if (_profileOwner != owner || _ownerEpoch != epoch) return;
@@ -449,7 +505,17 @@ class DemoStore extends ChangeNotifier {
       owner,
       profiles,
       beforeProfileWrites: beforeWrites,
+      ownerEpoch: epoch,
+      read: read,
     );
+  }
+
+  /// Tải lại danh sách bé (của mình + được chia sẻ) sau khi nhận lời mời / rời hồ sơ.
+  Future<void> reloadAuthenticatedChildren() async {
+    final owner = _profileOwner;
+    if (owner == null) return;
+    final epoch = _ownerEpoch;
+    await refreshAuthenticatedChildProfiles();
     for (final child in children) {
       if (_profileOwner != owner || _ownerEpoch != epoch) return;
       final id = child['id'] as String;

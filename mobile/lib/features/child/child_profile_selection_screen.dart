@@ -135,8 +135,8 @@ class _SelectionState extends State<ChildProfileSelectionScreen>
                               onTap: _busy
                                   ? null
                                   : () => widget.onSelectChild('Bé An'),
-                              avatarBase64: DemoStore.instance.child?['avatar_base64'] as String?,
-                              avatarUrl: DemoStore.instance.child?['avatar_url'] as String?,
+                              childId:
+                                  DemoStore.instance.child?['id'] as String?,
                             ),
                           for (final child in DemoStore.instance.children)
                             Padding(
@@ -144,8 +144,7 @@ class _SelectionState extends State<ChildProfileSelectionScreen>
                               child: _ChildProfileCard(
                                 name: child['full_name'] as String,
                                 age: DemoStore.instance.ageLabel(child),
-                                avatarBase64: child['avatar_base64'] as String?,
-                                avatarUrl: child['avatar_url'] as String?,
+                                childId: child['id'] as String,
                                 onTap: _busy ? null : () => _select(child),
                               ),
                             ),
@@ -196,12 +195,10 @@ class _ChildProfileCard extends StatelessWidget {
     required this.onTap,
     this.name = 'Bé An',
     this.age = '24 tháng',
-    this.avatarBase64,
-    this.avatarUrl,
+    this.childId,
   });
   final String name, age;
-  final String? avatarBase64;
-  final String? avatarUrl;
+  final String? childId;
 
   final VoidCallback? onTap;
 
@@ -228,9 +225,8 @@ class _ChildProfileCard extends StatelessWidget {
                   color: ChildProfileSelectionColors.avatar,
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: ProfileAvatar(
-                  url: avatarUrl,
-                  base64Data: avatarBase64,
+                child: ChildAvatar(
+                  childId: childId,
                   fallback: const Icon(
                     Icons.child_care_rounded,
                     color: ChildProfileSelectionColors.primary,

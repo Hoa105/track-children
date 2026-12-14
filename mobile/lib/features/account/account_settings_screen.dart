@@ -18,6 +18,7 @@ class AccountSettingsScreen extends StatefulWidget {
     this.phone = '0912345678',
     this.role = ParentRole.mother,
     this.onSessionExpired,
+    this.imagePicker,
     super.key,
   });
 
@@ -26,6 +27,7 @@ class AccountSettingsScreen extends StatefulWidget {
   final String phone;
   final ParentRole role;
   final VoidCallback? onSessionExpired;
+  final ImagePicker? imagePicker;
 
   @override
   State<AccountSettingsScreen> createState() => _AccountSettingsScreenState();
@@ -37,33 +39,36 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   late final _emailController = TextEditingController(text: widget.email);
   late final _phoneController = TextEditingController(text: widget.phone);
   late ParentRole _role = widget.role;
+  late String _savedName = widget.fullName;
+  late ParentRole _savedRole = widget.role;
 
   Uint8List? _avatarBytes;
-  String? _avatarUrl;
   bool _avatarChanged = false;
 
   bool _isEditing = false;
   bool _isSaving = false;
+  bool _isPickingAvatar = false;
   bool _hasStartedEditing = false;
+
+  bool get _busy => _isSaving || _isPickingAvatar;
 
   @override
   void initState() {
     super.initState();
-    _loadInitialAvatar();
     _refreshProfile();
   }
 
-  void _loadInitialAvatar() {
-    final parent = DemoStore.instance.parent;
+  void _resetAvatarDraft() {
     _avatarChanged = false;
     _avatarBytes = null;
-    _avatarUrl = parent['avatarUrl'] as String?;
-    final base64String = parent['avatar_base64'] as String?;
-    if (base64String != null && base64String.isNotEmpty) {
-      try {
-        _avatarBytes = base64Decode(base64String);
-      } catch (_) {}
-    }
+  }
+
+  void _resetForm() {
+    _isEditing = false;
+    _hasStartedEditing = false;
+    _resetAvatarDraft();
+    _fullNameController.text = _savedName;
+    _role = _savedRole;
   }
 
   Future<void> _refreshProfile() async {
@@ -71,24 +76,25 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     if (!auth.signedIn || auth.demoMode) return;
     try {
       final profile = await auth.currentUser();
-      if (!mounted || _hasStartedEditing) return;
+      if (!mounted) return;
       setState(() {
-        _avatarUrl = profile['avatarUrl'] as String?;
-        if (_avatarUrl != null ||
-            DemoStore.instance.parent['avatar_base64'] == null) {
-          _avatarBytes = null;
-        }
-        _fullNameController.text =
+        final fillName =
+            !_hasStartedEditing ||
+            _fullNameController.text.trim() == _savedName;
+        final fillRole = !_hasStartedEditing || _role == _savedRole;
+        _savedName =
             profile['displayName'] as String? ??
             profile['fullName'] as String? ??
             '';
         _emailController.text = profile['email'] as String? ?? '';
         _phoneController.text = profile['phone'] as String? ?? '';
         final role = profile['defaultRelationship'] ?? profile['relationship'];
-        _role = ParentRole.values.firstWhere(
+        _savedRole = ParentRole.values.firstWhere(
           (value) => value.registrationValue == role,
           orElse: () => ParentRole.guardian,
         );
+        if (fillName) _fullNameController.text = _savedName;
+        if (fillRole) _role = _savedRole;
       });
     } on AuthException catch (error) {
       if (!mounted) return;
@@ -118,7 +124,12 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       (value?.trim().isNotEmpty ?? false) ? null : 'Thông tin này là bắt buộc.';
 
   Future<void> _pickAvatar() async {
-    if (_isSaving) return;
+    if (_busy) return;
+    ScaffoldMessenger.of(context).clearSnackBars();
+    final account = DemoStore.instance.accountAvatar;
+    final hasAvatar = _avatarChanged
+        ? _avatarBytes != null
+        : account.url != null || account.base64?.isNotEmpty == true;
     final source = await showModalBottomSheet<ImageSource?>(
       context: context,
       backgroundColor: SettingsColors.surface,
@@ -194,7 +205,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                 ),
                 onTap: () => Navigator.pop(ctx, ImageSource.camera),
               ),
-              if (_avatarBytes != null || _avatarUrl != null)
+              if (hasAvatar)
                 ListTile(
                   leading: Container(
                     width: 40,
@@ -219,7 +230,6 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                     Navigator.pop(ctx);
                     setState(() {
                       _avatarBytes = null;
-                      _avatarUrl = null;
                       _avatarChanged = true;
                       _isEditing = true;
                       _hasStartedEditing = true;
@@ -232,13 +242,15 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       ),
     );
 
-    if (source == null) return;
+    if (source == null || !mounted || _busy) return;
+    setState(() => _isPickingAvatar = true);
     try {
-      final file = await ImagePicker().pickImage(
+      final file = await (widget.imagePicker ?? ImagePicker()).pickImage(
         source: source,
         maxWidth: 1024,
         maxHeight: 1024,
         imageQuality: 85,
+        requestFullMetadata: false,
       );
       if (file == null) return;
       if (await file.length() > 5 * 1024 * 1024) {
@@ -269,52 +281,65 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => _isPickingAvatar = false);
     }
   }
 
   Future<void> _save() async {
-    if (_isSaving) return;
+    if (_busy) return;
     FocusScope.of(context).unfocus();
-    if (!_formKey.currentState!.validate()) return;
+    final name = _fullNameController.text.trim();
+    final role = _role;
+    final profileChanged = name != _savedName.trim() || role != _savedRole;
+    if (profileChanged && !_formKey.currentState!.validate()) return;
+    if (!profileChanged && !_avatarChanged) {
+      setState(_resetForm);
+      return;
+    }
     setState(() => _isSaving = true);
     var profileSaved = false;
+    var savingAvatar = false;
     try {
       final auth = AuthService.instance;
       final store = DemoStore.instance;
       if (auth.signedIn && !auth.demoMode) {
-        await auth.updateProfile(
-          displayName: _fullNameController.text.trim(),
-          defaultRelationship: _role.registrationValue,
-        );
-        profileSaved = true;
-        if (_avatarChanged) await auth.updateAccountAvatar(_avatarBytes);
+        final accountId = auth.user?['id'];
+        if (profileChanged) {
+          final profile = await auth.updateProfile(
+            displayName: name,
+            defaultRelationship: role.registrationValue,
+          );
+          _savedName = profile['displayName'] as String? ?? name;
+          _savedRole = role;
+          profileSaved = true;
+        }
+        if (_avatarChanged) {
+          savingAvatar = true;
+          if (!identical(AuthService.instance, auth) ||
+              accountId != auth.user?['id']) {
+            throw AuthException('SESSION_CHANGED', {});
+          }
+          await auth.updateAccountAvatar(_avatarBytes);
+        }
       } else {
         if (store.parent['serverAccount'] == true) {
           throw AuthException('SESSION_EXPIRED', {});
         }
         await store.saveParent({
-          'fullName': _fullNameController.text.trim(),
-          'role': _role.name,
+          'fullName': name,
+          'role': role.name,
           if (_avatarChanged)
             'avatar_base64': _avatarBytes == null
                 ? null
                 : base64Encode(_avatarBytes!),
         });
+        _savedName = name;
+        _savedRole = role;
         if (auth.demoMode && auth.signedIn) await auth.currentUser();
       }
       if (!mounted) return;
-      final serverName = auth.user?['displayName'] as String?;
-      _fullNameController.text =
-          (auth.demoMode ? null : serverName) ??
-          _fullNameController.text.trim();
-      setState(() {
-        _isEditing = false;
-        _avatarChanged = false;
-        if (auth.signedIn && !auth.demoMode) {
-          _avatarUrl = auth.user?['avatarUrl'] as String?;
-          if (_avatarUrl != null) _avatarBytes = null;
-        }
-      });
+      setState(_resetForm);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Đã lưu thông tin tài khoản.'),
@@ -323,14 +348,29 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       );
     } catch (error) {
       if (mounted) {
+        final message = savingAvatar
+            ? switch (error) {
+                AuthException(code: 'HTTP_413') =>
+                  'Ảnh vượt giới hạn tải lên. Vui lòng chọn ảnh nhỏ hơn.',
+                AuthException(code: 'HTTP_415') =>
+                  'Vui lòng chọn ảnh JPEG, PNG hoặc WebP.',
+                AuthException(
+                  code: 'SESSION_REVOKED' ||
+                      'SESSION_EXPIRED' ||
+                      'SESSION_CHANGED' ||
+                      'ACCESS_TOKEN_EXPIRED' ||
+                      'HTTP_401',
+                ) =>
+                  'Vui lòng đăng nhập lại để cập nhật ảnh đại diện.',
+                _ => 'Chưa cập nhật được ảnh đại diện. Vui lòng thử lại.',
+              }
+            : error is AuthException
+            ? error.toString()
+            : 'Chưa lưu được thông tin. Vui lòng thử lại.';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              profileSaved
-                  ? 'Đã lưu thông tin. Chưa cập nhật được ảnh đại diện. Vui lòng thử lại.'
-                  : error is AuthException
-                  ? error.toString()
-                  : 'Chưa lưu được thông tin. Vui lòng thử lại.',
+              profileSaved ? 'Đã lưu thông tin. $message' : message,
             ),
             behavior: SnackBarBehavior.floating,
           ),
@@ -342,7 +382,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   }
 
   void _onEditSavePressed() {
-    if (_isSaving) return;
+    if (_busy) return;
     if (_isEditing) {
       _save();
     } else {
@@ -356,6 +396,20 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     return name.isEmpty
         ? '?'
         : String.fromCharCode(name.runes.first).toUpperCase();
+  }
+
+  Widget _avatar() {
+    final fallback = Text(
+      _initial,
+      style: const TextStyle(
+        fontSize: 32,
+        color: SettingsColors.textPrimary,
+        fontWeight: FontWeight.w800,
+      ),
+    );
+    return _avatarChanged
+        ? ProfileAvatar(preview: _avatarBytes, fallback: fallback)
+        : AccountAvatar(fallback: fallback);
   }
 
   @override
@@ -412,8 +466,10 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                       children: [
                         // Avatar picker với nút camera tương tác
                         Center(
-                          child: GestureDetector(
-                            onTap: _pickAvatar,
+                          child: InkWell(
+                            key: const ValueKey('edit-account-avatar'),
+                            customBorder: const CircleBorder(),
+                            onTap: _busy ? null : _pickAvatar,
                             child: Stack(
                               children: [
                                 Container(
@@ -435,18 +491,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                                     ],
                                   ),
                                   clipBehavior: Clip.antiAlias,
-                                  child: ProfileAvatar(
-                                    preview: _avatarBytes,
-                                    url: _avatarUrl,
-                                    fallback: Text(
-                                      _initial,
-                                      style: const TextStyle(
-                                        fontSize: 32,
-                                        color: SettingsColors.textPrimary,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ),
+                                  child: _avatar(),
                                 ),
                                 Positioned(
                                   right: 0,
@@ -619,7 +664,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                           // Nút Lưu to bản ở cuối thuận tiện cho thao tác 1 tay
                           const SizedBox(height: 8),
                           FilledButton.icon(
-                            onPressed: _isSaving ? null : _save,
+                            onPressed: _busy ? null : _save,
                             icon: _isSaving
                                 ? const SizedBox.square(
                                     dimension: 18,
@@ -647,12 +692,9 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                           ),
                           const SizedBox(height: 10),
                           OutlinedButton(
-                            onPressed: _isSaving
+                            onPressed: _busy
                                 ? null
-                                : () => setState(() {
-                                    _isEditing = false;
-                                    _loadInitialAvatar();
-                                  }),
+                                : () => setState(_resetForm),
                             style: OutlinedButton.styleFrom(
                               minimumSize: const Size.fromHeight(48),
                               foregroundColor: SettingsColors.textSecondary,

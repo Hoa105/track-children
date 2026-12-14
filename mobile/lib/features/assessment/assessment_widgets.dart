@@ -446,9 +446,8 @@ class AssessmentChildHeader extends StatelessWidget {
         CircleAvatar(
           radius: 24,
           backgroundColor: AssessmentColors.primarySoft,
-          child: ProfileAvatar(
-            url: child?['avatar_url'] as String?,
-            base64Data: child?['avatar_base64'] as String?,
+          child: ChildAvatar(
+            childId: childId,
             fallback: Text(
             name.isEmpty ? 'B' : name.substring(0, 1),
             style: const TextStyle(

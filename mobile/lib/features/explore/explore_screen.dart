@@ -140,8 +140,7 @@ class ExploreScreen extends StatelessWidget {
                 _JourneyHeroBanner(
                   childName: childName,
                   ageLabel: store.ageLabel(child),
-                  avatarBase64: child['avatar_base64'] as String?,
-                  avatarUrl: child['avatar_url'] as String?,
+                  childId: id,
                 ),
 
                 const SizedBox(height: 20),
@@ -235,14 +234,12 @@ class _JourneyHeroBanner extends StatelessWidget {
   const _JourneyHeroBanner({
     required this.childName,
     required this.ageLabel,
-    this.avatarBase64,
-    this.avatarUrl,
+    required this.childId,
   });
 
   final String childName;
   final String ageLabel;
-  final String? avatarBase64;
-  final String? avatarUrl;
+  final String childId;
 
   @override
   Widget build(BuildContext context) {
@@ -253,9 +250,8 @@ class _JourneyHeroBanner extends StatelessWidget {
             ? rawName
             : (rawName.toLowerCase() == 'bé' ? 'Bé' : 'Bé $rawName'));
 
-    final avatarWidget = ProfileAvatar(
-      url: avatarUrl,
-      base64Data: avatarBase64,
+    final avatarWidget = ChildAvatar(
+      childId: childId,
       fallback: const Icon(
         Icons.child_care_rounded,
         color: ExploreColors.primary,

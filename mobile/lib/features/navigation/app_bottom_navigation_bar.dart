@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../app_colors.dart';
 import '../../app_layout.dart';
+import '../../profile_avatar.dart';
 
 class AppBottomNavigationBar extends StatefulWidget {
   const AppBottomNavigationBar({
@@ -165,6 +166,7 @@ class _AppBottomNavigationBarState extends State<AppBottomNavigationBar> {
                     '${AppBottomNavigationBar._iconsPath}nav-profile-outline.svg',
                 solidAsset:
                     '${AppBottomNavigationBar._iconsPath}nav-account-solid.svg',
+                showAccountAvatar: true,
                 onTap: () => _onNavigationTap('Cá nhân'),
               ),
             ],
@@ -184,6 +186,7 @@ class _NavigationItem extends StatelessWidget {
     required this.outlineAsset,
     required this.solidAsset,
     required this.onTap,
+    this.showAccountAvatar = false,
   });
 
   final String label;
@@ -191,6 +194,29 @@ class _NavigationItem extends StatelessWidget {
   final String outlineAsset;
   final String solidAsset;
   final VoidCallback onTap;
+  final bool showAccountAvatar;
+
+  Widget _icon() {
+    final icon = SvgPicture.asset(
+      selected ? solidAsset : outlineAsset,
+      width: 22,
+      height: 22,
+      semanticsLabel: label,
+      colorFilter: ColorFilter.mode(
+        selected ? NavBarColors.activeIcon : NavBarColors.inactiveIcon,
+        BlendMode.srcIn,
+      ),
+    );
+    if (!showAccountAvatar) return icon;
+    return SizedBox.square(
+      dimension: 22,
+      child: Semantics(
+        label: label,
+        excludeSemantics: true,
+        child: AccountAvatar(fallback: icon),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Expanded(
@@ -224,18 +250,7 @@ class _NavigationItem extends StatelessWidget {
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: SvgPicture.asset(
-                    selected ? solidAsset : outlineAsset,
-                    width: 22,
-                    height: 22,
-                    semanticsLabel: label,
-                    colorFilter: ColorFilter.mode(
-                      selected
-                          ? NavBarColors.activeIcon
-                          : NavBarColors.inactiveIcon,
-                      BlendMode.srcIn,
-                    ),
-                  ),
+                  child: _icon(),
                 ),
                 const SizedBox(height: 2),
                 Text(

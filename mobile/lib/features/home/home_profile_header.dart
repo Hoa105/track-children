@@ -56,14 +56,20 @@ class HomeProfileHeader extends StatelessWidget {
             ),
           ],
         ),
-        child: ProfileAvatar(
-          url: DemoStore.instance.child?['avatar_url'] as String?,
-          base64Data: DemoStore.instance.child?['avatar_base64'] as String?,
-          fallback: const Icon(
+        child: Tooltip(
+          message: 'H? s? b?',
+          child: InkWell(
+            onTap: onTap,
+            customBorder: const CircleBorder(),
+            child: ChildAvatar(
+              childId: DemoStore.instance.child?['id'] as String?,
+              fallback: const Icon(
                 Icons.child_care_rounded,
                 color: HomeColors.primary,
                 size: 28,
               ),
+            ),
+          ),
         ),
       ),
       const SizedBox(width: 8),
@@ -100,9 +106,27 @@ class HomeProfileHeader extends StatelessWidget {
                         for (final child in DemoStore.instance.children)
                           PopupMenuItem(
                             value: child['id'] as String,
-                            child: Text(
-                              child['full_name'] as String,
-                              style: const TextStyle(color: HomeColors.ink),
+                            child: Row(
+                              children: [
+                                SizedBox.square(
+                                  dimension: 30,
+                                  child: ChildAvatar(
+                                    childId: child['id'] as String,
+                                    fallback: const Icon(
+                                      Icons.child_care_rounded,
+                                      color: HomeColors.primary,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    child['full_name'] as String,
+                                    style: const TextStyle(color: HomeColors.ink),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                       ],

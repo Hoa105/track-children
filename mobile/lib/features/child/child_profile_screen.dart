@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../app_colors.dart';
 import '../../app_date_picker.dart';
 import '../../profile_avatar.dart';
+import '../../services/auth_service.dart';
 import '../../services/demo_store.dart';
 import '../growth/api_growth_repository.dart';
 import '../sharing/child_sharing_screen.dart';
@@ -23,6 +24,7 @@ class ChildProfileScreen extends StatefulWidget {
     this.initialFields,
     this.onSave,
     this.onOpenHomePreview,
+    this.imagePicker,
     this.members = const [],
     this.pendingInvitations = 0,
   });
@@ -30,6 +32,7 @@ class ChildProfileScreen extends StatefulWidget {
   final Map<String, Object?>? initialFields;
   final SaveChildProfile? onSave;
   final ValueChanged<String>? onOpenHomePreview;
+  final ImagePicker? imagePicker;
   final List<SharingMember> members;
   final int pendingInvitations;
 
@@ -37,7 +40,8 @@ class ChildProfileScreen extends StatefulWidget {
   State<ChildProfileScreen> createState() => _ChildProfileScreenState();
 }
 
-class _ChildProfileScreenState extends State<ChildProfileScreen> {
+class _ChildProfileScreenState extends State<ChildProfileScreen>
+    with DemoStoreBinding {
   final _formKey = GlobalKey<FormState>();
   late final String _creationId = DemoStore.newChildId();
   late final TextEditingController _name;
@@ -57,6 +61,35 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
   bool _avatarChanged = false;
   late final List<SharingMember> _members;
   late final List<String> _pending;
+
+  String? get _childId =>
+      _savedChildId ?? widget.initialFields?['id'] as String?;
+
+  bool get _canEdit {
+    final id = _childId;
+    if (id == null) return widget.initialFields?['role'] != 'member';
+    final child = DemoStore.instance.childById(id);
+    return child != null
+        ? child['role'] != 'member'
+        : widget.onSave != null && widget.initialFields?['role'] != 'member';
+  }
+
+  static const _avatarFallback = Icon(
+    Icons.child_care_rounded,
+    size: 44,
+    color: SettingsColors.textPrimary,
+  );
+
+  Widget _avatar() {
+    if (!_avatarChanged && _childId != null && widget.onSave == null) {
+      return ChildAvatar(childId: _childId, fallback: _avatarFallback);
+    }
+    return ProfileAvatar(
+      preview: _avatarBytes,
+      url: _avatarUrl,
+      fallback: _avatarFallback,
+    );
+  }
 
   @override
   void initState() {
@@ -127,7 +160,13 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
   }
 
   Future<void> _pickAvatar() async {
-    if (_saving) return;
+    if (_saving || !_canEdit) return;
+    final current = DemoStore.instance.childAvatar(_childId);
+    final hasAvatar = _avatarChanged
+        ? _avatarBytes != null
+        : _childId != null && widget.onSave == null
+        ? current.url != null || current.base64?.isNotEmpty == true
+        : _avatarBytes != null || _avatarUrl != null;
     final source = await showModalBottomSheet<ImageSource?>(
       context: context,
       backgroundColor: SettingsColors.surface,
@@ -203,7 +242,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
                 ),
                 onTap: () => Navigator.pop(ctx, ImageSource.camera),
               ),
-              if (_avatarBytes != null || _avatarUrl != null)
+              if (hasAvatar)
                 ListTile(
                   leading: Container(
                     width: 40,
@@ -240,13 +279,14 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
       ),
     );
 
-    if (source == null) return;
+    if (source == null || !mounted || !_canEdit) return;
     try {
-      final file = await ImagePicker().pickImage(
+      final file = await (widget.imagePicker ?? ImagePicker()).pickImage(
         source: source,
         maxWidth: 1024,
         maxHeight: 1024,
         imageQuality: 85,
+        requestFullMetadata: false,
       );
       if (file == null) return;
       if (await file.length() > 5 * 1024 * 1024) {
@@ -254,7 +294,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
         return;
       }
       final bytes = await file.readAsBytes();
-      if (mounted) {
+      if (mounted && _canEdit) {
         setState(() {
           _avatarFile = file;
           _avatarBytes = bytes;
@@ -288,7 +328,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
   }
 
   Future<void> _save() async {
-    if (_saving) return;
+    if (_saving || !_canEdit) return;
     FocusScope.of(context).unfocus();
     setState(() => _attempted = true);
     if (!_formKey.currentState!.validate() ||
@@ -297,7 +337,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
       _toast('Vui lòng điền đủ thông tin tên, ngày sinh và giới tính.');
       return;
     }
-    final childId = _savedChildId ?? widget.initialFields?['id'] as String?;
+    final childId = _childId;
     final creating = widget.initialFields == null && !_created;
     final fields = <String, Object?>{
       'full_name': _name.text.trim(),
@@ -340,12 +380,23 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
         widget.onOpenHomePreview!(_name.text.trim());
       }
     } on ChildAvatarSaveException catch (error) {
-      _savedChildId = error.childId;
-      if (mounted) {
-        _toast(
-          'Đã lưu hồ sơ. Chưa cập nhật được ảnh đại diện. Vui lòng thử lại.',
-        );
-      }
+      if (!mounted) return;
+      setState(() => _savedChildId = error.childId);
+      final cause = error.cause;
+      final message = switch (cause) {
+        AuthException(code: 'HTTP_413') =>
+          'Ảnh vượt giới hạn tải lên. Vui lòng chọn ảnh nhỏ hơn.',
+        AuthException(code: 'HTTP_415') =>
+          'Vui lòng chọn ảnh JPEG, PNG hoặc WebP.',
+        AuthException(code: 'HTTP_403' || 'HTTP_404') =>
+          'Bạn không còn quyền cập nhật ảnh đại diện của bé.',
+        AuthException(
+          code: 'HTTP_401' || 'SESSION_EXPIRED' || 'SESSION_CHANGED',
+        ) =>
+          'Vui lòng đăng nhập lại để cập nhật ảnh đại diện.',
+        _ => 'Chưa cập nhật được ảnh đại diện. Vui lòng thử lại.',
+      };
+      _toast('Đã lưu hồ sơ. $message');
     } catch (_) {
       if (mounted) _toast('Chưa lưu được hồ sơ. Vui lòng thử lại.');
     } finally {
@@ -370,7 +421,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
     return '$months tháng $days ngày';
   }
 
-  Widget _profileOverview(String? avatarUrl) {
+  Widget _profileOverview() {
     final birth = _birth == null
         ? 'Chưa cập nhật'
         : '${_birth!.day.toString().padLeft(2, '0')}/${_birth!.month.toString().padLeft(2, '0')}/${_birth!.year}';
@@ -394,7 +445,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
           ),
           child: Column(
             children: [
-              _AvatarViewer(bytes: _avatarBytes, url: avatarUrl),
+              _AvatarViewer(child: _avatar()),
               const SizedBox(height: 14),
               Text(
                 _name.text.trim().isEmpty ? 'Bé yêu' : _name.text.trim(),
@@ -619,11 +670,8 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final isNewChild = widget.initialFields == null && !_created;
-    final avatarUrl = _avatarUrl;
-    final childId = _savedChildId ?? widget.initialFields?['id'] as String?;
-    final canEdit =
-        DemoStore.instance.isChildOwner(childId) &&
-        widget.initialFields?['role'] != 'member';
+    final childId = _childId;
+    final canEdit = _canEdit;
 
     return Scaffold(
       backgroundColor: SettingsColors.background,
@@ -664,12 +712,14 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (!_editing) _profileOverview(avatarUrl),
-                    if (_editing) ...[
+                    if (!_editing || !canEdit) _profileOverview(),
+                    if (_editing && canEdit) ...[
                       // Avatar tương tác
                       Center(
-                        child: GestureDetector(
-                          onTap: _pickAvatar,
+                        child: InkWell(
+                          key: const ValueKey('edit-child-avatar'),
+                          onTap: _saving ? null : _pickAvatar,
+                          customBorder: const CircleBorder(),
                           child: Stack(
                             children: [
                               Container(
@@ -691,15 +741,7 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
                                   ],
                                 ),
                                 clipBehavior: Clip.antiAlias,
-                                child: ProfileAvatar(
-                                  preview: _avatarBytes,
-                                  url: avatarUrl,
-                                  fallback: const Icon(
-                                    Icons.child_care_rounded,
-                                    size: 44,
-                                    color: SettingsColors.textPrimary,
-                                  ),
-                                ),
+                                child: _avatar(),
                               ),
                               Positioned(
                                 right: 0,
@@ -1256,9 +1298,8 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
 }
 
 class _AvatarViewer extends StatelessWidget {
-  const _AvatarViewer({this.bytes, this.url});
-  final Uint8List? bytes;
-  final String? url;
+  const _AvatarViewer({required this.child});
+  final Widget child;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1277,15 +1318,7 @@ class _AvatarViewer extends StatelessWidget {
       ],
     ),
     clipBehavior: Clip.antiAlias,
-    child: ProfileAvatar(
-      preview: bytes,
-      url: url,
-      fallback: const Icon(
-        Icons.child_care_rounded,
-        size: 44,
-        color: SettingsColors.textPrimary,
-      ),
-    ),
+    child: child,
   );
 }
 

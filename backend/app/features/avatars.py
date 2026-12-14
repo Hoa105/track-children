@@ -1,10 +1,11 @@
+import logging
 from io import BytesIO
 from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from PIL import Image, ImageOps
-from psycopg import sql
+from psycopg import Error as DatabaseError, sql
 
 from app.core.database import transaction
 from app.features.auth.dependencies import current_user_id
@@ -12,6 +13,7 @@ from app.shared import storage
 from app.shared.avatar_refs import avatar_url, managed_key
 
 router = APIRouter(prefix="/api/v1", tags=["Mobile Avatars"])
+log = logging.getLogger(__name__)
 
 _MAX_BYTES = 5 * 1024 * 1024
 _HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
@@ -76,6 +78,7 @@ def _replace(kind: Kind, profile_id: UUID, actor: UUID, file: UploadFile | None)
         except storage.StorageError as error:
             storage.remove(new_key)
             raise HTTPException(503, "AVATAR_STORAGE_UNAVAILABLE") from error
+    updated = False
     try:
         with transaction() as db:
             profile = _profile(db, kind, profile_id, actor)
@@ -84,13 +87,32 @@ def _replace(kind: Kind, profile_id: UUID, actor: UUID, file: UploadFile | None)
                 sql.SQL("UPDATE {} SET avatar_url=%s WHERE id=%s").format(_TABLES[kind]),
                 (new_key, profile_id),
             )
-    except HTTPException:
-        if new_key:
-            storage.remove(new_key)
-        raise
+            updated = True
+    except (HTTPException, DatabaseError):
+        if not new_key:
+            raise
+        committed = _references_avatar(kind, profile_id, new_key) if updated else False
+        if committed is not True:
+            if committed is False:
+                storage.remove(new_key)
+            raise
     if previous:
         storage.remove(previous)
     return {"avatarUrl": avatar_url(new_key, kind, profile_id)}
+
+
+def _references_avatar(kind: Kind, profile_id: UUID, key: str) -> bool | None:
+    """Check the committed reference if the connection failed during commit."""
+    try:
+        with transaction() as db:
+            row = db.execute(
+                sql.SQL("SELECT avatar_url FROM {} WHERE id=%s FOR UPDATE").format(_TABLES[kind]),
+                (profile_id,),
+            ).fetchone()
+    except DatabaseError:
+        log.warning("Could not verify avatar reference after a commit error: %s", key, exc_info=True)
+        return None
+    return row is not None and row["avatar_url"] == key
 
 
 def _read(value, kind: Kind, profile_id: UUID) -> Response:

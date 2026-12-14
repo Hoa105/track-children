@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,6 +55,39 @@ void main() {
     response.complete(jsonResponse({...profile, 'displayName': 'Old'}));
     expect((await pending)['displayName'], 'Saved');
     expect(service.user!['displayName'], 'Saved');
+  });
+
+  test('avatar upload rebuilds its multipart request after the session token refreshes', () async {
+    const url = '/auth/me/avatar?v=33333333333333333333333333333333';
+    var attempts = 0;
+    final service = AuthService(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/login')) {
+          return jsonResponse(tokens('old'));
+        }
+        if (request.url.path.endsWith('/refresh')) {
+          return jsonResponse(tokens('new'));
+        }
+        expect(request.url.path, '/api/v1/auth/me/avatar');
+        expect(request.method, 'PUT');
+        expect(
+          request.headers['content-type'],
+          startsWith('multipart/form-data'),
+        );
+        if (++attempts == 1) {
+          expect(request.headers['authorization'], 'Bearer access-old');
+          return jsonResponse({
+            'error': {'code': 'ACCESS_TOKEN_EXPIRED'},
+          }, 401);
+        }
+        expect(request.headers['authorization'], 'Bearer access-new');
+        return jsonResponse({'avatarUrl': url});
+      }),
+    );
+    await service.login('parent@example.com', 'password');
+    await service.updateAccountAvatar(Uint8List.fromList([1, 2, 3]));
+    expect(attempts, 2);
+    expect(service.user?['avatarUrl'], url);
   });
 
   test(

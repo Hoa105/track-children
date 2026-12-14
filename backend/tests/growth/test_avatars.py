@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from io import BytesIO
 
 import psycopg
@@ -5,6 +6,7 @@ import pytest
 from argon2 import PasswordHasher
 from PIL import Image
 
+from app.features import avatars
 from app.shared import storage
 
 
@@ -75,11 +77,15 @@ def test_private_avatars_replace_delete_and_preserve_previous_on_failure(env, mo
         changed = client.put(account_path, headers=owner, files=photo("blue"))
         assert changed.status_code == 200
         assert changed.json()["avatarUrl"] != saved.json()["avatarUrl"]
+        assert client.get("/api/v1/auth/me", headers=second_device).json()["avatarUrl"] == changed.json()["avatarUrl"]
+        assert client.get(account_path, headers=second_device).content != account_photo.content
         assert avatar_key("account.users", env["users"]["owner"]) != first
         with pytest.raises(storage.StorageError):
             storage.read(first, 1_000_000)
         assert client.delete(account_path, headers=second_device).json() == {"avatarUrl": None}
         assert avatar_key("account.users", env["users"]["owner"]) is None
+        assert client.get("/api/v1/auth/me", headers=owner).json()["avatarUrl"] is None
+        assert client.get(account_path, headers=owner).status_code == 404
 
         invalid = {"file": ("fake.png", b"\x89PNG\r\n\x1a\ninvalid", "image/png")}
         assert client.put(child_path, headers=owner, files=invalid).status_code == 415
@@ -88,6 +94,56 @@ def test_private_avatars_replace_delete_and_preserve_previous_on_failure(env, mo
         child_key = avatar_key("child.children", env["child"])
         listed = client.get("/api/v1/children", headers=viewer).json()["children"]
         assert listed[0]["avatarUrl"] == child.json()["avatarUrl"]
+        assert client.get(child_path, headers=viewer).content == storage.read(child_key, 1_000_000)
+
+        attempted_keys = []
+        real_put = storage.put
+        real_transaction = avatars.transaction
+        transaction_count = 0
+
+        def record_upload(key, *args):
+            attempted_keys.append(key)
+            real_put(key, *args)
+
+        @contextmanager
+        def rollback_avatar_update():
+            nonlocal transaction_count
+            transaction_count += 1
+            with real_transaction() as db:
+                yield db
+                if transaction_count == 2:
+                    raise psycopg.OperationalError("test failure before avatar commit")
+
+        with monkeypatch.context() as outage:
+            outage.setattr(storage, "put", record_upload)
+            outage.setattr(avatars, "transaction", rollback_avatar_update)
+            assert client.put(child_path, headers=owner, files=photo("yellow")).status_code == 503
+        keys.extend(attempted_keys)
+        failed_key, = attempted_keys
+        assert avatar_key("child.children", env["child"]) == child_key
+        with pytest.raises(storage.StorageError):
+            storage.read(failed_key, 1_000_000)
+        assert client.get(child_path, headers=viewer).status_code == 200
+
+        transaction_count = 0
+
+        @contextmanager
+        def fail_after_avatar_commit():
+            nonlocal transaction_count
+            transaction_count += 1
+            with real_transaction() as db:
+                yield db
+            if transaction_count == 2:
+                raise psycopg.OperationalError("test connection loss after avatar commit")
+
+        with monkeypatch.context() as outage:
+            outage.setattr(avatars, "transaction", fail_after_avatar_commit)
+            replaced = client.put(child_path, headers=owner, files=photo("blue"))
+        assert replaced.status_code == 200, replaced.text
+        assert replaced.json()["avatarUrl"] != child.json()["avatarUrl"]
+        with pytest.raises(storage.StorageError):
+            storage.read(child_key, 1_000_000)
+        child_key = avatar_key("child.children", env["child"])
         assert client.get(child_path, headers=viewer).content == storage.read(child_key, 1_000_000)
         with psycopg.connect(env["url"]) as db:
             db.execute(

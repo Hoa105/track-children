@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app_colors.dart';
+import '../../profile_avatar.dart';
 import '../../services/demo_store.dart';
 import '../../services/sharing_api.dart';
 import 'shared_with_me_screen.dart';
@@ -1278,138 +1279,158 @@ class SharedProfileSwitcherScreen extends StatefulWidget {
 }
 
 class _SharedProfileSwitcherScreenState
-    extends State<SharedProfileSwitcherScreen> {
-  int _selected = 0;
+    extends State<SharedProfileSwitcherScreen>
+    with DemoStoreBinding {
+  String? _selectedId;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: SharingColors.background,
-    appBar: _sharingAppBar(context, 'Chuyển hồ sơ bé'),
-    body: SafeArea(
-      top: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-        children: [
-          const _InfoBanner(
-            icon: Icons.family_restroom_rounded,
-            text: 'Chọn hồ sơ bé bạn muốn mở. Quyền truy cập sẽ theo hồ sơ được chọn.',
-          ),
-          const SizedBox(height: 16),
-          RadioGroup<int>(
-            groupValue: _selected,
-            onChanged: (value) =>
-                setState(() => _selected = value ?? _selected),
-            child: Column(
-              children: [
-                for (
-                  var i = 0;
-                  i <
-                      (DemoStore.instance.signedIn
-                          ? DemoStore.instance.children.length
-                          : 2);
-                  i++
-                )
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: InkWell(
-                      onTap: () => setState(() => _selected = i),
-                      borderRadius: BorderRadius.circular(22),
-                      child: _SurfaceCard(
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 46,
-                              height: 46,
-                              decoration: BoxDecoration(
-                                color: i == 1
-                                    ? SharingColors.attentionSoft
-                                    : SharingColors.primarySoft,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                Icons.child_care_rounded,
-                                color: i == 1
-                                    ? SharingColors.attention
-                                    : SharingColors.primary,
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    DemoStore.instance.signedIn
-                                        ? DemoStore.instance.children[i]['full_name']
-                                              as String
-                                        : i == 1
-                                        ? 'Bé An'
-                                        : 'Bé Na',
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                      color: SharingColors.textPrimary,
-                                    ),
+  Widget build(BuildContext context) {
+    final store = DemoStore.instance;
+    final children = store.signedIn
+        ? store.children
+        : const [
+            {
+              'id': 'demo-na',
+              'full_name': 'Bé Na',
+              'subtitle': 'Hồ sơ của bạn · 3 tuổi',
+            },
+            {
+              'id': 'demo-an',
+              'full_name': 'Bé An',
+              'subtitle': 'Được chia sẻ với bạn · 24 tháng',
+            },
+          ];
+    final selected =
+        children.where((child) => child['id'] == _selectedId).firstOrNull ??
+        children.firstOrNull;
+    return Scaffold(
+      backgroundColor: SharingColors.background,
+      appBar: _sharingAppBar(context, 'Chuyển hồ sơ bé'),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          children: [
+            const _InfoBanner(
+              icon: Icons.family_restroom_rounded,
+              text: 'Chọn hồ sơ bé bạn muốn mở. Quyền truy cập sẽ theo hồ sơ được chọn.',
+            ),
+            const SizedBox(height: 16),
+            RadioGroup<String>(
+              groupValue: selected?['id'] as String?,
+              onChanged: (value) => setState(() => _selectedId = value),
+              child: Column(
+                children: [
+                  for (final child in children)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: InkWell(
+                        onTap: () =>
+                            setState(() => _selectedId = child['id'] as String),
+                        borderRadius: BorderRadius.circular(22),
+                        child: _SurfaceCard(
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 46,
+                                height: 46,
+                                decoration: BoxDecoration(
+                                  color:
+                                      child['role'] == 'member' ||
+                                          child['id'] == 'demo-an'
+                                      ? SharingColors.attentionSoft
+                                      : SharingColors.primarySoft,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: ChildAvatar(
+                                  childId: child['id'] as String,
+                                  fallback: Icon(
+                                    Icons.child_care_rounded,
+                                    color:
+                                        child['role'] == 'member' ||
+                                            child['id'] == 'demo-an'
+                                        ? SharingColors.attention
+                                        : SharingColors.primary,
                                   ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    DemoStore.instance.signedIn
-                                        ? DemoStore.instance.ageLabel(
-                                            DemoStore.instance.children[i],
-                                          )
-                                        : i == 1
-                                        ? 'Được chia sẻ với bạn · 24 tháng'
-                                        : 'Hồ sơ của bạn · 3 tuổi',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: SharingColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
-                            ),
-                            Radio<int>(
-                              value: i,
-                              activeColor: SharingColors.primary,
-                            ),
-                          ],
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      child['full_name'] as String,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: SharingColors.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      child['subtitle'] as String? ??
+                                          store.ageLabel(child),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: SharingColors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Radio<String>(
+                                value: child['id'] as String,
+                                activeColor: SharingColors.primary,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          FilledButton(
-            onPressed: () async {
-              if (DemoStore.instance.signedIn &&
-                  DemoStore.instance.children.isNotEmpty) {
-                await DemoStore.instance.selectChild(
-                  DemoStore.instance.children[_selected]['id'] as String,
-                );
-                if (context.mounted) {
-                  Navigator.of(context).popUntil(
-                    (route) => route.settings.name == '/home' || route.isFirst,
-                  );
-                }
-              } else {
-                Navigator.of(context).pop();
-              }
-            },
-            style: _primaryButtonStyle(),
-            child: Text(
-              'Mở ${DemoStore.instance.signedIn && DemoStore.instance.children.isNotEmpty
-                  ? DemoStore.instance.children[_selected]['full_name']
-                  : _selected == 1
-                  ? 'Bé An'
-                  : 'Bé Na'}',
+            const SizedBox(height: 14),
+            FilledButton(
+              onPressed: selected == null
+                  ? null
+                  : () async {
+                      if (!store.signedIn) {
+                        Navigator.of(context).pop();
+                        return;
+                      }
+                      try {
+                        await store.selectChild(selected['id'] as String);
+                        if (context.mounted) {
+                          Navigator.of(context).popUntil(
+                            (route) =>
+                                route.settings.name == '/home' || route.isFirst,
+                          );
+                        }
+                      } catch (_) {
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Chưa mở được hồ sơ bé. Vui lòng thử lại.',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+              style: _primaryButtonStyle(),
+              child: Text(
+                selected == null
+                    ? 'Mở hồ sơ bé'
+                    : 'Mở ${selected['full_name']}',
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class OwnershipTransferScreen extends StatefulWidget {
@@ -2618,10 +2639,13 @@ class _SharingHeroCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: const Icon(
-                  Icons.child_care_rounded,
-                  color: SharingColors.primary,
-                  size: 28,
+                child: ChildAvatar(
+                  childId: childData?['id'] as String?,
+                  fallback: const Icon(
+                    Icons.child_care_rounded,
+                    color: SharingColors.primary,
+                    size: 28,
+                  ),
                 ),
               ),
               const SizedBox(width: 14),

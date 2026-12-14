@@ -254,14 +254,6 @@ class _HomeScreenState extends State<HomeScreen> with DemoStoreBinding {
                                     builder: (_) => ChildProfileScreen(
                                       initialFields:
                                           active ?? {'full_name': name},
-                                      onSave: active == null
-                                          ? null
-                                          : (fields, avatar) => store
-                                                .saveChild(
-                                                  active['id'] as String,
-                                                  fields,
-                                                )
-                                                .then((_) {}),
                                     ),
                                   ),
                                 ),

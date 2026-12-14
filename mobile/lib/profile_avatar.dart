@@ -4,6 +4,52 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'services/auth_service.dart';
+import 'services/demo_store.dart';
+
+class AccountAvatar extends StatelessWidget {
+  const AccountAvatar({super.key, required this.fallback});
+
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = DemoStore.instance;
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final avatar = store.accountAvatar;
+        return ProfileAvatar(
+          url: avatar.url,
+          base64Data: avatar.base64,
+          fallback: fallback,
+        );
+      },
+    );
+  }
+}
+
+class ChildAvatar extends StatelessWidget {
+  const ChildAvatar({super.key, required this.childId, required this.fallback});
+
+  final String? childId;
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = DemoStore.instance;
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final avatar = store.childAvatar(childId);
+        return ProfileAvatar(
+          url: avatar.url,
+          base64Data: avatar.base64,
+          fallback: fallback,
+        );
+      },
+    );
+  }
+}
 
 class ProfileAvatar extends StatelessWidget {
   const ProfileAvatar({

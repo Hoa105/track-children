@@ -1,10 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:track_children/features/assessment/assessment_widgets.dart';
+import 'package:track_children/features/home/home_profile_header.dart';
+import 'package:track_children/profile_avatar.dart';
 import 'package:track_children/services/auth_service.dart';
 import 'package:track_children/services/demo_store.dart';
 
@@ -94,6 +99,89 @@ void main() {
     expect(store.childById(_child)?['avatar_url'], isNull);
     expect(store.childById(_child)?['avatar_base64'], isNull);
   });
+
+  test('child profile refresh applies remote avatar changes and ignores older responses', () async {
+    final oldResponse = Completer<http.Response>();
+    var reads = 0;
+    String? avatarUrl = _new;
+    http.Response children(String? url) => http.Response(
+      jsonEncode({
+        'children': [
+          {
+            'id': _child,
+            'fullName': 'Bé An',
+            'gender': 'female',
+            'dateOfBirth': '2025-04-03',
+            'role': 'member',
+            'avatarUrl': url,
+          },
+        ],
+      }),
+      200,
+    );
+    await connect((request) async {
+      expect(request.url.path, '/api/v1/children');
+      return ++reads == 1 ? oldResponse.future : children(avatarUrl);
+    });
+
+    final pending = store.refreshAuthenticatedChildProfiles();
+    await store.refreshAuthenticatedChildProfiles();
+    expect(store.childAvatar(_child).url, _new);
+    oldResponse.complete(children(_old));
+    await pending;
+    expect(store.childAvatar(_child).url, _new);
+
+    avatarUrl = null;
+    await store.refreshAuthenticatedChildProfiles();
+    expect(store.childAvatar(_child).url, isNull);
+  });
+
+  testWidgets(
+    'mounted child headers follow the saved avatar for their profile',
+    (tester) async {
+      await connect((request) async => http.Response('', 404));
+      final profile = {
+        'id': _child,
+        'fullName': 'Bé An',
+        'gender': 'female',
+        'dateOfBirth': '2025-04-03',
+        'role': 'owner',
+      };
+      Future<void> cache(String? url) =>
+          store.cacheAuthenticatedChildren(_owner, [
+            {...profile, 'avatarUrl': url},
+          ]);
+      await cache(_old);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                HomeProfileHeader(
+                  name: 'Bé An',
+                  onTap: () {},
+                  onSettingsTap: () {},
+                  onNotificationsTap: () {},
+                ),
+                const AssessmentChildHeader(childId: _child),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      Iterable<String?> shownUrls() => tester
+          .widgetList<ProfileAvatar>(find.byType(ProfileAvatar))
+          .map((widget) => widget.url);
+      expect(shownUrls(), [_old, _old]);
+      await cache(_new);
+      await tester.pump();
+      expect(shownUrls(), [_new, _new]);
+      await cache(null);
+      await tester.pump();
+      expect(shownUrls(), [null, null]);
+    },
+  );
 
   test(
     'account avatar updates replace the legacy cache only after confirmation',

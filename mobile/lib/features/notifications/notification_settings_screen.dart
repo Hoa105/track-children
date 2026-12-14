@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
+import '../../profile_avatar.dart';
 import '../../services/auth_service.dart';
 import '../../services/demo_store.dart';
 import '../../services/push_notifications.dart';
@@ -204,10 +205,13 @@ class _NotificationSettingsScreenState
                     color: NotificationColors.iconBackground,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
-                    Icons.child_care_rounded,
-                    color: NotificationColors.ink,
-                    size: 22,
+                  child: ChildAvatar(
+                    childId: childId,
+                    fallback: const Icon(
+                      Icons.child_care_rounded,
+                      color: NotificationColors.ink,
+                      size: 22,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 14),

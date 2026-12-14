@@ -206,6 +206,23 @@ class _TrackChildrenAppState extends State<TrackChildrenApp>
           setState(() => _isBiometricLocked = true);
         }
       }
+      if (!_isBiometricLocked) {
+        _refreshProfiles().ignore();
+      }
+    }
+  }
+
+  Future<void> _refreshProfiles() async {
+    final auth = AuthService.instance;
+    if (!auth.signedIn || auth.demoMode) return;
+    final store = DemoStore.instance;
+    store.refreshAuthenticatedChildProfiles().ignore();
+    try {
+      await auth.currentUser();
+    } on AuthException {
+      if (auth.signedIn || !mounted) return;
+      await store.clearAuthenticatedCache();
+      if (mounted && !auth.signedIn) await _showLoginAfterSplash();
     }
   }
 
@@ -385,6 +402,7 @@ class _TrackChildrenAppState extends State<TrackChildrenApp>
                 onUnlocked: () {
                   BiometricService.instance.markUnlocked();
                   if (mounted) setState(() => _isBiometricLocked = false);
+                  _refreshProfiles().ignore();
                 },
               )
             : child!;

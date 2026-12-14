@@ -1,6 +1,30 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:track_children/features/child/child_profile_screen.dart';
+import 'package:track_children/services/demo_store.dart';
+
+const _photo =
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGNMWF7HwMDAxAAGABJIAYk3Ui5EAAAAAElFTkSuQmCC';
+
+class _AvatarPicker extends ImagePicker {
+  @override
+  Future<XFile?> pickImage({
+    required ImageSource source,
+    double? maxWidth,
+    double? maxHeight,
+    int? imageQuality,
+    CameraDevice preferredCameraDevice = CameraDevice.rear,
+    bool requestFullMetadata = true,
+  }) async {
+    expect(source, ImageSource.gallery);
+    expect(requestFullMetadata, isFalse);
+    return XFile.fromData(base64Decode(_photo), mimeType: 'image/png');
+  }
+}
 
 void main() {
   const fields = <String, Object?>{
@@ -116,5 +140,53 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Chia sẻ hồ sơ bé'), findsOneWidget);
     expect(find.text('Bà Nguyễn Thị Mai'), findsNothing);
+  });
+
+  testWidgets('child avatar is saved only on confirm and can be removed', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    DemoStore.resetInstanceForTesting();
+    addTearDown(DemoStore.resetInstanceForTesting);
+    final store = DemoStore.instance;
+    await store.login(DemoStore.demoEmail, DemoStore.password);
+    final id = await store.saveChild(null, fields);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChildProfileScreen(
+          initialFields: store.childById(id),
+          imagePicker: _AvatarPicker(),
+        ),
+      ),
+    );
+
+    Future<void> editAvatar() async {
+      await tester.tap(find.byTooltip('Chỉnh sửa hồ sơ'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('edit-child-avatar')));
+      await tester.pumpAndSettle();
+    }
+
+    await editAvatar();
+    await tester.tap(find.text('Chọn từ thư viện ảnh'));
+    await tester.pumpAndSettle();
+    expect(store.childAvatar(id).base64, isNull);
+    await tester.tap(find.text('Lưu thay đổi'));
+    await tester.pumpAndSettle();
+    expect(store.childAvatar(id).base64, _photo);
+
+    await editAvatar();
+    await tester.tap(find.text('Xóa ảnh đại diện'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hủy'));
+    await tester.pumpAndSettle();
+    expect(store.childAvatar(id).base64, _photo);
+
+    await editAvatar();
+    await tester.tap(find.text('Xóa ảnh đại diện'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lưu thay đổi'));
+    await tester.pumpAndSettle();
+    expect(store.childAvatar(id).base64, isNull);
   });
 }

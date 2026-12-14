@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
+import '../../profile_avatar.dart';
 import '../../services/auth_service.dart';
 import '../../services/demo_store.dart';
 
@@ -652,15 +653,20 @@ class _ChildDeleteCard extends StatelessWidget {
                       ? const Color(0xFFFDE8E8)
                       : SettingsColors.iconBackground,
                 ),
-                child: Icon(
-                  isConfirmed
-                      ? Icons.delete_outline_rounded
-                      : Icons.child_care_rounded,
-                  color: isConfirmed
-                      ? const Color(0xFFB44545)
-                      : SettingsColors.textPrimary,
-                  size: 22,
-                ),
+                child: isConfirmed
+                    ? const Icon(
+                        Icons.delete_outline_rounded,
+                        color: Color(0xFFB44545),
+                        size: 22,
+                      )
+                    : ChildAvatar(
+                        childId: child['id'] as String?,
+                        fallback: const Icon(
+                          Icons.child_care_rounded,
+                          color: SettingsColors.textPrimary,
+                          size: 22,
+                        ),
+                      ),
               ),
               const SizedBox(width: 12),
               Expanded(

@@ -146,13 +146,9 @@ class _GrowthOverviewState extends State<GrowthOverview> {
     final rawName = (_repository.childLabel ?? 'của bạn').trim();
     final displayName =
         rawName.toLowerCase().startsWith('bé ') ? rawName : 'Bé $rawName';
-    final child = _repository.childId != null
-        ? (DemoStore.instance.childById(_repository.childId!) ??
-            DemoStore.instance.child)
-        : DemoStore.instance.child;
-    final avatarWidget = ProfileAvatar(
-      url: child?['avatar_url'] as String?,
-      base64Data: child?['avatar_base64'] as String?,
+    final avatarWidget = ChildAvatar(
+      childId:
+          _repository.childId ?? (DemoStore.instance.child?['id'] as String?),
       fallback: const Icon(
         Icons.child_care_rounded,
         color: GrowthColors.primary,

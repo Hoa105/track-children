@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
+import '../../profile_avatar.dart';
 import '../../services/demo_store.dart';
 import '../../services/sharing_api.dart';
 import '../../services/sharing_invitations.dart';
@@ -473,10 +474,13 @@ class _SharedChildCard extends StatelessWidget {
               color: SettingsColors.iconBackground,
               borderRadius: BorderRadius.circular(13),
             ),
-            child: const Icon(
-              Icons.child_care_rounded,
-              color: SettingsColors.textPrimary,
-              size: 22,
+            child: ChildAvatar(
+              childId: id,
+              fallback: const Icon(
+                Icons.child_care_rounded,
+                color: SettingsColors.textPrimary,
+                size: 22,
+              ),
             ),
           ),
           title: Text(

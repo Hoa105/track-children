@@ -31,6 +31,10 @@ def main():
             if db.execute('SELECT 1 FROM public.auth_v2_test_migrations WHERE name=%s',(path.name,)).fetchone():
                 continue
             with db.transaction():
+                if path.stem == '025_auth_compact_codes':
+                    db.execute("SET LOCAL app.auth_025_approved = 'true'")
+                elif path.stem == '026_auth_anonymization_compaction_fix':
+                    db.execute("SET LOCAL app.auth_026_approved = 'true'")
                 db.execute(path.read_text(encoding='utf-8'))
                 db.execute('INSERT INTO public.auth_v2_test_migrations VALUES (%s)',(path.name,))
             print('Applied to dedicated test database:',path.name)
