@@ -1,8 +1,10 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
+import 'auth_service.dart';
 import 'authorized_client.dart';
 import 'journal_media.dart';
 import 'vaccination_remote.dart';
@@ -60,7 +62,14 @@ class JournalApi implements JournalRemote {
   Map<String, String> _headers(VaccinationAccount account) => {
     'Content-Type': 'application/json',
     'X-User-Id': account.userId,
+    if (!kIsWeb) 'User-Agent': 'TrackChildrenMobile/1.0',
   };
+
+  static bool _isTransient(ApiException e) =>
+      e.statusCode == 0 ||
+      e.statusCode == 502 ||
+      e.statusCode == 503 ||
+      e.statusCode == 504;
 
   Uri _uri(VaccinationAccount account, [String? entryId]) => Uri.parse(
     '$_baseUrl/children/${account.childId}/diary/entries'
@@ -158,19 +167,44 @@ class JournalApi implements JournalRemote {
     String entryId,
     Map<String, dynamic> media,
   ) async {
-    final request =
-        http.MultipartRequest(
-            'PUT',
-            Uri.parse('${_uri(account, entryId)}/media/${media['id']}'),
-          )
-          ..headers['X-User-Id'] = account.userId
-          ..files.add(
-            await http.MultipartFile.fromPath('file', media['path'] as String),
-          );
-    await _send(
-      _client.send(request).then(http.Response.fromStream),
-      _uploadTimeout,
-    );
+    const maxAttempts = 3;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      final request =
+          http.MultipartRequest(
+              'PUT',
+              Uri.parse('${_uri(account, entryId)}/media/${media['id']}'),
+            )
+            ..headers['X-User-Id'] = account.userId
+            ..files.add(
+              await http.MultipartFile.fromPath('file', media['path'] as String),
+            );
+      if (!kIsWeb) {
+        request.headers['User-Agent'] = 'TrackChildrenMobile/1.0';
+      }
+      try {
+        await _send(
+          _client.send(request).then(http.Response.fromStream),
+          _uploadTimeout,
+        );
+        return;
+      } on ApiException catch (e) {
+        if (e.statusCode == 401 &&
+            attempt == 0 &&
+            AuthService.instance.signedIn) {
+          try {
+            await AuthService.instance.refresh();
+          } on AuthException {
+            // Fall through to retry or rethrow on next failure.
+          }
+          continue;
+        }
+        if (_isTransient(e) && attempt < maxAttempts - 1) {
+          await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
+          continue;
+        }
+        rethrow;
+      }
+    }
   }
 
   @override

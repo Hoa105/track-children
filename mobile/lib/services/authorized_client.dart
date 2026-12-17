@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 import 'auth_service.dart';
@@ -11,6 +12,9 @@ class AuthorizedClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (!kIsWeb) {
+      request.headers.putIfAbsent('User-Agent', () => 'TrackChildrenMobile/1.0');
+    }
     final token = await AuthService.instance.accessToken();
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
     return _inner.send(request);

@@ -259,7 +259,7 @@ function Start-Tunnel {
     $binary = Get-Cloudflared
     New-Item -ItemType Directory -Path $runDir -Force | Out-Null
     $process = Start-Process -FilePath $binary -WindowStyle Hidden -PassThru `
-        -ArgumentList @('tunnel', '--config', ('"{0}"' -f $tunnelConfig), 'run', $tunnelName) `
+        -ArgumentList @('tunnel', '--protocol', 'http2', '--config', ('"{0}"' -f $tunnelConfig), 'run', $tunnelName) `
         -RedirectStandardOutput (Join-Path $runDir 'tunnel.out.log') `
         -RedirectStandardError (Join-Path $runDir 'tunnel.err.log')
     $state = @{ id = $process.Id; started = [string]$process.StartTime.ToUniversalTime().Ticks }

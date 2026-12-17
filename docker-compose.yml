@@ -47,6 +47,7 @@ services:
     environment:
       MINIO_ROOT_USER: ${TRACK_MINIO_USER:-track_children}
       MINIO_ROOT_PASSWORD: ${TRACK_MINIO_PASSWORD:-track_children_dev}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${TRACK_MINIO_CORS_ALLOW_ORIGIN:-*}
     ports:
       - "9000:9000"   # S3 API: backend + link tải có thời hạn cho mobile
       - "9001:9001"   # web console

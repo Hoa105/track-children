@@ -1,10 +1,12 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 import '../models/activity.dart';
 import '../models/video_insight.dart';
 import 'api_config.dart';
+import 'auth_service.dart';
 import 'authorized_client.dart';
 import 'vaccination_remote.dart';
 
@@ -68,6 +70,12 @@ class VideoInsightApi implements VideoInsightRemote {
     return VideoInsight.fromJson(body as Map<String, dynamic>);
   }
 
+  static bool _isTransient(ApiException e) =>
+      e.statusCode == 0 ||
+      e.statusCode == 502 ||
+      e.statusCode == 503 ||
+      e.statusCode == 504;
+
   @override
   Future<VideoInsight> submit(
     VaccinationAccount account, {
@@ -76,29 +84,54 @@ class VideoInsightApi implements VideoInsightRemote {
     required ChildActivity activity,
     required List<(String, String)> guide,
     required String note,
-  }) {
-    final request = http.MultipartRequest('POST', _uri(account))
-      // Legacy dev header; the backend authenticates via AuthorizedClient (JWT).
-      ..headers['X-User-Id'] = account.userId
-      ..fields['consent'] = 'true'
-      ..fields['note'] = note
-      ..fields['activity'] = jsonEncode({
-        'id': activity.id,
-        'title': activity.name,
-        'group': activityAiGroups[activity.groupId],
-        'ageFromMonths': activity.minMonths,
-        'ageToMonths': activity.maxMonths,
-        'guide': [
-          for (final (title, text) in guide) {'title': title, 'text': text},
-        ],
-      })
-      ..files.add(
-        http.MultipartFile.fromBytes('video', video, filename: filename),
-      );
-    return _decode(
-      _client.send(request).then(http.Response.fromStream),
-      const Duration(minutes: 3),
-    );
+  }) async {
+    const maxAttempts = 3;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      final request = http.MultipartRequest('POST', _uri(account))
+        // Legacy dev header; the backend authenticates via AuthorizedClient (JWT).
+        ..headers['X-User-Id'] = account.userId
+        ..fields['consent'] = 'true'
+        ..fields['note'] = note
+        ..fields['activity'] = jsonEncode({
+          'id': activity.id,
+          'title': activity.name,
+          'group': activityAiGroups[activity.groupId],
+          'ageFromMonths': activity.minMonths,
+          'ageToMonths': activity.maxMonths,
+          'guide': [
+            for (final (title, text) in guide) {'title': title, 'text': text},
+          ],
+        })
+        ..files.add(
+          http.MultipartFile.fromBytes('video', video, filename: filename),
+        );
+      if (!kIsWeb) {
+        request.headers['User-Agent'] = 'TrackChildrenMobile/1.0';
+      }
+      try {
+        return await _decode(
+          _client.send(request).then(http.Response.fromStream),
+          const Duration(minutes: 3),
+        );
+      } on ApiException catch (e) {
+        if (e.statusCode == 401 &&
+            attempt == 0 &&
+            AuthService.instance.signedIn) {
+          try {
+            await AuthService.instance.refresh();
+          } on AuthException {
+            // Fall through to retry or rethrow on next failure.
+          }
+          continue;
+        }
+        if (_isTransient(e) && attempt < maxAttempts - 1) {
+          await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
+          continue;
+        }
+        rethrow;
+      }
+    }
+    throw StateError('Unreachable');
   }
 
   @override
@@ -106,7 +139,10 @@ class VideoInsightApi implements VideoInsightRemote {
       _decode(
         _client.get(
           _uri(account, '/$insightId'),
-          headers: {'X-User-Id': account.userId},
+          headers: {
+            'X-User-Id': account.userId,
+            if (!kIsWeb) 'User-Agent': 'TrackChildrenMobile/1.0',
+          },
         ),
         const Duration(seconds: 8),
       );

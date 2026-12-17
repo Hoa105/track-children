@@ -9,6 +9,7 @@ import '../../models/activity.dart';
 import '../../models/video_insight.dart';
 import '../../services/demo_store.dart';
 import '../../services/journal_media.dart';
+import '../../services/video_compressor.dart';
 import '../journal/video_insight_view.dart';
 
 const _heading = TextStyle(
@@ -90,13 +91,14 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
 
   Future<void> _pick(ImageSource source) async {
     try {
-      final file =
+      final picked =
           await (widget.pickVideo?.call(source) ??
               ImagePicker().pickVideo(
                 source: source,
                 maxDuration: const Duration(seconds: 90),
               ));
-      if (file == null) return;
+      if (picked == null) return;
+      final file = await compressVideoForUpload(picked);
       final size = await file.length();
       if (size > maxVideoMb * 1024 * 1024) {
         _message(

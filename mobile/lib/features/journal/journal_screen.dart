@@ -11,6 +11,7 @@ import '../../models/video_insight.dart';
 import '../../services/demo_store.dart';
 import '../sharing/access_gate.dart';
 import '../../services/journal_media.dart';
+import '../../services/video_compressor.dart';
 import '../activities/activity_journal_screen.dart' show maxVideoMb;
 import 'ai_videos_screen.dart';
 import 'journal_media_view.dart';
@@ -565,11 +566,12 @@ class _JournalEditorScreenState extends State<JournalEditorScreen> {
 
   Future<void> _pickVideo(ImageSource source) async {
     try {
-      final file = await ImagePicker().pickVideo(
+      final picked = await ImagePicker().pickVideo(
         source: source,
         maxDuration: const Duration(seconds: 90),
       );
-      if (file == null) return;
+      if (picked == null) return;
+      final file = await compressVideoForUpload(picked);
       if (await file.length() > maxVideoMb * 1024 * 1024) {
         _error('Video lớn hơn $maxVideoMb MB. Ba mẹ cắt ngắn rồi chọn lại nhé.');
         return;
