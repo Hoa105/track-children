@@ -5,6 +5,8 @@ param(
     [string]$Action = 'help',
     [Parameter(Position = 1)][string]$Service,
     [switch]$Live,
+    [switch]$SharedAiDatabase,
+    [switch]$LegacyAiDatabase,
     [switch]$Release,
     [switch]$NoInstall,
     [switch]$Follow,
@@ -39,6 +41,9 @@ Track Children | Windows PowerShell
   .\track.ps1 apk -Release      Build and update the signed Android app
 
   Add -Live to manage the live stack. Example: .\track.ps1 start -Live
+  Add -SharedAiDatabase after preparing the shared AI schema.
+  TRACK_SHARED_AI_ENABLED in the profile file preserves the selected mode.
+  Use -LegacyAiDatabase for an explicit rollback after checking the data.
   deploy   Build and apply updated container images
   migrate  Apply schema changes explicitly (-Target backend|ai|all)
   apk      Supports -DeviceId, -NoInstall and -ApiBaseUrl
@@ -275,18 +280,22 @@ function Get-MigrationState($Spec) {
     if (-not $id) { return @{ Database = $Spec.Service; Error = 'database is not running' } }
     $psql = @('exec', '-T', '-e', 'PGOPTIONS=-c default_transaction_read_only=on', $Spec.Service,
         'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'track_children', '-d', $Spec.Database, '-c')
+    $ledger = if ($Spec.Ledger) { $Spec.Ledger } else { 'public.schema_migrations' }
     try {
-        $history = Invoke-Compose @psql "SELECT to_regclass('public.schema_migrations') IS NOT NULL"
+        $history = Invoke-Compose @psql "SELECT to_regclass('$ledger') IS NOT NULL"
         $versions = @()
         if ($history -eq 't') {
-            $versions = @(Invoke-Compose @psql 'SELECT version FROM public.schema_migrations ORDER BY version')
+            $versions = @(Invoke-Compose @psql "SELECT version FROM $ledger ORDER BY version")
         }
     } catch { return @{ Database = $Spec.Service; Error = 'cannot read migration history' } }
-    $files = @(Get-ChildItem -LiteralPath (Join-Path $repo $Spec.Folder) -File -Filter '*.sql' | Select-Object -ExpandProperty BaseName)
+    $files = if ($Spec.Required) { $Spec.Required } else {
+        @(Get-ChildItem -LiteralPath (Join-Path $repo $Spec.Folder) -File -Filter '*.sql' | Select-Object -ExpandProperty BaseName)
+    }
+    $label = if ($Spec.Label) { $Spec.Label } else { $Spec.Service }
     return @{
-        Database = $Spec.Service
+        Database = $label
         Pending = @($files | Where-Object { $_ -notin $versions } | Sort-Object)
-        Unknown = @($versions | Where-Object { $_ -notin $files })
+        Unknown = @($versions | Where-Object { $_ -notin $files -and $_ -notin $Spec.Optional })
     }
 }
 
@@ -315,8 +324,12 @@ function Start-Stack {
         & (Get-Cloudflared) tunnel --config $tunnelConfig ingress validate
         if ($LASTEXITCODE -ne 0) { throw 'Cloudflare ingress configuration did not validate.' }
     }
-    Invoke-Compose up -d --wait --wait-timeout 90 db ai-db
+    $dbServices = @($databases | ForEach-Object { $_.Service } | Select-Object -Unique)
+    Invoke-Compose up -d --wait --wait-timeout 90 @dbServices
     if (-not (Show-MigrationState)) {
+        if ($SharedAiDatabase) {
+            throw 'Review backend and shared AI migration status. See docs/database/SHARED_AI_DATABASE.md.'
+        }
         $suffix = if ($Live) { ' -Live' } else { '' }
         throw "Review the migration status above. Run .\track.ps1 migrate$suffix for pending migrations."
     }
@@ -375,6 +388,12 @@ if (-not (Test-Path -LiteralPath $configFile -PathType Leaf)) {
     $suffix = if ($Live) { ' -Live' } else { '' }
     throw "Missing .env.$profileName. Run .\track.ps1 setup$suffix first."
 }
+if ($SharedAiDatabase -and $LegacyAiDatabase) {
+    throw 'Choose at most one of -SharedAiDatabase and -LegacyAiDatabase.'
+}
+if (-not $LegacyAiDatabase -and (Test-Enabled (Read-TrackValue $configFile 'TRACK_SHARED_AI_ENABLED'))) {
+    $SharedAiDatabase = $true
+}
 
 $composeArgs = @('--project-directory', $repo, '-p', $project, '--env-file', $configFile,
     '-f', $baseCompose, '-f', $profileCompose)
@@ -384,7 +403,20 @@ $databases = @(
 )
 
 # The selected environment file wins over inherited values used in Compose interpolation.
-$substitutions = [regex]::Matches((Get-Content -LiteralPath $baseCompose -Raw), '\$\{([A-Z_][A-Z0-9_]*)') |
+$composeInputs = @($baseCompose)
+if ($SharedAiDatabase) {
+    $sharedCompose = Join-Path $repo 'docker-compose.shared-db.yml'
+    $composeArgs += @('-f', $sharedCompose)
+    $composeInputs += $sharedCompose
+    $databases[1] = @{
+        Service = 'db'; Database = 'track_children'; Label = 'db / ai_vision'
+        Ledger = 'ai_vision.schema_migrations'; Target = 'ai'
+        Required = @('004_diary_video_insights', '005_kdst_assessment',
+                     '006_progress_reviews', '007_child_deletion', '007_progress_reviews_all_activities')
+        Optional = @('001_relations_shared')
+    }
+}
+$substitutions = [regex]::Matches((Get-Content -LiteralPath $composeInputs -Raw) -join "`n", '\$\{([A-Z_][A-Z0-9_]*)') |
     ForEach-Object { $_.Groups[1].Value }
 $isolatedNames = @($substitutions) + @('TRACK_NOTIFICATIONS','TRACK_API_URL','TRACK_ADMIN_URL',
     'TRACK_TUNNEL_CONFIG','TRACK_TUNNEL_NAME','CLOUDFLARED_CONFIG_FILE','COMPOSE_PROFILES','COMPOSE_REMOVE_ORPHANS')
@@ -467,10 +499,16 @@ try {
             Invoke-Compose --profile '*' stop
         }
         'migrate' {
+            if ($SharedAiDatabase -and $Target -eq 'ai') {
+                throw 'Use scripts/merge_ai_database.py to migrate shared AI. See docs/database/SHARED_AI_DATABASE.md.'
+            }
             if ($Target -eq 'ai' -and $ApproveAuthCompaction) {
                 throw '-ApproveAuthCompaction applies to backend migrations.'
             }
-            $selected = @($databases | Where-Object { $Target -eq 'all' -or $_.Target -eq $Target })
+            $selected = @($databases | Where-Object {
+                ($Target -eq 'all' -or $_.Target -eq $Target) -and
+                (-not $SharedAiDatabase -or $_.Target -eq 'backend')
+            })
             $dbArgs = @('up','-d','--wait','--wait-timeout','90') + @($selected | ForEach-Object { $_.Service })
             Invoke-Compose @dbArgs
             foreach ($spec in $selected) {

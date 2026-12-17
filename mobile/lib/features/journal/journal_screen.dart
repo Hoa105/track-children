@@ -131,6 +131,8 @@ class _JournalScreenState extends State<JournalScreen> {
       }).toList();
       final analysedCount =
           DemoStore.instance.analysedJournalEntries(widget.childId).length;
+      final compactToolbar = MediaQuery.sizeOf(context).width < 360 ||
+          MediaQuery.textScalerOf(context).scale(13) > 20;
       void openAiVideos() => Navigator.of(context).push<void>(
         MaterialPageRoute(
           builder: (_) => AiVideosScreen(childId: widget.childId),
@@ -147,7 +149,14 @@ class _JournalScreenState extends State<JournalScreen> {
             iconTheme: const IconThemeData(color: JournalColors.textPrimary),
             title: const Text('Nhật ký', style: _heading),
             actions: [
-              if (child != null && canView)
+              if (child != null && canView && compactToolbar)
+                IconButton(
+                  tooltip: 'Phân tích AI',
+                  onPressed: openAiVideos,
+                  color: JournalColors.primary,
+                  icon: const Icon(Icons.insights_rounded),
+                )
+              else if (child != null && canView)
                 Padding(
                   padding: const EdgeInsets.only(right: 4),
                   child: TextButton.icon(

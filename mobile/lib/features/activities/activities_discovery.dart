@@ -550,12 +550,14 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                                         color: ActivitiesColors.primaryDark,
                                       ),
                                       const SizedBox(width: 4),
-                                      Text(
-                                        a.durationLabel,
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: ActivitiesColors.primaryDark,
+                                      Flexible(
+                                        child: Text(
+                                          a.durationLabel,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: ActivitiesColors.primaryDark,
+                                          ),
                                         ),
                                       ),
                                     ],

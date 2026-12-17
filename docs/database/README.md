@@ -1,5 +1,7 @@
 # Hướng dẫn quản lý schema và dữ liệu mẫu
 
+Để chuyển AI sang cùng database với backend, xem [quy trình chuyển CSDL AI](SHARED_AI_DATABASE.md).
+
 Các lệnh dưới đây dùng PowerShell, bắt đầu tại thư mục gốc dự án. Cần Docker
 Desktop hoạt động; lệnh seed cần môi trường `.venv` đã cài dependencies backend.
 
