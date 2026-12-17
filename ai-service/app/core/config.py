@@ -5,6 +5,7 @@ class Settings(BaseSettings):
     database_url: str = (
         "postgresql://track_children:track_children_dev@localhost:5434/track_children_ai"
     )
+    ai_shared_database: bool = False
     # Backend gửi kèm header X-Internal-Token; để trống = chặn mọi request nội bộ.
     internal_token: str = ""
 

@@ -62,8 +62,10 @@ def submit(new: NewInsight, video_path: str, store: InsightStore) -> dict:
 
 
 def delete_child_insights(child_id, store: InsightStore) -> None:
-    for path in store.delete_for_child(InsightsForChild(child_id)):
+    target = InsightsForChild(child_id)
+    for path in store.delete_for_child(target):
         _remove(path)
+        store.acknowledge_deleted_video(target, path)
 
 
 def _remove(path: str | None) -> None:

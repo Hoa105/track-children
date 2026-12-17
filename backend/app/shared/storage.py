@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from minio import Minio
 from minio.error import S3Error
+from urllib3 import PoolManager, Timeout
 
 from app.core.config import settings
 
@@ -31,6 +32,7 @@ def _client(endpoint: str, secure: bool) -> Minio:
         secret_key=settings.minio_secret_key,
         secure=secure,
         region=_REGION,
+        http_client=PoolManager(timeout=Timeout(connect=5, read=30), retries=False),
     )
 
 
@@ -65,12 +67,29 @@ def put(key: str, data: BinaryIO, length: int, content_type: str) -> None:
         raise StorageError(str(e)) from e
 
 
-def remove(key: str) -> None:
-    """Xóa file; lỗi chỉ ghi log (dòng diary_media giữ status='deleted' để dọn sau)."""
+def remove_required(key: str) -> None:
     try:
         _internal().remove_object(settings.minio_bucket, key)
-    except Exception:
-        log.warning("Không xóa được %s trên MinIO", key, exc_info=True)
+    except Exception as error:
+        raise StorageError("Object storage deletion failed") from error
+
+
+def remove(key: str) -> None:
+    """Best-effort deletion for callers without a durable cleanup request."""
+    try:
+        remove_required(key)
+    except StorageError:
+        log.warning("Object storage deletion failed")
+
+
+def list_prefix(prefix: str) -> list[str]:
+    try:
+        return [
+            item.object_name
+            for item in _internal().list_objects(settings.minio_bucket, prefix=prefix, recursive=True)
+        ]
+    except Exception as error:
+        raise StorageError("Object storage listing failed") from error
 
 
 def read(key: str, max_bytes: int) -> bytes:

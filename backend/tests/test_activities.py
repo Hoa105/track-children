@@ -52,7 +52,8 @@ def first_id(client, title: str) -> str:
 
 def test_groups_count_published_activities(client):
     groups = {g["code"]: g for g in client.get("/activity-groups").json()}
-    assert groups["gross_motor"]["activityCount"] == 30  # 31 trò, "Bạn lật đật nhỏ" còn draft
+    # 30 published catalog activities and 12 published K-DST activities from migration 035.
+    assert groups["gross_motor"]["activityCount"] == 42
     assert groups["fine_motor"]["activityCount"] == 25
     assert groups["music"]["activityCount"] == 0
 
@@ -60,7 +61,7 @@ def test_groups_count_published_activities(client):
 def test_list_hides_drafts_and_filters(client):
     items = client.get("/activities").json()
     titles = {a["title"] for a in items}
-    assert len(items) == 130
+    assert len(items) == 142
     assert "Massage cho bé" in titles
     assert "Phân loại đồ chơi" not in titles  # draft: scan thiếu trang
     newborn = client.get("/activities", params={"ageMonths": 1, "group": "gross_motor"}).json()

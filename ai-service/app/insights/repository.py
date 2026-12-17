@@ -1,5 +1,7 @@
 """Lưu trữ job / kết quả trong ai_vision.diary_video_insights."""
 
+import logging
+from pathlib import Path
 from typing import Protocol
 from uuid import UUID
 
@@ -10,6 +12,8 @@ from app.insights.entities import (
     DiaryVideoInsight, InsightClaim, InsightCompletion, InsightFailure, InsightRejection,
     InsightRetry, InsightsForChild, InsightVideoRemoval, StaleInsights,
 )
+
+log = logging.getLogger(__name__)
 
 COLUMNS = """
     id, child_id, requested_by, activity_ref, activity_group, context, video_path,
@@ -29,6 +33,7 @@ class InsightStore(Protocol):
     def fail(self, outcome: InsightFailure) -> None: ...
     def clear_video(self, target: InsightVideoRemoval) -> None: ...
     def delete_for_child(self, target: InsightsForChild) -> list[str]: ...
+    def acknowledge_deleted_video(self, target: InsightsForChild, path: str) -> None: ...
 
 
 class PgInsightStore:
@@ -156,11 +161,61 @@ class PgInsightStore:
 
     def delete_for_child(self, target: InsightsForChild) -> list[str]:
         with self._connect() as conn:
+            conn.execute("SELECT ai_vision.lock_child_deletion(%s)", (target.child_id,))
+            conn.execute("""
+                INSERT INTO ai_vision.deleted_children (child_id)
+                VALUES (%s) ON CONFLICT DO NOTHING
+            """, (target.child_id,))
+            conn.execute("DELETE FROM ai_vision.progress_reviews WHERE child_id = %s", (target.child_id,))
+            conn.execute("""
+                WITH removed AS (
+                    DELETE FROM ai_vision.diary_video_insights WHERE child_id = %s RETURNING video_path
+                )
+                INSERT INTO ai_vision.deleted_child_videos (child_id, video_path)
+                SELECT %s, video_path FROM removed WHERE video_path IS NOT NULL ON CONFLICT DO NOTHING
+            """, (target.child_id, target.child_id))
             rows = conn.execute(
-                """
-                DELETE FROM ai_vision.diary_video_insights WHERE child_id = %s
-                RETURNING video_path
-                """,
+                "SELECT video_path FROM ai_vision.deleted_child_videos WHERE child_id = %s",
                 (target.child_id,),
             ).fetchall()
-        return [r["video_path"] for r in rows if r["video_path"]]
+        return [r["video_path"] for r in rows]
+
+    def acknowledge_deleted_video(self, target: InsightsForChild, path: str) -> None:
+        with self._connect() as conn:
+            conn.execute("""
+                DELETE FROM ai_vision.deleted_child_videos WHERE child_id = %s AND video_path = %s
+            """, (target.child_id, path))
+
+    def cleanup_once(self, video_dir: Path) -> bool:
+        with self._connect() as conn:
+            ready = conn.execute(
+                "SELECT to_regprocedure('ai_vision.purge_one_deleted_child()') IS NOT NULL AS ready"
+            ).fetchone()["ready"]
+            if not ready:
+                return False
+            purged = conn.execute(
+                "SELECT ai_vision.purge_one_deleted_child() AS purged"
+            ).fetchone()["purged"]
+        with self._connect() as conn:
+            row = conn.execute("""
+                SELECT video_path FROM ai_vision.video_cleanup
+                WHERE available_at <= now() ORDER BY available_at, video_path
+                LIMIT 1 FOR UPDATE SKIP LOCKED
+            """).fetchone()
+            if row is None:
+                return purged
+            path = Path(row["video_path"])
+            try:
+                if path.parent.resolve() != video_dir.resolve():
+                    raise ValueError("queued video is outside the configured directory")
+                path.unlink(missing_ok=True)
+            except (OSError, ValueError):
+                log.warning("Could not remove a queued video, will retry")
+                conn.execute("""
+                    UPDATE ai_vision.video_cleanup SET available_at = now() + interval '30 seconds'
+                    WHERE video_path = %s
+                """, (row["video_path"],))
+            else:
+                conn.execute("DELETE FROM ai_vision.deleted_child_videos WHERE video_path = %s", (row["video_path"],))
+                conn.execute("DELETE FROM ai_vision.video_cleanup WHERE video_path = %s", (row["video_path"],))
+            return True

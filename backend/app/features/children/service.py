@@ -5,8 +5,7 @@ from uuid import UUID, uuid4
 
 from app.features.growth import repository as growth_repository
 from app.features.growth.entities import GrowthEvaluationsForChild
-from app.shared import storage
-from app.shared.avatar_refs import avatar_url, managed_key
+from app.shared.avatar_refs import avatar_url
 from . import repository
 from .entities import ChildProfile
 from .schemas import ChildProfileWrite
@@ -79,9 +78,12 @@ def delete_child(child_id: UUID, user_id: UUID, transaction_factory, *, repo=rep
         if not profile.is_owned_by(user_id):
             raise ChildNotOwned
         repo.soft_delete(db, profile)
-    if key := managed_key(profile.avatar_url, "child", child_id):
-        storage.remove(key)
-    return {"deleted": True, "childId": str(child_id)}
+    return {
+        "deleted": True,
+        "childId": str(child_id),
+        "aiCleanupStatus": "pending",
+        "mediaCleanupStatus": "pending",
+    }
 
 
 def save_local_profile(conn, user_id: UUID, owner_id: UUID, child_id: UUID,

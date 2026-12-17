@@ -65,6 +65,21 @@ def growth_startup():
     startup_check()
 
 
+@app.on_event("startup")
+def start_child_ai_cleanup():
+    from app.features.children.ai_cleanup import start_worker
+
+    app.state.child_ai_cleanup = start_worker(ai_enabled=bool(settings.ai_service_token))
+
+
+@app.on_event("shutdown")
+def stop_child_ai_cleanup():
+    if worker := getattr(app.state, "child_ai_cleanup", None):
+        stop, thread = worker
+        stop.set()
+        thread.join(timeout=2)
+
+
 @app.exception_handler(GrowthError)
 async def growth_error(request, exc):
     return JSONResponse({'error':{'code':exc.code,'message':exc.code,'fields':exc.fields,'details':{}}},

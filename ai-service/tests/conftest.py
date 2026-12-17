@@ -76,6 +76,9 @@ class MemoryInsightStore:
                 del self.rows[key]
         return paths
 
+    def acknowledge_deleted_video(self, target, path):
+        pass
+
 
 class MemoryReviewStore:
     """ReviewStore trong bộ nhớ, cùng hành vi với PgReviewStore."""

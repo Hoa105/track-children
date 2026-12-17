@@ -3,10 +3,14 @@ import logging
 import os
 import threading
 from contextlib import asynccontextmanager
+from functools import partial
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from psycopg import Error
 
 from app.core.config import settings
+from app.core.db import connect
 from app.insights.repository import PgInsightStore
 from app.insights.router import router as insights_router
 from app.insights.service import ProcessOptions
@@ -80,6 +84,8 @@ async def lifespan(app: FastAPI):
             process_options(),
             poll_seconds=settings.worker_poll_seconds,
             stale_after=dt.timedelta(minutes=settings.stale_running_minutes),
+            cleanup=partial(store.cleanup_once, Path(settings.video_dir))
+            if settings.ai_shared_database and isinstance(store, PgInsightStore) else None,
         )
         worker.start()
     yield
@@ -94,4 +100,16 @@ app.include_router(reviews_router)
 
 @app.get("/health", tags=["system"])
 def health_check() -> dict[str, str]:
+    if settings.ai_shared_database:
+        try:
+            with connect() as conn:
+                status = conn.execute("""
+                    SELECT to_regclass('ai_vision.schema_migrations') IS NOT NULL AS prepared
+                """).fetchone()
+                if not status["prepared"]:
+                    raise HTTPException(503, "Shared AI database is not prepared")
+                conn.execute("SELECT 1 FROM ai_vision.diary_video_insights LIMIT 0")
+                conn.execute("SELECT 1 FROM ai_vision.progress_reviews LIMIT 0")
+        except Error:
+            raise HTTPException(503, "Shared AI database unavailable") from None
     return {"status": "ok"}

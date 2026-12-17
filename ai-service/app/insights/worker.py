@@ -7,6 +7,7 @@ import datetime as dt
 import logging
 import threading
 import time
+from collections.abc import Callable
 
 from app.insights import service
 from app.insights.entities import InsightClaim, StaleInsights
@@ -27,20 +28,28 @@ class InsightWorker:
         options: service.ProcessOptions,
         poll_seconds: float,
         stale_after: dt.timedelta,
+        cleanup: Callable[[], bool] | None = None,
     ):
         self.store = store
         self.analyzer = analyzer
         self.options = options
         self.poll_seconds = poll_seconds
         self.stale_after = stale_after
+        self.cleanup = cleanup
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def run_once(self) -> bool:
         """Xử lý tối đa một job. True nếu đã xử lý (gọi tiếp ngay)."""
+        cleaned = False
+        if self.cleanup is not None:
+            try:
+                cleaned = self.cleanup()
+            except Exception:
+                log.exception("Could not process video cleanup")
         job = self.store.claim_next(InsightClaim())
         if job is None:
-            return False
+            return cleaned
         service.process(job, self.store, self.analyzer, self.options)
         return True
 

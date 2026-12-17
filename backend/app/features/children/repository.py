@@ -40,11 +40,12 @@ def insert_profile(db, profile: ChildProfile):
     return db.execute(
         """INSERT INTO child.children
                (id, owner_user_id, full_name, date_of_birth, gender, gestational_weeks, birth_weight_kg)
-           VALUES (%s, %s, %s, %s, %s, %s, %s)
+           SELECT %s, %s, %s, %s, %s, %s, %s
+           WHERE NOT EXISTS (SELECT FROM child.ai_cleanup WHERE child_id = %s)
            ON CONFLICT (id) DO NOTHING
            RETURNING *""",
         (profile.id, profile.owner_user_id, profile.full_name, profile.date_of_birth,
-         profile.gender, profile.gestational_weeks, profile.birth_weight_kg),
+         profile.gender, profile.gestational_weeks, profile.birth_weight_kg, profile.id),
     ).fetchone()
 
 
@@ -63,6 +64,14 @@ def update_profile(db, profile: ChildProfile):
 def soft_delete(db, profile: ChildProfile) -> None:
     db.execute(
         f"UPDATE {ChildProfile.table} SET deleted_at=now(), updated_at=now(), avatar_url=NULL WHERE id=%s",
+        (profile.id,),
+    )
+    db.execute(
+        "INSERT INTO child.ai_cleanup (child_id) VALUES (%s) ON CONFLICT DO NOTHING",
+        (profile.id,),
+    )
+    db.execute(
+        "INSERT INTO child.media_cleanup (child_id) VALUES (%s) ON CONFLICT DO NOTHING",
         (profile.id,),
     )
     db.execute(
@@ -86,13 +95,14 @@ def soft_delete(db, profile: ChildProfile) -> None:
 def upsert_local_profile(cur, profile: ChildProfile) -> bool:
     cur.execute(
         """INSERT INTO child.children (id, owner_user_id, full_name, date_of_birth, gender)
-           VALUES (%s, %s, %s, %s, %s)
+           SELECT %s, %s, %s, %s, %s
+           WHERE NOT EXISTS (SELECT FROM child.ai_cleanup WHERE child_id = %s)
            ON CONFLICT (id) DO UPDATE SET full_name = EXCLUDED.full_name,
                date_of_birth = EXCLUDED.date_of_birth, gender = EXCLUDED.gender
-           WHERE child.children.owner_user_id = EXCLUDED.owner_user_id
+           WHERE child.children.owner_user_id = EXCLUDED.owner_user_id AND child.children.deleted_at IS NULL
            RETURNING id""",
         (str(profile.id), str(profile.owner_user_id), profile.full_name,
-         profile.date_of_birth, profile.gender),
+         profile.date_of_birth, profile.gender, str(profile.id)),
     )
     return cur.fetchone() is not None
 

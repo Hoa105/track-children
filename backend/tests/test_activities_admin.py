@@ -63,8 +63,8 @@ def test_list_includes_drafts_with_counts(client):
     draft = next(r for r in rows if r["title"] == "Phân loại đồ chơi")
     assert draft["status"] == "draft" and draft["stepCount"] == 3 and draft["mediaCount"] == 1
     groups = {g["code"]: g for g in client.get("/admin/activity-groups", headers=ADMIN).json()}
-    assert groups["gross_motor"]["activityCount"] == 31
-    assert groups["gross_motor"]["publishedCount"] == 30
+    assert groups["gross_motor"]["activityCount"] == 43
+    assert groups["gross_motor"]["publishedCount"] == 42
 
 
 def test_create_edit_publish_and_hide(client):
