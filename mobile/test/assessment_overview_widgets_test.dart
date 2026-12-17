@@ -41,7 +41,9 @@ void main() {
       expect(find.text('Xem lịch sử'), findsNothing);
       await tester.tap(find.text('15 tháng'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Chưa đến ·'), findsOneWidget);
+      expect(find.text('Mốc 15 tháng'), findsOneWidget);
+      expect(find.text('Chưa đến'), findsOneWidget);
+      expect(find.text('Đến mốc 01/02/2027'), findsOneWidget);
       expect(find.text('Xem lịch sử'), findsNothing);
       await tester.tap(find.text('9 tháng'));
       await tester.pumpAndSettle();

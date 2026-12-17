@@ -59,6 +59,8 @@ void main() {
         home: const JournalScreen(childId: 'child_an'),
       ),
     );
+    expect(find.byTooltip('Phân tích AI'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.tap(find.text('Viết nhật ký'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), 'Bé vỗ tay');

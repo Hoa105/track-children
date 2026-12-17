@@ -114,7 +114,7 @@ void main() {
         if (request.method == 'GET') {
           return http.Response(
             jsonEncode({
-              'children': [if (saved != null) saved],
+              'children': [?saved],
             }),
             200,
           );
