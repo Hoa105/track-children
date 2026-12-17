@@ -178,13 +178,14 @@ function Get-ProfileIssues {
             $providerKeys = @{
                 smtp2go = @('SMTP2GO_API_KEY', 'SMTP2GO_SENDER_EMAIL')
                 brevo = @('BREVO_API_KEY', 'BREVO_SENDER_EMAIL')
+                resend = @('RESEND_API_KEY', 'RESEND_SENDER_EMAIL')
                 webhook = @('EMAIL_WEBHOOK_URL', 'EMAIL_WEBHOOK_TOKEN')
             }
             foreach ($key in $providerKeys[[string]$backend.EMAIL_PROVIDER]) {
                 if (-not $backend.$key) { $issues.Add("Set $key for the selected email provider.") }
             }
             if (-not $providerKeys.ContainsKey([string]$backend.EMAIL_PROVIDER)) {
-                $issues.Add('EMAIL_PROVIDER must be smtp2go, brevo or webhook for live Auth v2.')
+                $issues.Add('EMAIL_PROVIDER must be smtp2go, brevo, resend or webhook for live Auth v2.')
             }
         }
         foreach ($url in @($liveApi, $liveAdmin, $backend.MINIO_PUBLIC_URL)) {
@@ -226,9 +227,9 @@ function Get-Cloudflared {
     return $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
 }
 
-function Test-Http($Url) {
+function Test-Http($Url, [int]$TimeoutSec = 10) {
     try {
-        $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
+        $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $TimeoutSec -ErrorAction Stop
         return [int]$response.StatusCode -eq 200
     } catch { return $false }
 }
@@ -269,7 +270,12 @@ function Start-Tunnel {
 function Test-PublicEndpoints {
     $healthy = $true
     foreach ($endpoint in @("$liveApi/health", "$liveAdmin/", "$liveMedia/minio/health/live")) {
-        if (Test-Http $endpoint) { Write-Host "OK  $endpoint" }
+        $ok = $false
+        for ($i = 0; $i -lt 3; $i++) {
+            if (Test-Http $endpoint -TimeoutSec 12) { $ok = $true; break }
+            Start-Sleep -Seconds 2
+        }
+        if ($ok) { Write-Host "OK  $endpoint" }
         else { Write-Warning "Unavailable: $endpoint"; $healthy = $false }
     }
     return $healthy
