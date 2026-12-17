@@ -53,6 +53,8 @@ def configured(channel):
         return bool(settings.brevo_api_key and settings.brevo_sender_email)
     if channel == 'email' and settings.email_provider == 'smtp2go':
         return bool(settings.smtp2go_api_key and settings.smtp2go_sender_email)
+    if channel == 'email' and settings.email_provider == 'resend':
+        return bool(settings.resend_api_key and settings.resend_sender_email)
     if channel == 'email' and settings.email_provider != 'webhook':
         return False
     url = getattr(settings, channel + '_webhook_url' if channel == 'email' else 'sms_webhook_url')

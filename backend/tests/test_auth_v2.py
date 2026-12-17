@@ -530,12 +530,15 @@ def test_completion_grant_exact_expiry(env,age,expected):
     grant=verified(env);env[4][0]+=timedelta(seconds=age)
     assert complete(env,grant).status_code==expected
 
-def test_identifier_change_rollback_conflict_and_session_binding(env,monkeypatch):
+@pytest.mark.parametrize('email_provider', ['webhook', 'resend'])
+def test_identifier_change_rollback_conflict_and_session_binding(env,monkeypatch,email_provider):
     c,db,sent,phone,_=env;value=account(env)
     email='new'+phone[-7:]+'@example.com'
-    monkeypatch.setattr(settings,'email_provider','webhook')
+    monkeypatch.setattr(settings,'email_provider',email_provider)
     monkeypatch.setattr(settings,'email_webhook_url','https://email.test.invalid')
     monkeypatch.setattr(settings,'email_webhook_token','test-only')
+    monkeypatch.setattr(settings,'resend_api_key','test-only')
+    monkeypatch.setattr(settings,'resend_sender_email','sender@example.invalid')
     grant_response=c.post(PREFIX+'/reauth',headers=headers(value),json={'action':'change_email','target':email,'currentPassword':'Q7!m2#Zx'})
     assert grant_response.status_code==200,grant_response.text
     grant=grant_response.json()

@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
 
+import httpx
 import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
@@ -15,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import settings
 from app.features.auth import sms
+from app.features.auth.sms import send_code as send_provider_code
 from app.main import app
 
 
@@ -69,6 +71,40 @@ def verify(client,ch,code='000000'):
     return client.post('/api/v1/auth/register/verify',json={
         'verificationId':ch['verificationId'],'registrationToken':ch['registrationToken'],
         'code':code,'device':{'platform':'android'},'rememberMe':False})
+
+
+def test_resend_registration_delivers_code_and_verifies_account(env, monkeypatch):
+    client, db, _ = env
+    monkeypatch.setattr(settings, 'email_provider', 'resend')
+    monkeypatch.setattr(settings, 'resend_api_key', 'test-key')
+    monkeypatch.setattr(settings, 'resend_sender_email', 'sender@example.invalid')
+    monkeypatch.setattr(sms, 'send_code', send_provider_code)
+    recipient = 'parent@example.com'
+    messages = []
+    http_client = httpx.Client
+
+    def receive(request):
+        assert request.url == httpx.URL('https://api.resend.com/emails')
+        assert request.headers['Authorization'] == 'Bearer test-key'
+        message = json.loads(request.content)
+        assert message['to'] == [recipient]
+        assert 'sender@example.invalid' in message['from']
+        messages.append(message)
+        return httpx.Response(200, json={'id': 'test-message'})
+
+    monkeypatch.setattr(sms.httpx, 'Client', lambda **kwargs: http_client(
+        transport=httpx.MockTransport(receive), **kwargs))
+    signup = client.post('/api/v1/auth/register', json=payload(email=recipient))
+    assert signup.status_code == 201, signup.text
+    [message] = messages
+    code = message['text'].split(': ', 1)[1].split('.', 1)[0]
+    verified = verify(client, signup.json(), code)
+    assert verified.status_code == 200, verified.text
+    headers = {'Authorization': 'Bearer ' + verified.json()['accessToken']}
+    assert client.get('/api/v1/auth/me', headers=headers).status_code == 200
+    user = db.execute('SELECT status, email_verified_at FROM account.users WHERE email = %s',
+                      (recipient,)).fetchone()
+    assert user['status'] == 'active' and user['email_verified_at']
 
 
 @pytest.mark.parametrize('channel', ['email','sms'])

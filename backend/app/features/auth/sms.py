@@ -18,6 +18,8 @@ def send_code(channel, target, code):
         return send_brevo(target, code)
     if channel == 'email' and settings.email_provider == 'smtp2go':
         return send_smtp2go(target, code)
+    if channel == 'email' and settings.email_provider == 'resend':
+        return send_resend(target, code)
     if settings.email_provider != 'webhook':
         return False
     if channel != 'email' or not settings.email_webhook_url.startswith('https://') or not settings.email_webhook_token:
@@ -78,6 +80,28 @@ def send_brevo(target, code):
                 },
             )
         return response.status_code == 201
+    except httpx.HTTPError:
+        return False
+
+
+def send_resend(target, code):
+    """Send via Resend using a verified domain/sender; never log credentials/OTP."""
+    if not settings.resend_api_key or not settings.resend_sender_email:
+        return False
+    try:
+        with httpx.Client(timeout=10, follow_redirects=False) as client:
+            response = client.post(
+                'https://api.resend.com/emails',
+                headers={'Authorization': f'Bearer {settings.resend_api_key}',
+                         'Content-Type': 'application/json'},
+                json={
+                    'from': formataddr((settings.resend_sender_name, settings.resend_sender_email)),
+                    'to': [target],
+                    'subject': 'Track Children: xác minh tài khoản',
+                    'text': f'Mã xác minh Track Children: {code}. Mã có hiệu lực 5 phút. Không chia sẻ mã này với người khác.',
+                },
+            )
+        return 200 <= response.status_code < 300
     except httpx.HTTPError:
         return False
 
