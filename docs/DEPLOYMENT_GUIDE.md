@@ -51,6 +51,17 @@ Khi dùng file ingress dạng YAML của tunnel do máy chủ quản lý, đặt
 
 Dùng `deploy -Live` cho lần chuyển sang cấu hình chuẩn hoặc khi cập nhật mã. Lệnh dựng image, cập nhật container và kiểm tra các URL công khai. Dùng `start -Live` để chạy lại image có sẵn. Nếu thiếu migration, lệnh sẽ hiển thị danh sách trước khi cập nhật các dịch vụ ứng dụng.
 
+Trên Ubuntu, sau khi khôi phục PostgreSQL và MinIO, dùng `docker-compose.yml`
+và `docker-compose.live.yml` theo thứ tự đó. Đặt
+`TRACK_SHARED_AI_DATABASE_URL` trong `.env.live` với tài khoản
+`track_children_ai_app` trên database `track_children`. Ví dụ khi bật cả hai worker:
+
+```bash
+docker compose -p track-children --env-file .env.live \
+  -f docker-compose.yml -f docker-compose.live.yml \
+  --profile auth-v2 --profile notifications up -d --wait
+```
+
 Khi cần áp dụng migration, chuẩn bị backup, xác nhận đúng project và chọn database nếu cần:
 
 ```powershell
