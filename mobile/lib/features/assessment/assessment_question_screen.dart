@@ -575,7 +575,12 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
                           ),
                         ),
                       ),
-                      if (!videoFullscreen) _footer(follow, missing.isEmpty),
+                      if (!videoFullscreen)
+                        _footer(
+                          follow,
+                          missing.isEmpty,
+                          q != null && answers.containsKey(q['code']),
+                        ),
                     ],
                   ),
                 ),
@@ -726,7 +731,8 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
       ),
     ),
   ];
-  Widget _footer(bool follow, bool allAnswered) {
+  Widget _footer(bool follow, bool allAnswered, bool hasCurrentAnswer) {
+    final showNext = follow || hasCurrentAnswer;
     final previous = OutlinedButton(
       onPressed: index == 0 || submitting ? null : () => _go(index - 1),
       style: OutlinedButton.styleFrom(
@@ -770,13 +776,18 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
       child: MediaQuery.textScalerOf(context).scale(14) > 22
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [next, const SizedBox(height: 8), previous],
+              children: [
+                if (showNext) ...[next, const SizedBox(height: 8)],
+                previous,
+              ],
             )
           : Row(
               children: [
                 Expanded(child: previous),
-                const SizedBox(width: 12),
-                Expanded(child: next),
+                if (showNext) ...[
+                  const SizedBox(width: 12),
+                  Expanded(child: next),
+                ],
               ],
             ),
     );

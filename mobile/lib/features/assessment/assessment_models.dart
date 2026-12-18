@@ -50,7 +50,7 @@ String assessmentId() {
 }
 
 Map<String, dynamic> assessmentMap(dynamic value) =>
-    Map<String, dynamic>.from(value as Map);
+    value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
 
 class AssessmentAttempt {
   AssessmentAttempt(this.data);
