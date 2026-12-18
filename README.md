@@ -46,7 +46,6 @@ Local dùng project Docker `track-children-local` và các volume riêng. Live d
 project Docker `track-children` hiện có. Trên macOS/Linux, sau khi chuẩn bị
 database chung và đặt `TRACK_SHARED_AI_DATABASE_URL` trong `.env.local`, chạy
 `docker compose -p track-children-local --env-file .env.local -f docker-compose.yml -f docker-compose.local.yml up -d`.
-Xem [cấu hình database AI cũ](docs/database/SHARED_AI_DATABASE.md#quay-lui) khi cần rollback.
 
 ## Kiến trúc hệ thống
 
