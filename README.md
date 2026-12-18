@@ -43,12 +43,14 @@ cơ sở dữ liệu. Tham số phê duyệt chỉ cần khi migration Auth 025/
 
 Môi trường live cần thiết lập lần đầu theo [hướng dẫn triển khai](docs/DEPLOYMENT_GUIDE.md).
 Local dùng project Docker `track-children-local` và các volume riêng. Live dùng
-project Docker `track-children` hiện có. Trên macOS/Linux (không dùng `track.ps1`),
-có thể chạy trực tiếp bằng `docker compose --env-file .env.local -f docker-compose.yml -f docker-compose.local.yml up -d`.
+project Docker `track-children` hiện có. Trên macOS/Linux, sau khi chuẩn bị
+database chung và đặt `TRACK_SHARED_AI_DATABASE_URL` trong `.env.local`, chạy
+`docker compose -p track-children-local --env-file .env.local -f docker-compose.yml -f docker-compose.local.yml up -d`.
+Xem [cấu hình database AI cũ](docs/database/SHARED_AI_DATABASE.md#quay-lui) khi cần rollback.
 
 ## Kiến trúc hệ thống
 
-Track Children là một monorepo gồm ứng dụng Flutter, Admin Web, Backend và AI Service. Hai dịch vụ Python chạy độc lập và dùng hai cơ sở dữ liệu PostgreSQL riêng trong Docker Compose.
+Track Children là một monorepo gồm ứng dụng Flutter, Admin Web, Backend và AI Service. Cấu hình Compose mặc định dùng PostgreSQL chung cho Backend và AI Service.
 
 | Thành phần | Công nghệ | Trách nhiệm |
 | --- | --- | --- |
@@ -61,7 +63,7 @@ Track Children là một monorepo gồm ứng dụng Flutter, Admin Web, Backend
 
 - **Mobile và Admin Web** gọi Backend qua HTTP. Khi triển khai theo [hướng dẫn Cloudflare Tunnel](docs/DEPLOYMENT_GUIDE.md), các tên miền công khai chuyển tiếp đến Backend, Admin Web và MinIO trên máy chủ.
 - **Backend** lưu dữ liệu nghiệp vụ trong PostgreSQL (`db`). MinIO lưu ảnh và video đính kèm nhật ký. Backend cấp URL ký sẵn để ứng dụng truy cập tệp.
-- **Backend → AI Service** qua HTTP nội bộ bằng client `app/shared/clients/ai_service.py`. Với video, AI Service nhận yêu cầu, ghi công việc vào PostgreSQL (`ai-db`) và trả mã công việc. Mobile hỏi trạng thái qua Backend để lấy kết quả khi worker hoàn tất.
+- **Backend → AI Service** qua HTTP nội bộ bằng client `app/shared/clients/ai_service.py`. Với video, AI Service ghi công việc vào schema `ai_vision` trong PostgreSQL và trả mã công việc. Mobile hỏi trạng thái qua Backend để lấy kết quả khi worker hoàn tất.
 - **Docker Compose** khởi chạy các dịch vụ cùng PostgreSQL và MinIO. Có thể bật thêm `notification-worker` và `auth-worker` qua các profile `notifications` và `auth-v2`.
 
 ### Các tầng Backend

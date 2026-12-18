@@ -148,6 +148,9 @@ function Get-ProfileIssues {
     if ([string]::IsNullOrWhiteSpace($backend.AI_SERVICE_TOKEN)) {
         $issues.Add('Set AI_SERVICE_TOKEN in the selected environment file.')
     }
+    if ($SharedAiDatabase -and [string]::IsNullOrWhiteSpace($settings.TRACK_SHARED_AI_DATABASE_URL)) {
+        $issues.Add('Set TRACK_SHARED_AI_DATABASE_URL in the selected environment file.')
+    }
     foreach ($key in @('TRACK_DB_PASSWORD', 'TRACK_AI_DB_PASSWORD')) {
         if ($settings[$key] -and $settings[$key] -notmatch '^[A-Za-z0-9._~-]+$') {
             $issues.Add("$key must contain only URI-safe characters (letters, numbers, dot, underscore, hyphen, tilde).")
@@ -408,12 +411,7 @@ $databases = @(
     @{ Service = 'ai-db'; Database = 'track_children_ai'; Folder = 'ai-service/migrations'; Target = 'ai' }
 )
 
-# The selected environment file wins over inherited values used in Compose interpolation.
-$composeInputs = @($baseCompose)
 if ($SharedAiDatabase) {
-    $sharedCompose = Join-Path $repo 'docker-compose.shared-db.yml'
-    $composeArgs += @('-f', $sharedCompose)
-    $composeInputs += $sharedCompose
     $databases[1] = @{
         Service = 'db'; Database = 'track_children'; Label = 'db / ai_vision'
         Ledger = 'ai_vision.schema_migrations'; Target = 'ai'
@@ -421,8 +419,12 @@ if ($SharedAiDatabase) {
                      '006_progress_reviews', '007_child_deletion', '007_progress_reviews_all_activities')
         Optional = @('001_relations_shared')
     }
+} else {
+    $composeArgs += @('--profile', 'legacy-ai-db')
 }
-$substitutions = [regex]::Matches((Get-Content -LiteralPath $composeInputs -Raw) -join "`n", '\$\{([A-Z_][A-Z0-9_]*)') |
+
+# The selected environment file wins over inherited values used in Compose interpolation.
+$substitutions = [regex]::Matches((Get-Content -LiteralPath @($baseCompose, $profileCompose) -Raw) -join "`n", '\$\{([A-Z_][A-Z0-9_]*)') |
     ForEach-Object { $_.Groups[1].Value }
 $isolatedNames = @($substitutions) + @('TRACK_NOTIFICATIONS','TRACK_API_URL','TRACK_ADMIN_URL',
     'TRACK_TUNNEL_CONFIG','TRACK_TUNNEL_NAME','CLOUDFLARED_CONFIG_FILE','COMPOSE_PROFILES','COMPOSE_REMOVE_ORPHANS')
@@ -438,6 +440,16 @@ try {
     foreach ($value in (Invoke-Compose config --environment)) {
         $key, $entry = $value -split '=', 2
         if ($entry -ne $null) { $settings[$key] = $entry }
+    }
+    if ($SharedAiDatabase) {
+        $env:TRACK_AI_SHARED_DATABASE = 'true'
+        if ($settings.TRACK_SHARED_AI_DATABASE_URL) {
+            $env:TRACK_AI_DATABASE_URL = $settings.TRACK_SHARED_AI_DATABASE_URL
+        }
+    } else {
+        $aiPassword = if ($settings.TRACK_AI_DB_PASSWORD) { $settings.TRACK_AI_DB_PASSWORD } else { 'track_children_dev' }
+        $env:TRACK_AI_DATABASE_URL = "postgresql://track_children:${aiPassword}@ai-db:5432/track_children_ai"
+        $env:TRACK_AI_SHARED_DATABASE = 'false'
     }
     $rendered = (Invoke-Compose --profile '*' config --format json) -join "`n" | ConvertFrom-Json
     if (Test-Enabled $settings.TRACK_NOTIFICATIONS) { $composeArgs += @('--profile', 'notifications') }
@@ -526,6 +538,7 @@ try {
         }
     }
 } finally {
+    Remove-Item -LiteralPath 'Env:TRACK_AI_DATABASE_URL', 'Env:TRACK_AI_SHARED_DATABASE' -ErrorAction SilentlyContinue
     foreach ($name in $savedEnvironment.Keys) {
         Set-Item -LiteralPath "Env:$name" -Value $savedEnvironment[$name]
     }

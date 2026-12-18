@@ -19,6 +19,7 @@ services:
       retries: 10
 
   ai-db:
+    profiles: [legacy-ai-db]
     image: pgvector/pgvector:pg16
     container_name: track-children-ai-postgres
     restart: unless-stopped
@@ -207,7 +208,8 @@ services:
     env_file:
       - ./ai-service/.env.example
     environment:
-      DATABASE_URL: postgresql://track_children:${TRACK_AI_DB_PASSWORD:-track_children_dev}@ai-db:5432/track_children_ai
+      DATABASE_URL: ${TRACK_AI_DATABASE_URL:-${TRACK_SHARED_AI_DATABASE_URL:-postgresql://track_children_ai_app@db:5432/track_children}}
+      AI_SHARED_DATABASE: ${TRACK_AI_SHARED_DATABASE:-true}
       BACKEND_API_URL: http://backend:8000
       INTERNAL_TOKEN: ${AI_SERVICE_TOKEN:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
@@ -231,7 +233,7 @@ services:
       start_period: 20s
       retries: 5
     depends_on:
-      ai-db:
+      db:
         condition: service_healthy
       backend:
         condition: service_healthy
