@@ -81,6 +81,8 @@ backend/static/activities/uploads/
 .r-library/
 backend/.r-library/
 backend/.pytest_tmp/
+.Rhistory
+.RData
 
 # Python & testing cache
 __pycache__/
