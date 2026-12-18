@@ -178,12 +178,14 @@ def test_video_fallback_uses_remaining_budget_and_one_sdk_attempt():
             raise _error(errors.ServerError, 503, "high demand")
         return response()
 
-    analyzer = gemini.GeminiVideoAnalyzer("main", "key", client=video_client(call),
-                                          video_fallback_model="fallback")
+    analyzer = gemini.GeminiVideoAnalyzer("gemini-3.5-flash-lite", "key", client=video_client(call),
+                                          video_fallback_model="gemini-3.6-flash")
     budget = VideoCallBudget("job", time.monotonic() + 5)
     out = analyzer.analyze(new_insight().context, FRAMES, 4.0, [], None, budget=budget)
     assert out.result.can_assess
-    assert [request["model"] for request in calls] == ["main", "fallback"]
+    assert [request["model"] for request in calls] == ["gemini-3.5-flash-lite", "gemini-3.6-flash"]
+    assert calls[0]["config"].thinking_config is None
+    assert calls[1]["config"].thinking_config.thinking_level == "MINIMAL"
     for request in calls:
         assert request["config"].http_options.retry_options.attempts == 1
         assert 0 < request["config"].http_options.timeout <= 5000
