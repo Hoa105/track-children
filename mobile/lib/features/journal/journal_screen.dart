@@ -475,6 +475,7 @@ class _JournalEditorScreenState extends State<JournalEditorScreen> {
   }
 
   void _pollInsight() {
+    _poll?.cancel();
     var attempts = 0;
     _poll = Timer.periodic(const Duration(seconds: 4), (timer) async {
       if (++attempts > 75) {
@@ -498,6 +499,13 @@ class _JournalEditorScreenState extends State<JournalEditorScreen> {
     });
   }
 
+  Future<void> _retryInsight() async {
+    final insight = await DemoStore.instance.retryJournalInsight(widget.childId, widget.entry!['id'] as String);
+    if (!mounted) return;
+    setState(() => _insight = insight);
+    if (!insight.finished) _pollInsight();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -506,6 +514,9 @@ class _JournalEditorScreenState extends State<JournalEditorScreen> {
     if (saved != null) {
       _insight = VideoInsight.fromJson(saved);
       if (!_insight!.finished) _pollInsight();
+      if (_insight!.status == 'failed' && _insight!.finishedAt == null) {
+        unawaited(_refreshLegacyFailure());
+      }
     }
     _editing = entry == null;
     _note = TextEditingController(text: entry?['note'] as String? ?? '');
@@ -519,6 +530,20 @@ class _JournalEditorScreenState extends State<JournalEditorScreen> {
         Map<String, dynamic>.from(m as Map),
     ];
     _legacyPhoto = entry?['photo'] as String?;
+  }
+
+  Future<void> _refreshLegacyFailure() async {
+    try {
+      final insight = await DemoStore.instance.refreshJournalInsight(
+        widget.childId,
+        widget.entry!['id'] as String,
+      );
+      if (!mounted || insight == null) return;
+      setState(() => _insight = insight);
+      if (!insight.finished) _pollInsight();
+    } catch (_) {
+      // Keep the cached error message when the device is offline.
+    }
   }
 
   @override
@@ -951,7 +976,12 @@ class _JournalEditorScreenState extends State<JournalEditorScreen> {
                         style: _caption,
                       ),
                     const SizedBox(height: 12),
-                    VideoInsightView(insight: _insight!),
+                    VideoInsightView(
+                      insight: _insight!,
+                      onRetry: _media.any((m) => m['type'] == 'video') &&
+                          DemoStore.instance.canEditChild(widget.childId, 'diary')
+                          ? _retryInsight : null,
+                    ),
                   ],
                 ),
               ),

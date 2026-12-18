@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [string]$ApiBaseUrl,
+    [string]$VideoUploadBaseUrl,
     [switch]$Release,
+    [switch]$VideoUploadTiming,
     [switch]$NoInstall,
     [switch]$RequireBackend,
     [string]$DeviceId = '',
@@ -19,6 +21,15 @@ if (-not [Uri]::TryCreate($ApiBaseUrl, [UriKind]::Absolute, [ref]$api) -or
     $api.AbsolutePath.TrimEnd('/') -ne '/api/v1' -or
     $api.Query -or $api.Fragment) {
     throw 'ApiBaseUrl must be an HTTP(S) URL ending in /api/v1 (without query or fragment).'
+}
+if ($VideoUploadBaseUrl) {
+    $upload = $null
+    if (-not [Uri]::TryCreate($VideoUploadBaseUrl, [UriKind]::Absolute, [ref]$upload) -or
+        $upload.Scheme -ne 'https' -or -not $upload.Host -or $upload.AbsolutePath -ne '/' -or
+        $upload.UserInfo -or $upload.Query -or $upload.Fragment) {
+        throw 'VideoUploadBaseUrl must be an HTTPS origin without a path, query or fragment.'
+    }
+    $VideoUploadBaseUrl = $upload.GetLeftPart([UriPartial]::Authority)
 }
 
 function Get-ApkApplicationId([string]$Apk, [string]$AdbPath) {
@@ -63,9 +74,12 @@ if (-not $NoInstall) {
 Push-Location (Join-Path $root 'mobile')
 try {
     $mode = if ($Release) { 'release' } else { 'debug' }
+    $timing = if ($VideoUploadTiming) { 'true' } else { 'false' }
     & flutter build apk "--$mode" --no-pub `
         "--dart-define=DEMO_MODE=false" `
-        "--dart-define=API_BASE_URL=$ApiBaseUrl"
+        "--dart-define=API_BASE_URL=$ApiBaseUrl" `
+        "--dart-define=VIDEO_UPLOAD_BASE_URL=$VideoUploadBaseUrl" `
+        "--dart-define=VIDEO_UPLOAD_TIMING=$timing"
     if ($LASTEXITCODE -ne 0) { throw 'Flutter APK build failed.' }
     $apk = Join-Path (Get-Location) "build\app\outputs\flutter-apk\app-$mode.apk"
     Write-Host "APK: $apk"

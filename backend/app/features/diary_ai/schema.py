@@ -59,6 +59,7 @@ class VideoInsight(CamelModel):
     id: UUID
     activity_ref: str
     status: Literal["pending", "running", "done", "rejected", "failed"]
+    retryable: bool = False
     message: str | None = None  # lý do cho phụ huynh khi rejected / failed
     result: InsightResult | None = None
     evidence: Evidence | None = None

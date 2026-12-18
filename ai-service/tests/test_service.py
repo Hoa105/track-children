@@ -1,3 +1,4 @@
+import datetime as dt
 from pathlib import Path
 
 import pytest
@@ -32,8 +33,9 @@ class FakeAnalyzer:
         self.error = error
         self.calls = []
 
-    def analyze(self, context, frames, duration_seconds, quality_notes, evidence):
-        self.calls.append({"frames": frames, "evidence": evidence, "notes": quality_notes})
+    def analyze(self, context, frames, duration_seconds, quality_notes, evidence, *, budget=None):
+        self.calls.append({"frames": frames, "evidence": evidence, "notes": quality_notes,
+                           "budget": budget})
         if self.error:
             raise self.error
         return Analysis(result=RESULT, model="claude-test", prompt_version="v-test",
@@ -72,6 +74,7 @@ def test_done_saves_result_evidence_and_deletes_video(store, tmp_path, fake_evid
     assert len(analyzer.calls[0]["frames"]) == 6
     assert fake_evidence == [["jump_count"]]
     assert analyzer.calls[0]["evidence"].available
+    assert analyzer.calls[0]["budget"].timeout(90) <= service.FOREGROUND_SECONDS
 
 
 def test_non_motor_group_skips_pose(store, tmp_path, fake_evidence):
@@ -99,6 +102,8 @@ def test_transient_error_retries_then_fails(store, tmp_path, fake_evidence):
     service.process(job, store, analyzer, OPTIONS)
     row = store.get(job["id"])
     assert row["status"] == "pending" and row["run_after"] > job["created_at"]
+    assert row["run_after"] >= job["created_at"] + dt.timedelta(seconds=60)
+    assert service.to_insight(row).message == service.RETRY_MESSAGE
     assert Path(path).exists()  # giữ video để thử lại
 
     for attempt in (2, 3):
@@ -107,7 +112,8 @@ def test_transient_error_retries_then_fails(store, tmp_path, fake_evidence):
         assert job["attempts"] == attempt
         service.process(job, store, analyzer, OPTIONS)
     row = store.get(job["id"])
-    assert row["status"] == "failed" and row["message"] == service.FAILED_MESSAGE
+    assert row["status"] == "failed" and row["message"] == service.TEMPORARY_FAILURE_MESSAGE
+    assert service.to_insight(row).retryable
     assert not Path(path).exists()
 
 

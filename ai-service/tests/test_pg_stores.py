@@ -71,6 +71,9 @@ def test_pg_insight_requeue_stale_recovers_only_timed_out_running_jobs(pg_conn_f
     assert recovered == 1
     refreshed = store.get(entry["id"])
     assert refreshed["status"] == "pending"
+    claimed = store.claim_next()
+    assert claimed["id"] == entry["id"]
+    assert claimed["run_after"] == refreshed["run_after"]
 
 
 def test_pg_review_store_create_find_list_and_delete(pg_conn_factory):

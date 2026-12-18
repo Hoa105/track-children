@@ -10,6 +10,8 @@ import '../../models/video_insight.dart';
 import '../../services/demo_store.dart';
 import '../../services/journal_media.dart';
 import '../../services/video_compressor.dart';
+import '../../services/video_insight_api.dart';
+import '../../services/video_upload_timing.dart';
 import '../journal/video_insight_view.dart';
 
 const _heading = TextStyle(
@@ -68,9 +70,10 @@ class ActivityJournalScreen extends StatefulWidget {
 
 class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
   final _note = TextEditingController();
-  XFile? _video;
+  ({XFile file, String name, int bytes, Stopwatch? sincePicked})? _video;
   String? _videoId;
-  int _videoBytes = 0;
+  String? _preparingVideoName;
+  bool _pickingVideo = false;
   bool _consent = false, _busy = false;
   String? _entryId;
   VideoInsight? _insight;
@@ -90,6 +93,8 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
   }
 
   Future<void> _pick(ImageSource source) async {
+    if (_busy || _pickingVideo) return;
+    setState(() => _pickingVideo = true);
     try {
       final picked =
           await (widget.pickVideo?.call(source) ??
@@ -97,9 +102,28 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
                 source: source,
                 maxDuration: const Duration(seconds: 90),
               ));
-      if (picked == null) return;
-      final file = await compressVideoForUpload(picked);
-      final size = await file.length();
+      if (picked == null || !mounted) return;
+      setState(() => _preparingVideoName = picked.name);
+      final watch = videoUploadTimingEnabled ? (Stopwatch()..start()) : null;
+      final originalBytes = await picked.length();
+      logVideoUploadTiming('video_original', watch, bytes: originalBytes);
+      final remote = DemoStore.videoInsightRemote;
+      final compressionWatch = videoUploadTimingEnabled
+          ? (Stopwatch()..start())
+          : null;
+      final file = await compressVideoForUpload(
+        picked,
+        directUpload: remote is VideoInsightApi && remote.usesDirectUpload,
+        originalBytes: originalBytes,
+      );
+      final keptOriginal = identical(file, picked);
+      final size = keptOriginal ? originalBytes : await file.length();
+      logVideoUploadTiming(
+        keptOriginal ? 'video_original_used' : 'video_compressed',
+        compressionWatch,
+        bytes: size,
+      );
+      logVideoUploadTiming('video_prepared', watch, bytes: size);
       if (size > maxVideoMb * 1024 * 1024) {
         _message(
           'Video lớn hơn $maxVideoMb MB. Ba mẹ cắt ngắn rồi chọn lại nhé.',
@@ -108,22 +132,33 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
       }
       if (mounted) {
         setState(() {
-          _video = file;
+          _video = (
+            file: file,
+            name: picked.name,
+            bytes: size,
+            sincePicked: watch,
+          );
           _videoId = null;
-          _videoBytes = size;
         });
       }
     } catch (_) {
       _message(
         'Không mở được video. Vui lòng kiểm tra quyền truy cập và thử lại.',
       );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _pickingVideo = false;
+          _preparingVideoName = null;
+        });
+      }
     }
   }
 
   /// Copies the video into the app folder so it is kept with the diary and
   /// uploaded to the backend (also later, when offline now).
   Future<List<Map<String, dynamic>>> _keepVideo() async {
-    final video = _video;
+    final video = _video?.file;
     if (video == null) return [];
     final id = _videoId ??= DemoStore.newMediaId();
     final path = await JournalMediaFiles.instance.keep(video, id);
@@ -170,9 +205,13 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
   }
 
   Future<void> _analyze() async {
-    final video = _video;
+    final selection = _video;
     final remote = DemoStore.videoInsightRemote;
-    if (video == null || !_consent) return;
+    if (selection == null || !_consent) return;
+    final video = selection.file;
+    final watch = videoUploadTimingEnabled ? (Stopwatch()..start()) : null;
+    logVideoUploadTiming('pick_to_send', selection.sincePicked);
+    logVideoUploadTiming('send_tapped', watch);
     setState(() => _busy = true);
     try {
       final account = remote == null
@@ -184,24 +223,27 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
         );
         return;
       }
+      final bytes = await video.readAsBytes();
+      logVideoUploadTiming('video_read', watch, bytes: bytes.length);
       final insight = await remote.submit(
         account,
-        video: await video.readAsBytes(),
+        video: bytes,
         filename: video.name,
         activity: widget.activity,
         guide: widget.guide,
         note: _note.text.trim(),
       );
+      logVideoUploadTiming('ai_response_decoded', watch);
+      logVideoUploadTiming('pick_to_accept', selection.sincePicked);
+      if (mounted) setState(() => _insight = insight);
       final entry = {
         ..._entry(await _keepVideo()),
         'insight': insight.toJson(),
       };
       await DemoStore.instance.saveJournalEntry(widget.childId, entry);
+      logVideoUploadTiming('journal_saved', watch);
       if (!mounted) return;
-      setState(() {
-        _entryId = entry['id'] as String;
-        _insight = insight;
-      });
+      setState(() => _entryId = entry['id'] as String);
       _startPolling();
     } on ApiException catch (e) {
       _message(
@@ -210,8 +252,9 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
             : e.message,
       );
     } catch (_) {
-      _message('Chưa gửi được video. Vui lòng thử lại.');
+      if (_insight == null) _message('Chưa gửi được video. Vui lòng thử lại.');
     } finally {
+      logVideoUploadTiming('send_finished', watch);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -240,9 +283,20 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
     });
   }
 
+  Future<void> _retryInsight() async {
+    final insight = await DemoStore.instance.retryJournalInsight(widget.childId, _entryId!);
+    if (!mounted) return;
+    setState(() => _insight = insight);
+    _startPolling();
+  }
+
   @override
   Widget build(BuildContext context) {
     final insight = _insight;
+    final video = _video;
+    final preparingVideoName = _preparingVideoName;
+    final videoName = preparingVideoName ?? video?.name;
+    final videoActionsDisabled = _busy || _pickingVideo;
     return Scaffold(
       backgroundColor: JournalColors.background,
       appBar: AppBar(
@@ -267,15 +321,21 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
                 children: [
                   const Text('Nhận xét của AI', style: _title),
                   const SizedBox(height: 12),
-                  VideoInsightView(insight: insight),
+                  VideoInsightView(insight: insight, onRetry: _entryId == null ? null : _retryInsight),
                   const SizedBox(height: 8),
-                  Text(
-                    insight.finished
-                        ? 'Đã lưu vào Nhật ký của bé.'
-                        : 'Đã lưu vào Nhật ký. Ba mẹ có thể rời màn hình, '
-                              'kết quả sẽ hiện trong Nhật ký khi xong.',
-                    style: _caption,
-                  ),
+                  if (_entryId == null)
+                    Text(
+                      _busy ? 'Đang lưu video vào Nhật ký của bé…' : 'Video đã gửi cho AI nhưng chưa lưu được vào Nhật ký.',
+                      style: _caption,
+                    )
+                  else
+                    Text(
+                      insight.finished
+                          ? 'Đã lưu vào Nhật ký của bé.'
+                          : 'Đã lưu vào Nhật ký. Ba mẹ có thể rời màn hình, '
+                                'kết quả sẽ hiện trong Nhật ký khi xong.',
+                      style: _caption,
+                    ),
                 ],
               ),
             )
@@ -292,7 +352,7 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
                     style: _caption,
                   ),
                   const SizedBox(height: 12),
-                  if (_video != null)
+                  if (videoName != null)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(
@@ -300,18 +360,20 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
                         color: ActivitiesColors.primary,
                       ),
                       title: Text(
-                        _video!.name,
+                        videoName,
                         style: _body,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
-                        '${(_videoBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+                        preparingVideoName != null
+                            ? 'Đang chuẩn bị video…'
+                            : '${(video!.bytes / (1024 * 1024)).toStringAsFixed(1)} MB',
                         style: _caption,
                       ),
                       trailing: IconButton(
                         tooltip: 'Bỏ video',
-                        onPressed: _busy
+                        onPressed: videoActionsDisabled
                             ? null
                             : () => setState(() => _video = null),
                         icon: const Icon(Icons.close_rounded),
@@ -329,7 +391,7 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
                               borderRadius: BorderRadius.circular(14),
                             ),
                           ),
-                          onPressed: _busy
+                          onPressed: videoActionsDisabled
                               ? null
                               : () => _pick(ImageSource.camera),
                           icon: const Icon(Icons.videocam_outlined),
@@ -341,13 +403,15 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: ActivitiesColors.primaryDark,
-                            side: const BorderSide(color: ActivitiesColors.border),
+                            side: const BorderSide(
+                              color: ActivitiesColors.border,
+                            ),
                             minimumSize: const Size(0, 48),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
                             ),
                           ),
-                          onPressed: _busy
+                          onPressed: videoActionsDisabled
                               ? null
                               : () => _pick(ImageSource.gallery),
                           icon: const Icon(Icons.video_library_outlined),
@@ -384,7 +448,10 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
                       ),
                       focusedBorder: const OutlineInputBorder(
                         borderRadius: BorderRadius.all(Radius.circular(16)),
-                        borderSide: BorderSide(color: ActivitiesColors.primary, width: 1.5),
+                        borderSide: BorderSide(
+                          color: ActivitiesColors.primary,
+                          width: 1.5,
+                        ),
                       ),
                     ),
                   ),
@@ -416,7 +483,9 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
             ),
             const SizedBox(height: 24),
             FilledButton.icon(
-              onPressed: _busy || _video == null || !_consent ? null : _analyze,
+              onPressed: videoActionsDisabled || video == null || !_consent
+                  ? null
+                  : _analyze,
               icon: _busy
                   ? const SizedBox(
                       width: 20,
@@ -442,7 +511,7 @@ class _ActivityJournalScreenState extends State<ActivityJournalScreen> {
             ),
             const SizedBox(height: 10),
             TextButton(
-              onPressed: _busy ? null : _saveOnly,
+              onPressed: videoActionsDisabled ? null : _saveOnly,
               style: TextButton.styleFrom(
                 foregroundColor: ActivitiesColors.textSecondary,
                 minimumSize: const Size.fromHeight(44),

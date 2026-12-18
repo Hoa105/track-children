@@ -5,19 +5,23 @@ GEMINI_MODEL nhận danh sách cách nhau bởi dấu phẩy: model đầu quá 
 (503, 504, 429, hết thời gian) thì thử ngay model kế tiếp.
 """
 
+import asyncio
 import json
+import logging
+import time
 
 import httpx
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
-from app.llm.client import Analysis, LLMError, TransientLLMError
+from app.llm.client import Analysis, LLMError, TransientLLMError, VideoCallBudget
 from app.llm.prompts import OUTPUT_SCHEMA, PROMPT_VERSION, SYSTEM_PROMPT, context_text
 from app.schemas.insight import InsightResult
 
 # Dừng vì bộ lọc nội dung / bản quyền → không thử lại
 _BLOCKED = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "IMAGE_SAFETY"}
+log = logging.getLogger(__name__)
 
 
 def build_parts(context, frames, duration_seconds, quality_notes, evidence) -> list[types.Part]:
@@ -38,11 +42,16 @@ class GeminiVideoAnalyzer:
         api_key: str,
         client: genai.Client | None = None,
         timeout_seconds: float = 90,
+        video_fallback_model: str = "",
     ):
         self.models = [m.strip() for m in model.split(",") if m.strip()]
+        fallback = video_fallback_model.strip()
+        self.video_models = list(dict.fromkeys([*self.models[:1], fallback, *self.models[1:]]))
+        self.video_models = [model for model in self.video_models if model][:2]
         self.api_key = api_key
         self.timeout_ms = int(timeout_seconds * 1000)
         self._client = client
+        self._injected_client = client
 
     @property
     def client(self) -> genai.Client:
@@ -53,9 +62,11 @@ class GeminiVideoAnalyzer:
             self._client = genai.Client(api_key=self.api_key)
         return self._client
 
-    def analyze(self, context, frames, duration_seconds, quality_notes, evidence) -> Analysis:
+    def analyze(self, context, frames, duration_seconds, quality_notes, evidence,
+                *, budget: VideoCallBudget | None = None) -> Analysis:
         parts = build_parts(context, frames, duration_seconds, quality_notes, evidence)
-        return self.generate(SYSTEM_PROMPT, parts, OUTPUT_SCHEMA, InsightResult, PROMPT_VERSION)
+        return self.generate(SYSTEM_PROMPT, parts, OUTPUT_SCHEMA, InsightResult, PROMPT_VERSION,
+                             budget=budget)
 
     def generate_text(self, system: str, text: str, schema: dict,
                       result_type: type[BaseModel], prompt_version: str) -> Analysis:
@@ -63,31 +74,64 @@ class GeminiVideoAnalyzer:
         return self.generate(system, parts, schema, result_type, prompt_version)
 
     def generate(self, system: str, parts: list[types.Part], schema: dict,
-                 result_type: type[BaseModel], prompt_version: str) -> Analysis:
+                 result_type: type[BaseModel], prompt_version: str,
+                 *, budget: VideoCallBudget | None = None) -> Analysis:
         """Một lượt gọi Gemini với structured output → result_type, thử lần lượt các model."""
         contents = [types.Content(role="user", parts=parts)]
-        for i, model in enumerate(self.models):
+        models = self.video_models if budget is not None else self.models
+        last_transient = None
+        for i, model in enumerate(models):
+            timeout_ms = int(budget.timeout(30) * 1000) if budget else self.timeout_ms
+            started = time.monotonic()
+            outcome = "done"
             try:
-                return self._generate(model, contents, system, schema, result_type, prompt_version)
-            except TransientLLMError:
-                if i == len(self.models) - 1:
+                return self._generate(model, contents, system, schema, result_type, prompt_version,
+                                      timeout_ms=timeout_ms, single_attempt=budget is not None,
+                                      minimal_thinking=budget is not None and i > 0 and model == "gemini-3.6-flash")
+            except TransientLLMError as exc:
+                outcome = getattr(exc.__cause__, "code", None) or type(exc.__cause__ or exc).__name__
+                if i == len(models) - 1:
                     raise  # hết model dự phòng: worker xếp lịch thử lại
+                last_transient = exc
+            except LLMError as exc:
+                outcome = getattr(exc.__cause__, "code", None) or type(exc).__name__
+                if budget is not None and last_transient is not None and outcome in (403, 404):
+                    raise last_transient from exc
+                raise
+            except Exception as exc:
+                outcome = getattr(exc.__cause__, "code", None) or type(exc).__name__
+                raise
+            finally:
+                if budget is not None:
+                    log.info("video_ai job=%s phase=model model=%s outcome=%s elapsed_ms=%d timeout_ms=%d",
+                             budget.job_id, model, outcome, (time.monotonic() - started) * 1000, timeout_ms)
         raise LLMError("Chưa cấu hình GEMINI_MODEL")
 
     def _generate(self, model: str, contents, system: str, schema: dict,
-                  result_type: type[BaseModel], prompt_version: str) -> Analysis:
+                  result_type: type[BaseModel], prompt_version: str,
+                  *, timeout_ms: int, single_attempt: bool, minimal_thinking: bool) -> Analysis:
+        http_options = types.HttpOptions(timeout=timeout_ms)
+        if single_attempt:
+            http_options.retry_options = types.HttpRetryOptions(attempts=1)
+        request = dict(
+            model=model,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=system,
+                response_mime_type="application/json",
+                response_json_schema=schema,
+                max_output_tokens=16000,
+                http_options=http_options,
+                thinking_config=types.ThinkingConfig(thinking_level="MINIMAL") if minimal_thinking else None,
+            ),
+        )
         try:
-            response = self.client.models.generate_content(
-                model=model,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=system,
-                    response_mime_type="application/json",
-                    response_json_schema=schema,
-                    max_output_tokens=16000,
-                    http_options=types.HttpOptions(timeout=self.timeout_ms),
-                ),
-            )
+            if single_attempt:
+                response = asyncio.run(self._request_with_deadline(request, timeout_ms / 1000))
+            else:
+                response = self.client.models.generate_content(**request)
+        except TimeoutError as e:
+            raise TransientLLMError("Gemini video call deadline exceeded") from e
         except errors.ServerError as e:  # 5xx, gồm 503 quá tải
             raise TransientLLMError(f"{e.code}: {e.message}") from e
         except errors.ClientError as e:
@@ -128,3 +172,12 @@ class GeminiVideoAnalyzer:
             prompt_version=prompt_version,
             usage=usage,
         )
+
+    async def _request_with_deadline(self, request: dict, timeout: float):
+        client = self._injected_client
+        if client is None:
+            if not self.api_key:
+                raise LLMError("Chưa cấu hình GEMINI_API_KEY cho ai-service")
+            client = genai.Client(api_key=self.api_key, http_options=request["config"].http_options)
+        async with asyncio.timeout(timeout), client.aio as api:
+            return await api.models.generate_content(**request)

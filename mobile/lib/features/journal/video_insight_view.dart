@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../models/video_insight.dart';
+import '../../services/vaccination_remote.dart';
 
 const _title = TextStyle(
   fontSize: 16,
@@ -23,28 +26,14 @@ const _warningText = Color(0xFF7A4B00);
 
 /// AI comments on a diary video: observations, comment, positives, next steps.
 class VideoInsightView extends StatelessWidget {
-  const VideoInsightView({super.key, required this.insight});
+  const VideoInsightView({super.key, required this.insight, this.onRetry});
   final VideoInsight insight;
+  final Future<void> Function()? onRetry;
 
   @override
   Widget build(BuildContext context) {
     if (!insight.finished) {
-      return const Row(
-        children: [
-          SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'AI đang xem video của bé, thường mất khoảng 1 phút…',
-              style: _body,
-            ),
-          ),
-        ],
-      );
+      return _PendingInsight(insight: insight);
     }
     final result = insight.result;
     if (insight.status != 'done' || result == null) {
@@ -56,9 +45,17 @@ class VideoInsightView extends StatelessWidget {
         text: insight.message ?? 'Ba mẹ thử gửi lại sau ít phút nhé.',
       );
       // "failed" là lỗi máy chủ, không phải do cách quay: chỉ hướng dẫn khi video bị từ chối.
-      return insight.status == 'rejected'
-          ? _RecordAgain(notice: notice, guide: _defaultGuide)
-          : notice;
+      if (insight.status == 'rejected') {
+        return _RecordAgain(notice: notice, guide: _defaultGuide);
+      }
+      final retry = onRetry;
+      if (insight.retryable && retry != null) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [notice, const SizedBox(height: 8), _RetryInsightButton(onRetry: retry)],
+        );
+      }
+      return notice;
     }
     if (!result.canAssess) {
       return _RecordAgain(
@@ -130,6 +127,104 @@ class VideoInsightView extends StatelessWidget {
           'tham khảo và không thay thế đánh giá của chuyên gia.',
           style: _caption,
         ),
+      ],
+    );
+  }
+}
+
+class _RetryInsightButton extends StatefulWidget {
+  const _RetryInsightButton({required this.onRetry});
+  final Future<void> Function() onRetry;
+
+  @override
+  State<_RetryInsightButton> createState() => _RetryInsightButtonState();
+}
+
+class _RetryInsightButtonState extends State<_RetryInsightButton> {
+  var _busy = false;
+
+  Future<void> _retry() async {
+    setState(() => _busy = true);
+    try {
+      await widget.onRetry();
+    } catch (error) {
+      if (mounted) {
+        final text = error is ApiException ? error.message : 'Chưa gửi lại được video. Ba mẹ thử lại nhé.';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+    onPressed: _busy ? null : _retry,
+    child: Text(_busy ? 'Đang gửi lại video…' : 'Thử phân tích lại'),
+  );
+}
+
+class _PendingInsight extends StatefulWidget {
+  const _PendingInsight({required this.insight});
+  final VideoInsight insight;
+
+  @override
+  State<_PendingInsight> createState() => _PendingInsightState();
+}
+
+class _PendingInsightState extends State<_PendingInsight> {
+  Timer? _noticeTimer;
+  var _longWait = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleNotice();
+  }
+
+  @override
+  void didUpdateWidget(_PendingInsight oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.insight.id != widget.insight.id ||
+        oldWidget.insight.createdAt != widget.insight.createdAt) {
+      _scheduleNotice();
+    }
+  }
+
+  void _scheduleNotice() {
+    _noticeTimer?.cancel();
+    final since = widget.insight.createdAt ?? DateTime.now();
+    const delay = Duration(minutes: 1);
+    final elapsed = DateTime.now().difference(since);
+    _longWait = elapsed >= delay;
+    if (!_longWait) {
+      final remaining = elapsed.isNegative ? delay : delay - elapsed;
+      _noticeTimer = Timer(remaining, () => setState(() => _longWait = true));
+    }
+  }
+
+  @override
+  void dispose() {
+    _noticeTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final message =
+        widget.insight.message ??
+        (_longWait
+            ? 'AI vẫn đang xử lý. Kết quả sẽ cập nhật trong Nhật ký.'
+            : 'AI đang xem video của bé…');
+    return Row(
+      children: [
+        const SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        const SizedBox(width: 12),
+        Expanded(child: Text(message, style: _body)),
       ],
     );
   }

@@ -61,6 +61,17 @@ class MemoryInsightStore:
     def retry_later(self, outcome):
         self.rows[outcome.id].update(status="pending", error=outcome.error, run_after=outcome.run_after)
 
+    def retry_failed(self, retry):
+        row = self.rows.get(retry.id)
+        if (row is None or row["child_id"] != retry.child_id or row["status"] != "failed"
+                or row["video_path"] is not None or row["finished_at"] != retry.finished_at):
+            return None
+        now = dt.datetime.now(dt.timezone.utc)
+        row.update(status="pending", attempts=0, requested_by=retry.requested_by,
+                   video_path=retry.video_path, consented_at=now, created_at=now, run_after=now,
+                   started_at=None, finished_at=None, error=None, message=None)
+        return dict(row)
+
     def fail(self, outcome):
         self._finish(outcome.id, status="failed", error=outcome.error, message=outcome.message)
 

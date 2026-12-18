@@ -1,0 +1,20 @@
+{$VIDEO_UPLOAD_HOST} {
+	@videoUpload {
+		method POST
+		path_regexp ^/children/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/diary/video-insights$
+	}
+	handle @videoUpload {
+		route {
+			forward_auth backend:8000 {
+				uri /api/v1/auth/me
+			}
+			request_body {
+				max_size 151MiB
+			}
+			reverse_proxy backend:8000
+		}
+	}
+	handle {
+		respond 404
+	}
+}

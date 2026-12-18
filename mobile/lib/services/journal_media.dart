@@ -36,6 +36,8 @@ class JournalMediaFiles {
 
   Future<bool> exists(String path) => File(path).exists();
 
+  Future<List<int>> read(String path) => File(path).readAsBytes();
+
   Future<void> remove(String path) async {
     try {
       await File(path).delete();

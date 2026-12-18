@@ -1,4 +1,7 @@
+import asyncio
 import json
+import time
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import httpx
@@ -6,7 +9,7 @@ import pytest
 from google.genai import errors
 
 from app.llm import gemini
-from app.llm.client import LLMError, TransientLLMError
+from app.llm.client import LLMError, TransientLLMError, VideoCallBudget
 from app.llm.prompts import OUTPUT_SCHEMA, SYSTEM_PROMPT
 from app.video.frames import Frame
 from tests.conftest import new_insight
@@ -151,3 +154,66 @@ def test_all_models_overloaded_is_transient():
     analyzer = gemini.GeminiVideoAnalyzer("a,b", "key", client=SimpleNamespace(models=models))
     with pytest.raises(TransientLLMError):
         analyzer.analyze(new_insight().context, FRAMES, 4.0, [], None)
+
+
+def video_client(call):
+    @asynccontextmanager
+    async def session():
+        yield SimpleNamespace(models=SimpleNamespace(generate_content=call))
+
+    class FakeClient:
+        @property
+        def aio(self):
+            return session()
+
+    return FakeClient()
+
+
+def test_video_fallback_uses_remaining_budget_and_one_sdk_attempt():
+    calls = []
+
+    async def call(**kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            raise _error(errors.ServerError, 503, "high demand")
+        return response()
+
+    analyzer = gemini.GeminiVideoAnalyzer("main", "key", client=video_client(call),
+                                          video_fallback_model="fallback")
+    budget = VideoCallBudget("job", time.monotonic() + 5)
+    out = analyzer.analyze(new_insight().context, FRAMES, 4.0, [], None, budget=budget)
+    assert out.result.can_assess
+    assert [request["model"] for request in calls] == ["main", "fallback"]
+    for request in calls:
+        assert request["config"].http_options.retry_options.attempts == 1
+        assert 0 < request["config"].http_options.timeout <= 5000
+
+
+def test_video_deadline_cancels_slow_provider():
+    cancelled = False
+
+    async def call(**kwargs):
+        nonlocal cancelled
+        try:
+            await asyncio.sleep(60)
+        finally:
+            cancelled = True
+
+    analyzer = gemini.GeminiVideoAnalyzer("main", "key", client=video_client(call))
+    budget = VideoCallBudget("job", time.monotonic() + 1.1)
+    with pytest.raises(TransientLLMError, match="deadline"):
+        analyzer.analyze(new_insight().context, FRAMES, 4.0, [], None, budget=budget)
+    assert cancelled
+
+
+def test_inaccessible_video_fallback_keeps_primary_error_retryable():
+    async def call(**kwargs):
+        if kwargs["model"] == "main":
+            raise _error(errors.ServerError, 503, "high demand")
+        raise _error(errors.ClientError, 404, "model not found")
+
+    analyzer = gemini.GeminiVideoAnalyzer("main", "key", client=video_client(call),
+                                          video_fallback_model="fallback")
+    budget = VideoCallBudget("job", time.monotonic() + 5)
+    with pytest.raises(TransientLLMError, match="503"):
+        analyzer.analyze(new_insight().context, FRAMES, 4.0, [], None, budget=budget)

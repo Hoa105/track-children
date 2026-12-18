@@ -8,6 +8,9 @@ class VideoInsight {
     this.message,
     this.result,
     this.evidence = const [],
+    this.createdAt,
+    this.finishedAt,
+    this.retryable = false,
   });
 
   final String id;
@@ -15,9 +18,12 @@ class VideoInsight {
   /// pending | running | done | rejected | failed
   final String status;
 
-  /// Why the video was rejected / failed, shown to parents.
+  /// Parent-facing status, including the notice when AI will retry.
   final String? message;
   final InsightResult? result;
+  final DateTime? createdAt;
+  final DateTime? finishedAt;
+  final bool retryable;
 
   /// Phase 2: MediaPipe measurements for motor activities.
   final List<EvidenceMetric> evidence;
@@ -30,6 +36,9 @@ class VideoInsight {
       id: json['id'] as String,
       status: json['status'] as String,
       message: json['message'] as String?,
+      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
+      finishedAt: DateTime.tryParse(json['finishedAt'] as String? ?? ''),
+      retryable: json['retryable'] == true,
       result: json['result'] == null
           ? null
           : InsightResult.fromJson(json['result'] as Map<String, dynamic>),
@@ -46,6 +55,9 @@ class VideoInsight {
   Map<String, dynamic> toJson() => {
     'id': id,
     'status': status,
+    if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
+    if (finishedAt != null) 'finishedAt': finishedAt!.toIso8601String(),
+    if (retryable) 'retryable': true,
     if (message != null) 'message': message,
     if (result != null) 'result': result!.toJson(),
     if (evidence.isNotEmpty)

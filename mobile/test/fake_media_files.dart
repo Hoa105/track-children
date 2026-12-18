@@ -23,5 +23,8 @@ class FakeMediaFiles extends JournalMediaFiles {
   Future<bool> exists(String path) async => files.containsKey(path);
 
   @override
+  Future<List<int>> read(String path) async => files[path]!;
+
+  @override
   Future<void> remove(String path) async => files.remove(path);
 }

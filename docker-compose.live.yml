@@ -12,6 +12,19 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       APP_ENV: production
+  direct-video-upload:
+    image: caddy:2-alpine
+    profiles: [direct-video-upload]
+    restart: unless-stopped
+    environment:
+      VIDEO_UPLOAD_HOST: ${VIDEO_UPLOAD_HOST:-api-direct.trackchildren.tech}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ${VIDEO_UPLOAD_CADDYFILE:-./deploy/Caddyfile.video-upload}:/etc/caddy/Caddyfile:ro
+      - direct_video_tls:/data
+      - direct_video_config:/config
   auth-worker:
     environment:
       APP_ENV: production
@@ -22,3 +35,7 @@ services:
     restart: unless-stopped
     ports: !override
       - "127.0.0.1:5173:5173"
+
+volumes:
+  direct_video_tls:
+  direct_video_config:

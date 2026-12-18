@@ -97,6 +97,7 @@ class Insight(CamelModel):
     child_id: UUID
     activity_ref: str
     status: InsightStatus
+    retryable: bool = False
     message: str | None = None
     result: InsightResult | None = None
     evidence: Evidence | None = None

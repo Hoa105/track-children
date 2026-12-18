@@ -62,6 +62,28 @@ docker compose -p track-children --env-file .env.live \
   --profile auth-v2 --profile notifications up -d --wait
 ```
 
+### Gửi video trực tiếp tới Linode qua HTTPS
+
+Tạo bản ghi A `api-direct.trackchildren.tech` trỏ tới IP Linode với chế độ **DNS only**. Cho phép TCP `80` và `443` trong tường lửa của Linode để Caddy cấp và gia hạn chứng chỉ công khai. Profile `direct-video-upload` chỉ công khai `POST /children/{id}/diary/video-insights` và xác thực phiên trước khi chuyển video vào Backend. [HTTPS tự động của Caddy](https://caddyserver.com/docs/automatic-https)
+
+Từ thư mục mã nguồn trên Linode, dùng tệp môi trường của project live đang chạy.
+
+```bash
+sudo docker compose -p track-children --env-file .env.live \
+  -f docker-compose.yml -f docker-compose.live.yml \
+  --profile direct-video-upload up -d --no-deps direct-video-upload
+```
+
+Kiểm tra HTTPS trên hostname mới trước khi cài APK. GET `/` phải trả `404`, còn POST upload thiếu phiên phải trả `401`. Chạy một lượt gửi bằng hồ sơ kiểm thử để xác nhận `202` và kiểm tra kết quả hiển thị lại trong Nhật ký.
+
+```powershell
+.\track.ps1 apk -Release -VideoUploadBaseUrl https://api-direct.trackchildren.tech
+```
+
+Tùy chọn này chỉ đổi đích gửi video trên Android. Khi build APK mà bỏ tùy chọn, video tiếp tục gửi qua API chính. Để dừng Caddy, dùng cùng lệnh Compose và thay `up -d --no-deps direct-video-upload` bằng `stop direct-video-upload`.
+
+### Migration cơ sở dữ liệu
+
 Khi cần áp dụng migration, chuẩn bị backup, xác nhận đúng project và chọn database nếu cần:
 
 ```powershell

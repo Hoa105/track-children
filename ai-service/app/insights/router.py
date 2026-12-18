@@ -7,10 +7,11 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile, status
-from pydantic import ValidationError
+from pydantic import AwareDatetime, ValidationError
 
 from app.core.config import settings
 from app.insights import service
+from app.insights.entities import RetryFailedInsight
 from app.insights.repository import InsightStore
 from app.reviews.service import delete_reviews
 from app.schemas.insight import Insight, NewInsight
@@ -75,6 +76,42 @@ def create_insight(
         path.unlink(missing_ok=True)
         raise
     return service.to_insight(row)
+
+
+@router.post("/video-insights/{insight_id}/retry", response_model=Insight, status_code=status.HTTP_202_ACCEPTED)
+def retry_insight(
+    insight_id: UUID,
+    video: Annotated[UploadFile, File()],
+    child_id: Annotated[UUID, Form()],
+    requested_by: Annotated[UUID, Form()],
+    finished_at: Annotated[AwareDatetime, Form()],
+    store: InsightStore = Depends(get_store),
+):
+    def get_owned() -> dict:
+        row = store.get(insight_id)
+        if row is None or row['child_id'] != child_id:
+            raise HTTPException(404, "Không tìm thấy nhận xét")
+        return row
+
+    current = get_owned()
+    if current["finished_at"] != finished_at:
+        return service.to_insight(current)
+    if not service.is_retryable(current):
+        raise HTTPException(409, "Video này chưa thể thử phân tích lại")
+    if current["video_path"] is not None:
+        raise HTTPException(409, "AI đang hoàn tất lượt trước. Ba mẹ thử lại sau ít giây nhé.")
+
+    path = _save_upload(video)
+    attached = False
+    try:
+        row = store.retry_failed(RetryFailedInsight(insight_id, child_id, requested_by, finished_at, str(path)))
+        if row is not None:
+            attached = True
+            return service.to_insight(row)
+        return service.to_insight(get_owned())
+    finally:
+        if not attached:
+            path.unlink(missing_ok=True)
 
 
 @router.get("/video-insights/{insight_id}", response_model=Insight)

@@ -25,6 +25,26 @@ String get rootApiBaseUrl {
       : url;
 }
 
+String normalizeVideoUploadBaseUrl(String value) {
+  final uri = Uri.parse(value.trim());
+  if (uri.scheme != 'https' ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      (uri.path.isNotEmpty && uri.path != '/') ||
+      uri.hasQuery ||
+      uri.hasFragment) {
+    throw const FormatException(
+      'VIDEO_UPLOAD_BASE_URL must be an HTTPS origin',
+    );
+  }
+  return uri.origin;
+}
+
+String? get configuredVideoUploadBaseUrl {
+  const configured = String.fromEnvironment('VIDEO_UPLOAD_BASE_URL');
+  return configured.isEmpty ? null : normalizeVideoUploadBaseUrl(configured);
+}
+
 /// Local DemoStore ids → uuid seeded by `python -m app.seed.demo` (backend/app/seed/demo.py).
 /// Accounts / children created on the device get a uuid generated once and are
 /// registered through PUT /dev/profiles before syncing (DemoStore._serverIds).

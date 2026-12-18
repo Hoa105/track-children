@@ -122,6 +122,18 @@ def get_insight(child_id: UUID, insight_id: UUID) -> dict:
     return insight
 
 
+def retry_insight(child_id: UUID, user_id: UUID, insight_id: UUID, finished_at: dt.datetime,
+                  video: UploadFile, consent: bool) -> dict:
+    if not consent:
+        raise HTTPException(422, "Cần ba mẹ đồng ý gửi video cho dịch vụ AI trước khi phân tích")
+    check_video(video)
+    return _ai_call(lambda: ai_service.retry_video_insight(
+        insight_id, video.file, video.filename or "video.mp4",
+        video.content_type or "application/octet-stream",
+        {"child_id": str(child_id), "requested_by": str(user_id), "finished_at": finished_at.isoformat()},
+    ))
+
+
 def create_progress_review(child_id: UUID, user_id: UUID, insight_ids: list[UUID]) -> dict:
     """ai-service kiểm tra các video thuộc bé này và đã nhận xét xong."""
     body = {"childId": str(child_id), "requestedBy": str(user_id),

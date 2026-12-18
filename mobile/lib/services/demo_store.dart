@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'activity_api.dart';
@@ -1653,11 +1654,83 @@ class DemoStore extends ChangeNotifier {
     final account = await linkedAccount(childId);
     if (account == null) return null;
     final insight = await remote.fetch(account, saved['id'] as String);
-    // Polling: chỉ lưu (và gửi lên backend) khi nhận xét thay đổi
-    if (jsonEncode(saved) != jsonEncode(insight.toJson())) {
-      await saveJournalEntry(childId, {...entry, 'insight': insight.toJson()});
+    if (jsonEncode(saved) == jsonEncode(insight.toJson())) return insight;
+    return _cacheJournalInsight(childId, entryId, VideoInsight.fromJson(Map<String, dynamic>.from(saved)), insight);
+  }
+
+  final _journalInsightRetries = <(String, String)>{};
+
+  Future<VideoInsight?> _cacheJournalInsight(
+    String childId, String entryId, VideoInsight expected, VideoInsight latest,
+  ) async {
+    if (!canEditChild(childId, 'diary')) return latest;
+    VideoInsight? result;
+    var changed = false;
+    await _writeJournal(childId, (entries, _) {
+      final entry = entries.where((item) => item['id'] == entryId).firstOrNull;
+      final saved = entry?['insight'] as Map?;
+      if (entry == null || saved == null) return;
+      final current = VideoInsight.fromJson(Map<String, dynamic>.from(saved));
+      result = current;
+      if (current.id != expected.id || current.createdAt != expected.createdAt ||
+          current.status != expected.status || current.finishedAt != expected.finishedAt) return;
+      result = latest;
+      final value = latest.toJson();
+      if (jsonEncode(saved) == jsonEncode(value)) return;
+      entry['insight'] = value;
+      entry['pendingSync'] = _uuidV4();
+      changed = true;
+    });
+    if (changed) unawaited(_pushJournal(childId));
+    return result;
+  }
+
+  Future<VideoInsight> retryJournalInsight(String childId, String entryId) async {
+    final remote = videoInsightRemote;
+    final entry = journalEntries(childId).where((e) => e['id'] == entryId).firstOrNull;
+    final saved = entry?['insight'] as Map?;
+    final media = _mediaOf(entry).where((m) => m['type'] == 'video').firstOrNull;
+    if (!canEditChild(childId, 'diary') || saved == null || media == null || remote == null) {
+      throw ApiException(409, 'Chưa có video nhật ký để thử phân tích lại');
     }
-    return insight;
+    final previous = VideoInsight.fromJson(Map<String, dynamic>.from(saved));
+    if (!previous.retryable || previous.finishedAt == null) {
+      throw ApiException(409, 'Video này chưa thể thử phân tích lại');
+    }
+    final key = (childId, entryId);
+    if (!_journalInsightRetries.add(key)) {
+      throw ApiException(409, 'Đang gửi lại video cho AI');
+    }
+    try {
+      final account = await linkedAccount(childId);
+      if (account == null) throw ApiException(0, 'Cần kết nối máy chủ để thử lại');
+      final (bytes, filename) = await _journalRetryVideo(account, entryId, media);
+      final latest = await remote.retry(account, previous, video: bytes, filename: filename);
+      return await _cacheJournalInsight(childId, entryId, previous, latest) ?? latest;
+    } finally {
+      _journalInsightRetries.remove(key);
+    }
+  }
+
+  Future<(List<int>, String)> _journalRetryVideo(
+    VaccinationAccount account, String entryId, Map<String, dynamic> media,
+  ) async {
+    final path = media['path'] as String?;
+    final files = JournalMediaFiles.instance;
+    if (path != null && await files.exists(path)) {
+      return (await files.read(path), Uri.file(path, windows: path.contains('\\')).pathSegments.last);
+    }
+    final remote = journalRemote;
+    if (remote == null || media['uploaded'] != true) {
+      throw ApiException(404, 'Không tìm thấy bản video đã lưu trong Nhật ký');
+    }
+    final (url, _) = await remote.mediaUrl(account, entryId, media['id'] as String);
+    final uri = Uri.parse(url);
+    final response = await http.get(uri).timeout(const Duration(minutes: 3));
+    if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+      throw ApiException(response.statusCode, 'Chưa tải được video đã lưu trong Nhật ký');
+    }
+    return (response.bodyBytes, uri.pathSegments.lastOrNull ?? 'video.mp4');
   }
 
   /// Journal entries with an AI comment request (`insight`), in diary order.

@@ -1,4 +1,6 @@
+import datetime as dt
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -63,6 +65,26 @@ def test_rejects_oversized_video(client, tmp_path, monkeypatch):
 def test_unknown_insight_404(client):
     response = client.get(f"/internal/video-insights/{uuid.uuid4()}", headers={"X-Internal-Token": TOKEN})
     assert response.status_code == 404
+
+
+def test_retry_uses_same_insight_and_ignores_duplicate_or_stale_upload(client, store, tmp_path):
+    created = post(client, tmp_path).json()
+    row = store.rows[uuid.UUID(created["id"])]
+    Path(row["video_path"]).unlink()
+    finished = dt.datetime.now(dt.timezone.utc)
+    row.update(status="failed", attempts=3, finished_at=finished, video_path=None, error="503: unavailable")
+    route = f"/internal/video-insights/{created['id']}/retry"
+    fields = {"child_id": str(row["child_id"]), "requested_by": str(row["requested_by"]),
+              "finished_at": finished.isoformat()}
+    headers = {"X-Internal-Token": TOKEN}
+    files = {"video": ("clip.mp4", b"original video", "video/mp4")}
+    assert client.post(route, data={**fields, "child_id": str(uuid.uuid4())},
+                       headers=headers, files=files).status_code == 404
+    retry = client.post(route, data=fields, headers=headers, files=files)
+    assert retry.status_code == 202 and retry.json()["status"] == "pending"
+    assert retry.json()["id"] == created["id"] and row["attempts"] == 0
+    assert client.post(route, data=fields, headers=headers, files=files).json() == retry.json()
+    assert len(store.rows) == 1 and len(list((tmp_path / "videos").iterdir())) == 1
 
 
 def test_delete_child_removes_rows_and_files(client, store, tmp_path):

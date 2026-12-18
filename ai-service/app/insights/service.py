@@ -10,6 +10,8 @@ còn chờ thử lại.
 
 import datetime as dt
 import logging
+import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,7 +21,7 @@ from app.insights.entities import (
 )
 from app.kdst import scorer as kdst_scorer
 from app.kdst import templates as kdst_templates
-from app.llm.client import LLMError, TransientLLMError, VideoAnalyzer
+from app.llm.client import LLMError, TransientLLMError, VideoAnalyzer, VideoCallBudget
 from app.insights.repository import InsightStore
 from app.pose import evidence as pose_evidence
 from app.pose import metrics as pose_metrics
@@ -30,6 +32,10 @@ from app.video import quality
 log = logging.getLogger(__name__)
 
 FAILED_MESSAGE = "Chưa phân tích được video lúc này. Ba mẹ thử gửi lại sau ít phút nhé."
+TEMPORARY_FAILURE_MESSAGE = "Dịch vụ AI tạm thời chưa phản hồi. Video đã lưu trong Nhật ký."
+RETRY_MESSAGE = "AI sẽ thử lại trong nền. Kết quả sẽ cập nhật trong Nhật ký."
+FOREGROUND_SECONDS = 55
+BACKGROUND_CALL_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -124,28 +130,52 @@ def read_video(path: str, options: ProcessOptions) -> tuple[str, video_frames.Vi
 
 def process(job: dict, store: InsightStore, analyzer: VideoAnalyzer, options: ProcessOptions) -> None:
     insight_id, path = job["id"], job["video_path"]
+    started = time.monotonic()
+    now = dt.datetime.now(dt.timezone.utc)
+    created = job["created_at"]
+    foreground_until = created + dt.timedelta(seconds=FOREGROUND_SECONDS)
+    remaining = (foreground_until - now).total_seconds()
+    foreground = job["attempts"] == 1 and remaining > 0
+    foreground_deadline = started + remaining
+    log.info("video_ai job=%s phase=queue attempt=%d mode=%s job_age_ms=%d ready_wait_ms=%d",
+             insight_id, job["attempts"], "foreground" if foreground else "background",
+             max(0, (now - created).total_seconds()) * 1000,
+             max(0, (now - job["run_after"]).total_seconds()) * 1000)
     finished = True
     converted = None
+    outcome = "failed"
     try:
+        if job["attempts"] > options.max_attempts:
+            store.fail(InsightFailure(insight_id, "video job retry limit exhausted", TEMPORARY_FAILURE_MESSAGE))
+            return
         if not path or not Path(path).is_file():
             store.fail(InsightFailure(insight_id, "video file missing", FAILED_MESSAGE))
             return
         context = InsightContext.model_validate(job["context"])
+        phase_started = time.monotonic()
         try:
             readable, info, frames = read_video(path, options)
         except video_frames.UnreadableVideo as e:
             store.reject(InsightRejection(insight_id, f"{e}. Ba mẹ thử quay lại hoặc chọn video khác nhé.", None))
+            outcome = "rejected"
             return
+        finally:
+            log.info("video_ai job=%s phase=frames elapsed_ms=%d",
+                     insight_id, (time.monotonic() - phase_started) * 1000)
         if readable != path:
             converted = readable
 
         report = quality.assess(info, frames, options.min_seconds, options.max_seconds)
         if report.reject_reason:
             store.reject(InsightRejection(insight_id, report.reject_reason, round(info.seconds, 1)))
+            outcome = "rejected"
             return
 
+        phase_started = time.monotonic()
         pose, assessment = assess_kdst(readable, info, context, options)
         evidence = measure_evidence(readable, info, context, options, pose)
+        log.info("video_ai job=%s phase=pose elapsed_ms=%d",
+                 insight_id, (time.monotonic() - phase_started) * 1000)
         if assessment is not None and (assessment.confident or not options.kdst_llm_fallback):
             result = (
                 kdst_templates.render(assessment, context.child_age_months)
@@ -162,22 +192,34 @@ def process(job: dict, store: InsightStore, analyzer: VideoAnalyzer, options: Pr
                 usage={},
                 kdst_assessment=assessment.to_json(),
             ))
+            outcome = "done"
             return
 
+        phase_started = time.monotonic()
+        use_foreground = foreground and foreground_deadline - phase_started >= 1
+        deadline = foreground_deadline if use_foreground else phase_started + BACKGROUND_CALL_SECONDS
+        budget = VideoCallBudget(str(insight_id), deadline)
         try:
-            analysis = analyzer.analyze(context, frames, info.seconds, report.notes, evidence)
+            analysis = analyzer.analyze(context, frames, info.seconds, report.notes, evidence,
+                                        budget=budget)
         except TransientLLMError as e:
             if job["attempts"] < options.max_attempts:
+                next_run = dt.datetime.now(dt.timezone.utc) + retry_delay(job["attempts"])
+                next_run = max(next_run, foreground_until + dt.timedelta(seconds=5))
+                store.retry_later(InsightRetry(insight_id, str(e), next_run))
                 finished = False
-                store.retry_later(InsightRetry(
-                    insight_id, str(e), dt.datetime.now(dt.timezone.utc) + retry_delay(job["attempts"])
-                ))
+                outcome = "retry_scheduled"
+                log.info("video_ai job=%s phase=retry next_run=%s", insight_id, next_run.isoformat())
             else:
-                store.fail(InsightFailure(insight_id, str(e), FAILED_MESSAGE))
+                store.fail(InsightFailure(insight_id, str(e), TEMPORARY_FAILURE_MESSAGE))
             return
         except LLMError as e:
             store.fail(InsightFailure(insight_id, str(e), FAILED_MESSAGE))
             return
+        finally:
+            log.info("video_ai job=%s phase=provider mode=%s elapsed_ms=%d", insight_id,
+                     "foreground" if use_foreground else "background",
+                     (time.monotonic() - phase_started) * 1000)
 
         store.complete(InsightCompletion(
             insight_id,
@@ -189,23 +231,41 @@ def process(job: dict, store: InsightStore, analyzer: VideoAnalyzer, options: Pr
             usage=analysis.usage,
             kdst_assessment=assessment.to_json() if assessment else None,  # đối chiếu model ↔ LLM
         ))
+        outcome = "done"
     except Exception as e:  # noqa: BLE001 — lỗi không lường trước: đánh dấu failed, không treo job
         log.exception("Video insight %s failed", insight_id)
         store.fail(InsightFailure(insight_id, repr(e), FAILED_MESSAGE))
     finally:
+        log.info("video_ai job=%s phase=attempt outcome=%s elapsed_ms=%d",
+                 insight_id, outcome, (time.monotonic() - started) * 1000)
         _remove(converted)  # bản chuyển mã chỉ dùng trong lần xử lý này
         if finished:
             _remove(path)
             store.clear_video(InsightVideoRemoval(insight_id))
 
 
+def is_retryable(row: dict) -> bool:
+    if row["status"] != "failed":
+        return False
+    if row.get("message") == TEMPORARY_FAILURE_MESSAGE:
+        return True
+    legacy_error = row.get("error") or ""
+    return (
+        re.match(r"^(?:429|5\d\d):", legacy_error) is not None
+        or legacy_error.startswith(("Gemini video call deadline exceeded", "Mất kết nối tới Gemini:"))
+    )
+
+
 def to_insight(row: dict) -> Insight:
+    retryable = is_retryable(row)
     return Insight(
         id=row["id"],
         child_id=row["child_id"],
         activity_ref=row["activity_ref"],
         status=row["status"],
-        message=row["message"],
+        retryable=retryable,
+        message=(RETRY_MESSAGE if row["status"] == "pending" and row["attempts"] > 0
+                 else TEMPORARY_FAILURE_MESSAGE if retryable else row["message"]),
         result=row["result"],
         evidence=row["evidence"],
         created_at=row["created_at"],

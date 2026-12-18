@@ -10,14 +10,14 @@ from psycopg.types.json import Jsonb
 from app.core.db import connect
 from app.insights.entities import (
     DiaryVideoInsight, InsightClaim, InsightCompletion, InsightFailure, InsightRejection,
-    InsightRetry, InsightsForChild, InsightVideoRemoval, StaleInsights,
+    InsightRetry, InsightsForChild, InsightVideoRemoval, RetryFailedInsight, StaleInsights,
 )
 
 log = logging.getLogger(__name__)
 
 COLUMNS = """
     id, child_id, requested_by, activity_ref, activity_group, context, video_path,
-    video_seconds, status, attempts, evidence, result, message, created_at, finished_at
+    video_seconds, status, attempts, run_after, evidence, result, error, message, created_at, finished_at
 """
 
 
@@ -30,6 +30,7 @@ class InsightStore(Protocol):
     def complete(self, outcome: InsightCompletion) -> None: ...
     def reject(self, outcome: InsightRejection) -> None: ...
     def retry_later(self, outcome: InsightRetry) -> None: ...
+    def retry_failed(self, retry: RetryFailedInsight) -> dict | None: ...
     def fail(self, outcome: InsightFailure) -> None: ...
     def clear_video(self, target: InsightVideoRemoval) -> None: ...
     def delete_for_child(self, target: InsightsForChild) -> list[str]: ...
@@ -140,6 +141,21 @@ class PgInsightStore:
                 """,
                 (outcome.error, outcome.run_after, outcome.id),
             )
+
+    def retry_failed(self, retry: RetryFailedInsight) -> dict | None:
+        with self._connect() as conn:
+            return conn.execute(
+                f"""
+                UPDATE ai_vision.diary_video_insights
+                SET status = 'pending', attempts = 0, requested_by = %s,
+                    video_path = %s, consented_at = now(), created_at = now(), run_after = now(),
+                    started_at = NULL, finished_at = NULL, error = NULL, message = NULL
+                WHERE id = %s AND child_id = %s AND finished_at = %s
+                  AND status = 'failed' AND video_path IS NULL
+                RETURNING {COLUMNS}
+                """,
+                (retry.requested_by, retry.video_path, retry.id, retry.child_id, retry.finished_at),
+            ).fetchone()
 
     def fail(self, outcome: InsightFailure) -> None:
         with self._connect() as conn:

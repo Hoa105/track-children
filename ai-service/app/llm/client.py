@@ -2,6 +2,7 @@
 
 import base64
 import json
+import time
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -25,6 +26,18 @@ class LLMError(Exception):
     """Lỗi không thử lại được (từ chối, cấu hình sai, đầu ra hỏng)."""
 
 
+@dataclass(frozen=True)
+class VideoCallBudget:
+    job_id: str
+    deadline: float
+
+    def timeout(self, maximum: float) -> float:
+        remaining = self.deadline - time.monotonic()
+        if remaining < 1:
+            raise TransientLLMError("Video AI request budget exhausted")
+        return min(maximum, remaining)
+
+
 @dataclass
 class Analysis:
     result: InsightResult  # ReviewResult khi tổng hợp nhiều nhận xét (app/reviews)
@@ -41,6 +54,8 @@ class VideoAnalyzer(Protocol):
         duration_seconds: float,
         quality_notes: list[str],
         evidence: Evidence | None,
+        *,
+        budget: VideoCallBudget | None = None,
     ) -> Analysis: ...
 
 
@@ -93,16 +108,19 @@ class ClaudeVideoAnalyzer:
             self._client = anthropic.Anthropic(timeout=180)
         return self._client
 
-    def analyze(self, context, frames, duration_seconds, quality_notes, evidence) -> Analysis:
+    def analyze(self, context, frames, duration_seconds, quality_notes, evidence,
+                *, budget: VideoCallBudget | None = None) -> Analysis:
         content = build_content(context, frames, duration_seconds, quality_notes, evidence)
-        return self.generate(SYSTEM_PROMPT, content, OUTPUT_SCHEMA, InsightResult, PROMPT_VERSION)
+        return self.generate(SYSTEM_PROMPT, content, OUTPUT_SCHEMA, InsightResult, PROMPT_VERSION,
+                             budget=budget)
 
     def generate_text(self, system: str, text: str, schema: dict,
                       result_type: type[BaseModel], prompt_version: str) -> Analysis:
         return self.generate(system, [{"type": "text", "text": text}], schema, result_type, prompt_version)
 
     def generate(self, system: str, content: list[dict], schema: dict,
-                 result_type: type[BaseModel], prompt_version: str) -> Analysis:
+                 result_type: type[BaseModel], prompt_version: str,
+                 *, budget: VideoCallBudget | None = None) -> Analysis:
         """Một lượt gọi Claude với structured output → result_type."""
         request = dict(
             model=self.model,
@@ -115,12 +133,15 @@ class ClaudeVideoAnalyzer:
             messages=[{"role": "user", "content": content}],
         )
         try:
+            client = self.client
+            if budget is not None:
+                client = client.with_options(timeout=budget.timeout(30), max_retries=0)
             if self.model in _FALLBACK_MODELS:
-                response = self.client.beta.messages.create(
+                response = client.beta.messages.create(
                     **request, betas=[_FALLBACK_BETA], fallbacks="default"
                 )
             else:
-                response = self.client.messages.create(**request)
+                response = client.messages.create(**request)
         except (anthropic.RateLimitError, anthropic.APIConnectionError, anthropic.InternalServerError) as e:
             raise TransientLLMError(str(e)) from e
         except anthropic.AuthenticationError as e:

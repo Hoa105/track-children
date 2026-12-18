@@ -214,7 +214,8 @@ services:
       INTERNAL_TOKEN: ${AI_SERVICE_TOKEN:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash,gemini-3.5-flash-lite}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_VIDEO_FALLBACK_MODEL: ${GEMINI_VIDEO_FALLBACK_MODEL-gemini-3.6-flash}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-claude-opus-5-5}
       WORKER_ENABLED: ${WORKER_ENABLED:-true}

@@ -8,12 +8,14 @@ param(
     [switch]$SharedAiDatabase,
     [switch]$LegacyAiDatabase,
     [switch]$Release,
+    [switch]$VideoUploadTiming,
     [switch]$NoInstall,
     [switch]$Follow,
     [switch]$ApproveAuthCompaction,
     [ValidateSet('all', 'backend', 'ai')][string]$Target = 'all',
     [string]$DeviceId,
-    [string]$ApiBaseUrl
+    [string]$ApiBaseUrl,
+    [string]$VideoUploadBaseUrl
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,7 +48,7 @@ Track Children | Windows PowerShell
   Use -LegacyAiDatabase for an explicit rollback after checking the data.
   deploy   Build and apply updated container images
   migrate  Apply schema changes explicitly (-Target backend|ai|all)
-  apk      Supports -DeviceId, -NoInstall and -ApiBaseUrl
+  apk      Supports -DeviceId, -NoInstall, -ApiBaseUrl, -VideoUploadBaseUrl and -VideoUploadTiming
 
   See README.md for first-time setup and docs/DEPLOYMENT_GUIDE.md for live.
 '@
@@ -116,7 +118,8 @@ function Invoke-Apk {
         } finally { Pop-Location }
     }
     & (Join-Path $repo 'scripts/build-mobile.ps1') -ApiBaseUrl $url -Release:$Release `
-        -NoInstall:$NoInstall -DeviceId $DeviceId -MediaPort $mediaPort
+        -NoInstall:$NoInstall -DeviceId $DeviceId -MediaPort $mediaPort `
+        -VideoUploadTiming:$VideoUploadTiming -VideoUploadBaseUrl $VideoUploadBaseUrl
 }
 
 function Test-Enabled($Value) {

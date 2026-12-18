@@ -1,8 +1,9 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from psycopg2.extensions import connection as Connection
+from pydantic import AwareDatetime
 
 from app.core.database import get_db
 from app.features.auth.dependencies import current_user_id
@@ -21,14 +22,23 @@ router = APIRouter(tags=["diary: video insights"])
 def create_video_insight(
     child_id: UUID,
     video: Annotated[UploadFile, File(description="Video ≤ 90 giây")],
-    activity: Annotated[str, Form(description="ActivityInfo dạng JSON")],
     consent: Annotated[bool, Form(description="Ba mẹ đồng ý gửi video cho dịch vụ AI")],
+    activity: Annotated[str | None, Form(description="ActivityInfo dạng JSON")] = None,
     note: Annotated[str, Form(max_length=1000)] = "",
+    retry_insight_id: Annotated[UUID | None, Form()] = None,
+    retry_finished_at: Annotated[AwareDatetime | None, Form()] = None,
     user_id: UUID = Depends(current_user_id),
     conn: Connection = Depends(get_db),
 ):
     """Gửi video nhật ký của một hoạt động để AI nhận xét. Kết quả lấy bằng GET (polling)."""
     child = require_child_access(conn, child_id, user_id, service.SCOPE, "edit")
+    if retry_insight_id is not None or retry_finished_at is not None:
+        if retry_insight_id is None or retry_finished_at is None:
+            raise HTTPException(422, "Thiếu thông tin lượt phân tích cần thử lại")
+        conn.rollback()
+        return service.retry_insight(child_id, user_id, retry_insight_id, retry_finished_at, video, consent)
+    if activity is None:
+        raise HTTPException(422, "Thiếu thông tin hoạt động")
     info = service.parse_activity(activity)
     kdst_item = service.kdst_item_for(conn, info.id) if info.group == "gross_motor" else None
     conn.rollback()  # trả kết nối về pool sạch trước khi upload lâu

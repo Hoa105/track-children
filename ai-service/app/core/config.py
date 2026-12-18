@@ -13,7 +13,8 @@ class Settings(BaseSettings):
     llm_provider: str = "gemini"
     # Gemini API (Google AI Studio)
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.8-flash,gemini-3.5-flash-lite"  # danh sách dự phòng
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_video_fallback_model: str = ""
     # Claude API. Khóa đọc từ ANTHROPIC_API_KEY (SDK tự lấy).
     llm_model: str = "claude-opus-5-5"
     llm_effort: str = "medium"  # low | medium | high

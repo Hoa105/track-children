@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -90,6 +92,23 @@ class _FakeInsights implements VideoInsightRemote {
     fetches++;
     return VideoInsight.fromJson(_doneJson);
   }
+
+  @override
+  Future<VideoInsight> retry(VaccinationAccount account, VideoInsight previous,
+      {required List<int> video, required String filename}) async {
+    submitted.add({'bytes': video.length, 'filename': filename, 'retry': previous.id});
+    return VideoInsight(id: previous.id, status: 'pending');
+  }
+}
+
+class _SlowMediaFiles extends FakeMediaFiles {
+  final ready = Completer<void>();
+
+  @override
+  Future<String> keep(XFile file, String id) async {
+    await ready.future;
+    return super.keep(file, id);
+  }
 }
 
 void main() {
@@ -174,9 +193,105 @@ void main() {
     ),
   );
 
+  testWidgets('shows the first selected video while compression runs', (
+    tester,
+  ) async {
+    const channel = MethodChannel('video_compress');
+    final compression = Completer<String?>();
+    var compressionCalls = 0;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) {
+      expect(call.method, 'compressVideo');
+      compressionCalls++;
+      return compression.future;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await open(
+      tester,
+      ActivityJournalScreen(
+        childId: 'child_an',
+        activity: _jump,
+        guide: activitySections(_jump),
+        pickVideo: (source) async {
+          expect(source, ImageSource.gallery);
+          return XFile.fromData(
+            Uint8List(4 * 1024 * 1024),
+            path: 'first-video.mp4',
+            name: 'first-video.mp4',
+          );
+        },
+      ),
+    );
+
+    const choose = 'Chọn video';
+    await tester.tap(find.text(choose));
+    await tester.pump();
+    expect(compressionCalls, 1);
+    expect(find.text('first-video.mp4'), findsOneWidget);
+    expect(find.text('Đang chuẩn bị video…'), findsOneWidget);
+    expect(tester.widget<ButtonStyleButton>(button(choose)).onPressed, isNull);
+
+    compression.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.text('first-video.mp4'), findsOneWidget);
+    expect(find.text('4.0 MB'), findsOneWidget);
+    expect(find.text('Đang chuẩn bị video…'), findsNothing);
+    expect(
+      tester.widget<ButtonStyleButton>(button(choose)).onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('direct uploads compress supported videos only above 30 MiB', (
+    tester,
+  ) async {
+    const channel = MethodChannel('video_compress');
+    var compressionCalls = 0;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'compressVideo');
+      compressionCalls++;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    DemoStore.videoInsightRemote = VideoInsightApi(
+      baseUrl: 'https://api.test',
+      uploadBaseUrl: 'https://api-direct.test',
+      client: MockClient((_) async => throw StateError('Unexpected request')),
+    );
+    var sizeMiB = 30;
+    await open(
+      tester,
+      ActivityJournalScreen(
+        childId: 'child_an',
+        activity: _jump,
+        guide: activitySections(_jump),
+        pickVideo: (_) async => XFile.fromData(
+          Uint8List(sizeMiB * 1024 * 1024),
+          name: 'video-$sizeMiB.mp4',
+          path: 'video-$sizeMiB.mp4',
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Chọn video'));
+    await tester.pumpAndSettle();
+    expect(compressionCalls, 0);
+    expect(find.text('30.0 MB'), findsOneWidget);
+
+    sizeMiB = 31;
+    await tester.tap(find.text('Chọn video'));
+    await tester.pumpAndSettle();
+    expect(compressionCalls, 1);
+    expect(find.text('31.0 MB'), findsOneWidget);
+  });
+
   testWidgets('sends video to AI, saves entry and shows the result', (
     tester,
   ) async {
+    final slowMedia = _SlowMediaFiles();
+    JournalMediaFiles.instance = media = slowMedia;
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 900);
     addTearDown(tester.view.reset);
@@ -211,6 +326,15 @@ void main() {
       'guide': activitySections(_jump).length,
     });
     expect(find.textContaining('AI đang xem video'), findsOneWidget);
+    expect(find.textContaining('Đang lưu video vào Nhật ký'), findsOneWidget);
+    expect(find.textContaining('Đang gửi video'), findsNothing);
+    expect(DemoStore.instance.analysedJournalEntries('child_an'), isEmpty);
+    expect(insights.fetches, 0);
+
+    slowMedia.ready.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('Đã lưu vào Nhật ký'), findsOneWidget);
     var entry = DemoStore.instance.journalEntries('child_an').first;
     expect(entry['activityId'], 'g0-9');
     expect(entry['domains'], ['Vận động thô']);
@@ -395,5 +519,73 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('only the video POST uses the direct HTTPS origin', () async {
+    final requests = <http.BaseRequest>[];
+    final api = VideoInsightApi(
+      baseUrl: 'https://api.test',
+      uploadBaseUrl: 'https://api-direct.test/',
+      client: MockClient((request) async {
+        requests.add(request);
+        return http.Response(
+          '{"id":"i","status":"pending"}',
+          request.method == 'POST' ? 202 : 200,
+        );
+      }),
+    );
+    await api.submit(
+      _account,
+      video: [1, 2, 3],
+      filename: 'clip.mp4',
+      activity: _jump,
+      guide: const [],
+      note: '',
+    );
+    await api.fetch(_account, 'i');
+
+    final path = '/children/${_account.childId}/diary/video-insights';
+    expect(requests[0].method, 'POST');
+    expect(requests[0].url, Uri.parse('https://api-direct.test$path'));
+    expect(requests[0].followRedirects, isFalse);
+    expect(requests[1].method, 'GET');
+    expect(requests[1].url, Uri.parse('https://api.test$path/i'));
+  });
+
+  testWidgets('pending video shows background processing after one minute', (
+    tester,
+  ) async {
+    final created = DateTime.now().toUtc();
+    final pending = VideoInsight.fromJson({
+      'id': 'pending-video',
+      'status': 'running',
+      'createdAt': created.toIso8601String(),
+    });
+    expect(pending.toJson()['createdAt'], created.toIso8601String());
+
+    Widget show(VideoInsight insight) => MaterialApp(
+      home: Scaffold(body: VideoInsightView(insight: insight)),
+    );
+
+    await tester.pumpWidget(show(pending));
+    expect(find.textContaining('AI đang xem video'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 1));
+    expect(
+      find.textContaining('Kết quả sẽ cập nhật trong Nhật ký'),
+      findsOneWidget,
+    );
+
+    const retry = 'AI sẽ thử lại trong nền. Kết quả sẽ cập nhật trong Nhật ký.';
+    await tester.pumpWidget(
+      show(
+        const VideoInsight(
+          id: 'pending-video',
+          status: 'pending',
+          message: retry,
+        ),
+      ),
+    );
+    expect(find.text(retry), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

@@ -59,6 +59,15 @@ def get_video_insight(insight_id: UUID) -> dict | None:
     return None if response.status_code == 404 else response.json()
 
 
+def retry_video_insight(insight_id: UUID, video: BinaryIO, filename: str,
+                        content_type: str, fields: dict[str, str]) -> dict:
+    return _send(lambda c: c.post(
+        f"/internal/video-insights/{insight_id}/retry",
+        data=fields,
+        files={"video": (filename, video, content_type)},
+    )).json()
+
+
 def delete_child_insights(child_id: UUID) -> None:
     response = _send(lambda client: client.delete(f"/internal/children/{child_id}/video-insights", timeout=15))
     if response.status_code != 204:

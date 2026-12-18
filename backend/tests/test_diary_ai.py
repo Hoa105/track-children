@@ -135,6 +135,28 @@ def test_requires_consent(calls):
     assert calls["create"] == []
 
 
+def test_retry_upload_forwards_revision_and_checks_edit_access(calls, monkeypatch):
+    previous = uuid4()
+    finished = dt.datetime.now(dt.timezone.utc)
+    forwarded = []
+
+    def retry(insight_id, file, filename, content_type, fields):
+        forwarded.append((insight_id, file.read(), fields))
+        return insight(id=insight_id)
+
+    monkeypatch.setattr(ai_service, "retry_video_insight", retry)
+    response = TestClient(app).post(
+        f"/children/{CHILD}/diary/video-insights",
+        data={"consent": "true", "retry_insight_id": str(previous),
+              "retry_finished_at": finished.isoformat()},
+        files={"video": ("clip.mp4", b"saved-video", "video/mp4")},
+    )
+    assert response.status_code == 202, response.text
+    assert calls["access"] == [(CHILD, USER, "diary", "edit")]
+    assert forwarded == [(previous, b"saved-video", {"child_id": str(CHILD),
+                          "requested_by": str(USER), "finished_at": finished.isoformat()})]
+
+
 def test_rejects_unknown_group_and_non_video(calls):
     assert post(activity={**ACTIVITY, "group": "cooking"}).status_code == 422
     assert post(filename="photo.jpg", content_type="image/jpeg").status_code == 415

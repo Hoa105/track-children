@@ -71,6 +71,15 @@ class InsightRetry:
 
 
 @dataclass(frozen=True, slots=True)
+class RetryFailedInsight:
+    id: UUID
+    child_id: UUID
+    requested_by: UUID
+    finished_at: datetime
+    video_path: str
+
+
+@dataclass(frozen=True, slots=True)
 class InsightFailure:
     table: ClassVar[str] = DiaryVideoInsight.table
 

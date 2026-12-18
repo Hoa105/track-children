@@ -58,7 +58,8 @@ def video_analyzer():
     if not settings.gemini_api_key:
         log.warning("GEMINI_API_KEY chưa được đặt — mọi video sẽ phân tích thất bại")
     log.info("Video AI: Gemini %s", settings.gemini_model)
-    return GeminiVideoAnalyzer(settings.gemini_model, settings.gemini_api_key)
+    return GeminiVideoAnalyzer(settings.gemini_model, settings.gemini_api_key,
+                               video_fallback_model=settings.gemini_video_fallback_model)
 
 
 @asynccontextmanager
