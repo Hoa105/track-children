@@ -732,7 +732,6 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
     ),
   ];
   Widget _footer(bool follow, bool allAnswered, bool hasCurrentAnswer) {
-    final showNext = follow || hasCurrentAnswer;
     final previous = OutlinedButton(
       onPressed: index == 0 || submitting ? null : () => _go(index - 1),
       style: OutlinedButton.styleFrom(
@@ -747,7 +746,9 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
           ? allAnswered && regression != null && concern != null
                 ? _complete
                 : null
-          : () => _go(index + 1),
+          : hasCurrentAnswer
+          ? () => _go(index + 1)
+          : null,
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
       ),
@@ -776,18 +777,13 @@ class _AssessmentQuestionScreenState extends State<AssessmentQuestionScreen> {
       child: MediaQuery.textScalerOf(context).scale(14) > 22
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (showNext) ...[next, const SizedBox(height: 8)],
-                previous,
-              ],
+              children: [next, const SizedBox(height: 8), previous],
             )
           : Row(
               children: [
                 Expanded(child: previous),
-                if (showNext) ...[
-                  const SizedBox(width: 12),
-                  Expanded(child: next),
-                ],
+                const SizedBox(width: 12),
+                Expanded(child: next),
               ],
             ),
     );
