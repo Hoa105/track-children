@@ -1,4 +1,7 @@
-# Bé Lớn Khôn
+<h1 align="center">
+  <img src="mobile/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="" width="40" height="40">
+  Bé Lớn Khôn
+</h1>
 
 **Bé Lớn Khôn** là ứng dụng dành cho phụ huynh và người chăm sóc trẻ nhỏ. Ứng dụng tập trung lịch tiêm, số đo tăng trưởng và nhật ký hằng ngày vào một hồ sơ để gia đình dễ theo dõi sự phát triển của bé theo thời gian.
 

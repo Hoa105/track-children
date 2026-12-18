@@ -1,4 +1,7 @@
-# Bé Lớn Khôn
+<h1 align="center">
+  <img src="mobile/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="" width="40" height="40">
+  Bé Lớn Khôn
+</h1>
 
 [Tiếng Việt](README.md)
 
