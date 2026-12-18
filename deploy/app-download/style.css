@@ -1,0 +1,171 @@
+:root {
+  color-scheme: light;
+  --background: #f0f5e7;
+  --surface: #fff;
+  --ink: #29451e;
+  --accent: #477921;
+  --soft: #d9efa9;
+  --line: #d5e2c7;
+  font-family: system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--background);
+}
+
+body {
+  margin: 0;
+  padding: clamp(1rem, 7vw, 5.5rem) 1rem 2rem;
+}
+
+main,
+footer {
+  max-width: 60rem;
+  margin-inline: auto;
+}
+
+.download-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 2rem;
+  background: var(--surface);
+}
+
+.intro {
+  padding: clamp(1.5rem, 5vw, 3.5rem);
+}
+
+.platform {
+  color: var(--accent);
+  font-size: .9375rem;
+  font-weight: 700;
+  margin: 0 0 1rem;
+}
+
+h1 {
+  font-size: clamp(2.5rem, 6vw, 4.25rem);
+  line-height: 1.05;
+  letter-spacing: -.055em;
+  margin: 0;
+}
+
+.description {
+  font-size: clamp(1.0625rem, 2vw, 1.25rem);
+  line-height: 1.6;
+  margin: 1.125rem 0;
+  max-width: 31ch;
+}
+
+.requirements,
+.release {
+  font-size: .9375rem;
+  line-height: 1.5;
+}
+
+.requirements {
+  margin: 1.5rem 0 1rem;
+}
+
+.download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .625rem;
+  padding: .85rem 1.25rem;
+  border-radius: .875rem;
+  background: var(--accent);
+  color: var(--surface);
+  font-weight: 750;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.download:hover {
+  background: var(--ink);
+}
+
+.download span {
+  font-size: 1.3em;
+  line-height: 1;
+}
+
+.release {
+  margin: .75rem 0 0;
+}
+
+.brand {
+  display: grid;
+  place-items: center;
+  padding: 1.75rem;
+  background: radial-gradient(circle, #eaf5c9 0 39%, var(--soft) 39.25% 100%);
+}
+
+.brand img {
+  display: block;
+  width: min(12rem, 100%);
+  height: auto;
+  border-radius: 22%;
+  box-shadow: 0 .9rem 2rem #29451e22;
+}
+
+details {
+  margin-top: 1rem;
+  padding: 0 clamp(1rem, 4vw, 2rem);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+  line-height: 1.6;
+}
+
+summary {
+  padding: 1rem 0;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+ol {
+  margin: 0 0 1.25rem;
+  padding-inline-start: 1.4rem;
+}
+
+li + li {
+  margin-top: .35rem;
+}
+
+footer {
+  padding-block: 1.25rem 0;
+  font-size: .9375rem;
+}
+
+footer a {
+  color: var(--accent);
+  text-underline-offset: .18em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+}
+
+@media (max-width: 42rem) {
+  .download-card {
+    grid-template-columns: minmax(0, 1fr);
+    border-radius: 1.5rem;
+  }
+
+  .brand {
+    grid-row: 1;
+    padding: 1.125rem;
+    justify-items: start;
+    background: var(--soft);
+  }
+
+  .brand img {
+    width: 3.75rem;
+  }
+
+  .download {
+    box-sizing: border-box;
+    width: 100%;
+  }
+}
