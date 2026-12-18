@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="mobile/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="" width="40" height="40">
+  <img src="mobile/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="" width="100" height="100">
   Bé Lớn Khôn
 </h1>
 
