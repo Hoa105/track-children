@@ -22,6 +22,7 @@
 .svn/
 .swiftpm/
 migrate_working_dir/
+.venv/*
 
 # IntelliJ related
 *.iml
@@ -54,6 +55,9 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+.wrapper/*
+.cloudflare/*
 
 # Node / admin web
 node_modules/
