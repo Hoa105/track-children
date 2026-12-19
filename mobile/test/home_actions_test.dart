@@ -19,6 +19,30 @@ void main() {
     await DemoStore.instance.selectChild('child_an');
   });
 
+  testWidgets('profile header stays fixed while Home scrolls', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.padding = const FakeViewPadding(top: 44);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: HomeScreen(childName: 'Bảo An')),
+    );
+    await tester.pumpAndSettle();
+
+    final header = find.byKey(const ValueKey('home-profile-header'));
+    final hero = find.byKey(const ValueKey('home-hero'));
+    final headerBefore = tester.getRect(header);
+    final heroBefore = tester.getTopLeft(hero).dy;
+    expect(headerBefore.top, greaterThanOrEqualTo(44));
+
+    await tester.dragFrom(const Offset(180, 320), const Offset(0, -180));
+    await tester.pumpAndSettle();
+
+    expect(tester.getTopLeft(hero).dy, lessThan(heroBefore));
+    expect(tester.getRect(header), headerBefore);
+    expect(find.byIcon(Icons.settings_outlined).hitTestable(), findsOneWidget);
+  });
+
   testWidgets('reduced motion disables hero fades and background zoom', (
     tester,
   ) async {

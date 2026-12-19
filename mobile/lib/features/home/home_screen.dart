@@ -230,69 +230,86 @@ class _HomeScreenState extends State<HomeScreen> with DemoStoreBinding {
       body: SafeArea(
         top: false,
         bottom: false,
-        child: CustomScrollView(
-          controller: _scrollController,
-          slivers: [
-            SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Column(
-                    key: const ValueKey('home-hero'),
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      RepaintBoundary(
-                        child: HomeBackgroundSection(
-                          header: SafeArea(
-                            bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [HomeColors.headerStart, HomeColors.headerEnd],
+                ),
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: HomeProfileHeader(
+                    name: name,
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => ChildProfileScreen(
+                          initialFields: active ?? {'full_name': name},
+                        ),
+                      ),
+                    ),
+                    onSettingsTap: _openSettings,
+                    onNotificationsTap: () => _showOverview('Thông báo'),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: CustomScrollView(
+                controller: _scrollController,
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        RepaintBoundary(
+                          key: const ValueKey('home-hero'),
+                          child: HomeBackgroundSection(
+                            key: ValueKey((
+                              accountId,
+                              childId,
+                              widget.backgroundRepository,
+                            )),
+                            accountId: accountId,
+                            childId: childId,
+                            role: role,
+                            repository: widget.backgroundRepository,
+                            profileChanges: store,
+                            photobooth: widget.photobooth,
+                            onChangeBackground: widget.onChangeBackground,
+                            isCurrentProfile: () =>
+                                store.signedIn &&
+                                store.parent['id'] == accountId &&
+                                store.child?['id'] == childId,
+                          ),
+                        ),
+                        RepaintBoundary(
+                          child: Transform.translate(
+                            offset: const Offset(0, -AppLayout.homeHeroOverlap),
                             child: Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                              child: HomeProfileHeader(
-                                name: name,
-                                onTap: () => Navigator.of(context).push<void>(
-                                  MaterialPageRoute(
-                                    builder: (_) => ChildProfileScreen(
-                                      initialFields:
-                                          active ?? {'full_name': name},
-                                    ),
-                                  ),
-                                ),
-                                onSettingsTap: _openSettings,
-                                onNotificationsTap: () =>
-                                    _showOverview('Thông báo'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: _CareCard(
+                                childName: name,
+                                onTap: _showOverview,
                               ),
                             ),
                           ),
-                          key: ValueKey((
-                            accountId,
-                            childId,
-                            widget.backgroundRepository,
-                          )),
-                          accountId: accountId,
-                          childId: childId,
-                          role: role,
-                          repository: widget.backgroundRepository,
-                          profileChanges: store,
-                          photobooth: widget.photobooth,
-                          onChangeBackground: widget.onChangeBackground,
-                          isCurrentProfile: () =>
-                              store.signedIn &&
-                              store.parent['id'] == accountId &&
-                              store.child?['id'] == childId,
                         ),
-                      ),
-                    ],
-                  ),
-                  RepaintBoundary(
-                    child: Transform.translate(
-                      offset: const Offset(0, -AppLayout.homeHeroOverlap),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: _CareCard(childName: name, onTap: _showOverview),
-                      ),
+                        const SizedBox(height: 4),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 4),
                 ],
               ),
             ),
