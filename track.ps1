@@ -40,7 +40,7 @@ Track Children | Windows PowerShell
   .\track.ps1 status            Check services, settings and migration history
   .\track.ps1 logs backend      Show recent backend logs  (-Follow to follow)
   .\track.ps1 stop              Stop services and keep volumes
-  .\track.ps1 apk -Release      Build and update the signed Android app
+  .\track.ps1 apk -Release      Build and update the signed Android app with direct video uploads on production
 
   Add -Live to manage the live stack. Example: .\track.ps1 start -Live
   Add -SharedAiDatabase after preparing the shared AI schema.

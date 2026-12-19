@@ -77,10 +77,10 @@ sudo docker compose -p track-children --env-file .env.live \
 Kiểm tra HTTPS trên hostname mới trước khi cài APK. GET `/` phải trả `404`, còn POST upload thiếu phiên phải trả `401`. Chạy một lượt gửi bằng hồ sơ kiểm thử để xác nhận `202` và kiểm tra kết quả hiển thị lại trong Nhật ký.
 
 ```powershell
-.\track.ps1 apk -Release -VideoUploadBaseUrl https://api-direct.trackchildren.tech
+.\track.ps1 apk -Release
 ```
 
-Tùy chọn này chỉ đổi đích gửi video trên Android. Khi build APK mà bỏ tùy chọn, video tiếp tục gửi qua API chính. Để dừng Caddy, dùng cùng lệnh Compose và thay `up -d --no-deps direct-video-upload` bằng `stop direct-video-upload`.
+Bản release dùng API chính `https://api.trackchildren.tech` mặc định gửi video tới `https://api-direct.trackchildren.tech`. Thêm `-NoInstall` để chỉ build APK. Dùng `-VideoUploadBaseUrl` để chỉ định tuyến upload cho một môi trường khác. Để dừng Caddy, dùng cùng lệnh Compose và thay `up -d --no-deps direct-video-upload` bằng `stop direct-video-upload`.
 
 ### Migration cơ sở dữ liệu
 

@@ -81,6 +81,15 @@ foreach ($url in @('http://127.0.0.1:8000/api/v1', 'https://api.example.test/api
 $global:buildMobileTestCommands.Clear()
 & $buildScript -NoInstall
 Assert-Check ($global:buildMobileTestCommands.Count -eq 1 -and $global:buildMobileTestCommands[0] -match '^flutter build apk --debug ') 'NoInstall accessed backend or device'
+Assert-Check ($global:buildMobileTestCommands[0] -match 'VIDEO_UPLOAD_BASE_URL=\s') 'Debug build unexpectedly used a direct upload origin'
+
+$global:buildMobileTestCommands.Clear()
+& $buildScript -Release -NoInstall -ApiBaseUrl 'https://api.example.test/api/v1'
+Assert-Check ($global:buildMobileTestCommands[0] -match 'VIDEO_UPLOAD_BASE_URL=\s') 'Custom API release inherited the production upload origin'
+
+$global:buildMobileTestCommands.Clear()
+& $buildScript -Release -NoInstall -VideoUploadBaseUrl 'https://upload.example.test/'
+Assert-Check ($global:buildMobileTestCommands[0] -match 'VIDEO_UPLOAD_BASE_URL=https://upload\.example\.test\s') 'Explicit upload origin did not override the default'
 
 $global:buildMobileTestCommands.Clear()
 $failed = $false
@@ -91,7 +100,8 @@ Assert-Check ($global:buildMobileTestCommands.Count -eq 0) 'Invalid URL triggere
 
 $global:buildMobileTestCommands.Clear()
 & $buildScript -Release
-Assert-Check ([bool]($global:buildMobileTestCommands -match 'flutter .*--release .*API_BASE_URL=https://api\.trackchildren\.tech/api/v1$')) 'Release did not default to the live backend'
+Assert-Check ([bool]($global:buildMobileTestCommands -match 'flutter .*--release .*API_BASE_URL=https://api\.trackchildren\.tech/api/v1\s')) 'Release did not default to the live backend'
+Assert-Check ([bool]($global:buildMobileTestCommands -match 'flutter .*--release .*VIDEO_UPLOAD_BASE_URL=https://api-direct\.trackchildren\.tech\s')) 'Production release did not default to direct video upload'
 Assert-Check ([bool]($global:buildMobileTestCommands -match 'aapt .*app-release\.apk$')) 'Release did not inspect the built APK'
 Assert-Check ([bool]($global:buildMobileTestCommands -match 'adb -s test-device install -r --user 0 .*app-release\.apk$')) 'Release did not install on the only connected device'
 Assert-Check ([bool]($global:buildMobileTestCommands -match 'pm path --user 0 tech\.trackchildren\.app$')) 'Release did not verify its application ID'

@@ -22,6 +22,10 @@ if (-not [Uri]::TryCreate($ApiBaseUrl, [UriKind]::Absolute, [ref]$api) -or
     $api.Query -or $api.Fragment) {
     throw 'ApiBaseUrl must be an HTTP(S) URL ending in /api/v1 (without query or fragment).'
 }
+if ($Release -and -not $VideoUploadBaseUrl -and
+    $api.GetLeftPart([UriPartial]::Authority) -eq 'https://api.trackchildren.tech') {
+    $VideoUploadBaseUrl = 'https://api-direct.trackchildren.tech'
+}
 if ($VideoUploadBaseUrl) {
     $upload = $null
     if (-not [Uri]::TryCreate($VideoUploadBaseUrl, [UriKind]::Absolute, [ref]$upload) -or
